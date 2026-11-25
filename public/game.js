@@ -3,6 +3,7 @@ import {blockWorkspace,describeFlow,describeValue,damageRecordEditor,combatScanE
 import {bindBattleBoardControls} from './battle-camera.js';
 import {accountPanel} from './account.js';
 import {explainCardEffect} from './effect-help.js';
+import {displacementOrigins} from './rules.js';
 import {gridCanAimTile,gridSize,gridValid,gridTileGroups,gridPoint,gridPaths,gridTravelCost,gridLineOfSight,gridCardInRange,gridCardHasReach,gridCardRangeLabel,gridTargetLimit,gridSplashTargets,gridShapeAt,rangeShapes,maxRangeX,maxRangeY,customRangeRadius,maxRangeRadius,gridRangeAt,collapseTargets} from './grid.js';
 import {statNames,statCheckValue,stackClasses,combatScanConditions,damageMemoryModes,maxDamageMemoryName,instantMoveModes,instantMoveDirections,instantMoveOffsets,instantMoveAnchors,instantMoveOrders,instantMoveStackTests,instantMoveStackMetrics,maxPortraitDataLength,maxPortraitSide,keywordOwnedZones,keywordScanModes,stackScanScopes,maxConceptTools,stackGainLimits,stackGainLimitMax,durationPolicies,durationPolicyKinds,maxDurationCap,shieldGrantEffects,shieldStackModes,locationTagGroups,characterCombatStats,lifeStealDamageTypes,lifeStealVictims,lifeStealHealers,lifeStealDamageResources,lifeStealBases,lifeStealShieldModes,lifeStealRecoveryResources,shieldConversionOutputs,damageConversionFormulaModes,damageConversionUnits,stackRatioBases,stackRatioEffects,conceptStacks,basicStacks,planningTimings,cardZoneTimings,zoneCardFilters,zoneOwnerFilters,legacyCriticalStackEffects,heldStackEffectKinds,hitTargetModes,legacyHitEvents,maxStackNameLength,effectStackNames,effectCardReferences,replacementConditions,maxPassives,maxPassiveEffects,passiveRoundTimings,passiveEffectKinds,passiveTimingsFor,baseActions,maxActions,statuses,effects,newEffects,effectSettings,temptationLimit,temptationStrain,mentalCrisisThreshold,awakeningPower,crisisRecovery,signedEffects,percentageDefaults,ratioEffects,effectRatioBases,configurableRatioEffects,ratioBasisAvailable,maxStatusRounds,healthBases,healthRatioEffects,maxDeferralRounds,applyPowerRatio,effectRecipients,diceConditions,diceConditionTimings,maxDiceTotal,effectConditions,flagConditions,maxStatusStacks,maxStackPotency,stackPotency,maxCollectiveStackConsume,stackGrantEffects,stackConsumeAmounts,stackConsumeScopes,stackConsumePriorities,taggedEffects,unnumberedEffects,discardCosts,resourceCosts,resourceScales,teamEffects,copyEffects,stagedPowerEffects,stagedPowerTimings,amplifyHitTargets,effectLimitPeriods,maxEffectActivations,timings,maxCardHits,maxCardEffects,hitEffectTimings,cardHitPowers,maxOverloadCost,defaultOverloadCost,roles,cardStates,crisisRounds,crisisVows,crisisVowRules,artForms,artPoses,artPoseLabel,cardUsable,deckSize,deckCopyLimit,cardFileFormat,passiveFileFormat,stackFileFormat,characterFileFormat,maxCardFileBytes,mentalPower,parsePower} from './rules.js';
 const panel=document.querySelector('#panel'), errors=document.querySelector('#error'), feedback=document.querySelector('#feedback');
@@ -552,8 +553,10 @@ function effectSentence(e,extra=[]){
       (e.limit?' · '+effectLimitPeriods[e.limit.period]+' '+e.limit.count+'회':'');
   }
   const signedAmount=value=>expression?value:signed(value);
+  const displacementOrigin=e.displacementOrigin==='direction'?instantMoveDirections[e.displacementDirection]+'쪽으로':
+    e.displacementOrigin==='area'?'보조 사거리 중심 기준':'시전자 위치 기준';
   const phrases={
-    push:`${target}을 ${number}칸 밀쳐낸다`,pull:`${target}을 ${number}칸 끌어온다`,
+    push:`${target} · ${displacementOrigin} ${number}칸 밀쳐냄`,pull:`${target} · ${displacementOrigin} ${number}칸 끌어옴`,
     stack:e.tag?`${target}에게 ${e.tag} ${number} 부여`:'부여할 중첩을 선택하세요.',
     remove:`${target}의 ${e.tag||'상태'} ${number} 제거`,draw:`${target}이 카드 ${number}장 뽑기`,
     damage:`${target}에게 추가 피해 ${number}`,percent:`기본 피해의 ${number}%를 추가로 가한다`,
@@ -781,6 +784,17 @@ function effectRow(row,refresh,scoped,passive,stack,mindKind){
       choosing.hidden=moveMode.value!=='choose';
     };
     moveFields.push(field('즉시 이동 방식',moveMode),direction,relative,choosing);
+  }
+  if(['push','pull'].includes(row.kind)){
+    const origin=select('displacementOrigin',Object.entries(displacementOrigins),row.displacementOrigin||'caster');
+    const direction=select('displacementDirection',Object.entries(instantMoveDirections),row.displacementDirection||'e');
+    const directionField=field('이동할 전장 방향',direction);
+    const areaHint=note('보조 사거리가 있는 카드에서 지정한 대상이나 타일을 기준으로 적용해요. 중심 칸 자체의 대상에는 방향이 생기지 않아요.');
+    syncMoveFields=()=>{
+      directionField.hidden=direction.disabled=origin.value!=='direction';
+      areaHint.hidden=origin.value!=='area';
+    };
+    moveFields.push(field(row.kind==='push'?'넉백 기준':'끌어오기 기준',origin),directionField,areaHint);
   }
   const saveDamageFields=[];
   if(row.kind==='saveDamageRecord'){
@@ -1268,10 +1282,10 @@ function renderCardFace(preview,card,ownerStacks){
   strip.append(el('span',card.concept?'개념물 · '+roles[role]:roles[role]),el('strong',powers.map(power=>power||'—').join(' + ')),
     el('span',role==='guard'?'자동 합':role==='counter'?'자동 반격':clash?'합 가능':'합 불가'));
   const rangeLabel=role==='guard'?'원호 범위':role==='counter'?'반격 범위':target==='area'?'시전자 기준 광역':
-    target==='tile'?'광역 중심 사거리':target==='splash'?'주 대상 사거리':target==='self'?'자신':target+'명';
+    target==='tile'||target==='splash'?'주 사거리':target==='self'?'자신':target+'명';
   body.append(strip,el('h3',card.name||'이름 없는 카드'),note(rangeLabel+' · '+gridCardRangeLabel(card)));
   if(requiredState&&requiredState!=='any')body.append(note(cardStates[requiredState]));
-  if(splash)body.append(note('부 대상 범위 · '+gridCardRangeLabel(splash)));
+  if(splash)body.append(note('보조 사거리 · '+gridCardRangeLabel(splash)));
   if(card.hitTargets?.some(Boolean)){
     body.append(note(card.hitTargets.map((mode,index)=>(index+1)+'타 '+hitTargetModes[mode||'all']).join(' · ')));
   }
@@ -1653,13 +1667,13 @@ function cards(){
   });
   cardHitPowers(c).forEach((formula,index)=>addHitRow(formula??'2d+5',(c.effects||[]).filter(effect=>effect.hitIndex===index+1),c.hitTargets?.[index],c.hitFlavors?.[index]));
   syncHits();
-  const rangeForm=rangeEditor(c,changed,{label:'기본 사거리'});
+  const rangeForm=rangeEditor(c,changed,{label:'주 사거리 · 시전자 기준',shapeLabel:'주 사거리 모양'});
   const splashForm=rangeEditor(c.splash||{range:'1'},changed,{
-    origin:'광역 중심',prefix:'splashRange',label:'광역 중심 기준 거리',shapeLabel:'주변 광역 모양'
+    origin:'지정한 광역 중심',prefix:'splashRange',label:'보조 사거리 · 지정 위치 기준',shapeLabel:'보조 사거리 모양'
   });
   const splashSettings=el('fieldset',undefined,{class:'stack full splash-settings'});
-  splashSettings.append(el('legend','주 대상 주변 광역'),
-    note('타일 지정은 빈 칸도 고를 수 있어요. 선택한 칸의 적은 주 대상, 주변 범위 안의 적은 부 대상이에요.'),splashForm.node);
+  splashSettings.append(el('legend','보조 사거리'),
+    note('주 사거리 안에서 지정한 대상이나 타일이 광역 중심이에요. 중심 칸의 적은 주 대상, 보조 사거리 안의 주변 적은 부 대상이에요.'),splashForm.node);
   const makeCard=formFor('card',async(form,data)=>{
     const chosen=data.get('target');
     const effects=allEffects();
@@ -1696,7 +1710,7 @@ function cards(){
     for(const ws of [workspace,...hits.map(hit=>hit.workspace)])ws.refreshTools();
   };
   makeCard.append(field('카드명',input('name',c.name,'text',{required:true,maxlength:36})),
-    field('대상',select('target',[[1,'1명'],[2,'최대 2명'],[3,'최대 3명'],[4,'최대 4명'],['area','시전자 기준 광역'],['splash','적 지정 광역'],['tile','타일 지정 광역'],['self','자신']],c.target||1)),
+    field('대상',select('target',[[1,'1명'],[2,'최대 2명'],[3,'최대 3명'],[4,'최대 4명'],['area','시전자 기준 광역'],['splash','대상 또는 타일 지정 광역'],['tile','타일 지정 광역'],['self','자신']],c.target||1)),
     rangeForm.node,splashSettings,
     field('카드 유형',role),field('사용 가능 상태',select('requiredState',Object.entries(cardStates),c.requiredState||'any')),cost,field('합 가능',input('clash','1','checkbox',{checked:c.clash??true}),'inline'),
     field('대상 변경 불가',input('unredirectable','1','checkbox',{checked:!!c.unredirectable}),'inline'),
@@ -2948,9 +2962,10 @@ function battlePanel(){
     });
     const card=self.hand.find(c=>c.id===draft.card);
     const tileCapable=gridCanAimTile(card)&&(!collapsed||card?.target==='tile');
+    const aimOnClick=tileCapable&&['splash','tile'].includes(card?.target);
     const targetingTile=card?.target==='tile'||tileCapable&&draft.targetTile!=null;
-    tileMode.hidden=true;
-    tileMode.textContent=moveMode?'대상 칸 선택':'이동 칸 선택';
+    tileMode.hidden=!editable||!aimOnClick;
+    tileMode.textContent=moveMode?'광역 중심 선택':'이동 칸 선택';
     const guarding=card?.role==='guard';
     const countering=card?.role==='counter';
     const requiresCopy=card?.effects.some(e=>e.kind==='copyChosen');
@@ -3065,12 +3080,13 @@ function battlePanel(){
       ?'지정 엄호 · '+designated.name+(coverInRange?' · 다시 누르면 자동 엄호':' · 사거리 밖 · 이동하거나 대상을 다시 눌러 해제하세요.')
       :'자동 엄호 · 아군을 눌러 지정하거나 그대로 확정하세요.';
     else if(countering)status.textContent=counterHelp;
-    else if(targetingTile)status.textContent=moveMode?'이동할 칸을 누르세요.':
-      center==null?'카드나 행동 노드를 광역 중심 칸으로 끌어다 놓으세요. 빈 칸도 지정할 수 있어요.':
+    else if(aimOnClick&&moveMode)status.textContent='이동할 칸을 누르세요.';
+    else if(targetingTile)status.textContent=
+      center==null?'주 사거리 안에서 광역 중심 칸을 누르세요. 빈 칸도 지정할 수 있어요.':
         '광역 중심 '+(primary?.name||'빈 칸')+(secondary.length?' · 예상 부 대상 '+secondary.map(unit=>unit.name).join(', '):' · 예상 부 대상 없음');
     else if(card.splash)status.textContent=primary
       ?'주 대상 '+primary.name+(secondary.length?' · 예상 부 대상 '+secondary.map(unit=>unit.name).join(', '):' · 범위 안에 부 대상 없음')
-      :candidates.length?'카드나 행동 노드를 주 대상에게 끌어다 놓으세요.':'사거리 안에 주 대상이 없어요.';
+      :'주 사거리 안에서 대상이나 빈 칸을 눌러 광역 중심을 지정하세요.';
     else if(automatic&&candidates.length)status.textContent=card.target==='self'?'자신에게 사용':'예상 자동 표적 · '+names+' · 행동 시 다시 계산';
     else if(!candidates.length)status.textContent=tileCapable?'사거리 안의 칸을 지정할 수 있어요.':'사거리 안에 대상이 없어요. 이동할 칸이나 카드를 바꿔 보세요.';
     else if(manual)status.textContent=chosen.size?'대상 '+chosen.size+'/'+card.target+' · '+names:'카드나 행동 노드를 대상에게 끌어다 놓으세요. 최대 '+card.target+'명';
@@ -3107,6 +3123,13 @@ function battlePanel(){
       refresh();
       return true;
     };
+    const pickCenter=tile=>{
+      if(!editable||!tileCapable||!legalTile(card,tile))return false;
+      draft.targetTile=center===tile?null:tile;
+      draft.targets=[];draft.stance='unopposed';draft.clash=false;draft.foeIntent='';draft.actionLink='';
+      refresh();
+      return true;
+    };
     for(const {node,intent:scheduled,unit} of fieldView.nodes){
       node.setAttribute('aria-pressed',String(draft.clash&&(scheduled.id?scheduled.id===draft.foeIntent:unit.id==='enemy')));
       dropTargets.set(node,()=>{
@@ -3118,7 +3141,11 @@ function battlePanel(){
     }
     for(const [id,token] of fieldView.tokens){
       const unit=b.units.find(value=>value.id===id);
-      token.onclick=event=>{event.stopPropagation();inspect(unit);};
+      token.onclick=event=>{
+        event.stopPropagation();
+        if(aimOnClick&&!moveMode&&(pickUnit(unit)||pickCenter(unit.pos)))return;
+        inspect(unit);
+      };
       dropTargets.set(token,()=>{
         if(!pickUnit(unit)){
           if(editable&&card?.target==='tile'&&legalTile(card,unit.pos)){draft.targetTile=unit.pos;refresh();}
@@ -3130,7 +3157,8 @@ function battlePanel(){
       const canAimTile=editable&&tileCapable&&legalTile(card,i);
       const isChosen=targetingTile?center===i:guarding?designated?.pos===i:candidates.some(u=>targetPos(u)===i&&chosen.has(u.id));
       const inspected=unitAt(i);
-      tile.classList.toggle('reachable',editable&&canMove(i));
+      const canChooseMove=editable&&(!aimOnClick||moveMode)&&canMove(i);
+      tile.classList.toggle('reachable',canChooseMove);
       tile.classList.toggle('in-range',!!card&&gridCardHasReach(card,pos,i,b.walls)&&!b.walls.includes(i));
       tile.classList.toggle('path-cell',path.includes(i));
       tile.classList.toggle('picked',i===pos);
@@ -3141,18 +3169,18 @@ function battlePanel(){
       const secondaryTarget=secondary.some(u=>u.pos===i);
       tile.classList.toggle('splash-range',splashTile);
       tile.classList.toggle('splash-target',secondaryTarget);
-      tile.setAttribute('aria-disabled',String(!inspected&&(!editable||(!canAimTile&&!canMove(i)&&!targetUnit))));
+      tile.setAttribute('aria-disabled',String(!inspected&&(!editable||(!canAimTile&&!canChooseMove&&!targetUnit))));
       const position=gridPoint(i),coord=String.fromCharCode(65+position.x)+(position.y+1);
       const occupant=targetUnit||inspected;
-      tile.setAttribute('aria-label',coord+(occupant?' · '+occupant.name:'')+(isChosen?(targetingTile?' · 광역 중심':primary?' · 주 대상':automatic?' · 예상 자동 표적':' · 선택된 대상'):secondaryTarget?' · 예상 부 대상':canAimTile?' · 광역 중심 지정 가능':targetUnit?' · 대상 지정 가능':editable&&canMove(i)?' · 이동 가능':''));
+      tile.setAttribute('aria-label',coord+(occupant?' · '+occupant.name:'')+(isChosen?(targetingTile?' · 광역 중심':primary?' · 주 대상':automatic?' · 예상 자동 표적':' · 선택된 대상'):secondaryTarget?' · 예상 부 대상':canChooseMove?' · 이동 가능':canAimTile?' · 광역 중심 지정 가능':targetUnit?' · 대상 지정 가능':''));
       dropTargets.set(tile,()=>{
-        if(canAimTile){
-          draft.targetTile=center===i?null:i;draft.targets=[];draft.stance='unopposed';draft.clash=false;draft.foeIntent='';draft.actionLink='';refresh();return;
-        }
+        if(card?.target==='splash'&&inspected&&pickUnit(inspected))return;
+        if(canAimTile&&pickCenter(i))return;
         if(editable&&targetUnit&&!tileCapable)pickUnit(targetUnit);
       });
       tile.onclick=()=>{
-        if(editable&&canMove(i)){draft.pos=i;refresh();return;}
+        if(aimOnClick&&!moveMode&&(card.target==='splash'&&inspected&&pickUnit(inspected)||pickCenter(i)))return;
+        if(canChooseMove){draft.pos=i;refresh();return;}
         if(inspected)inspect(inspected);
       };
     });

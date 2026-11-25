@@ -1,4 +1,5 @@
 import {gridCanAimTile,gridIndex,gridValid, gridSize, gridTileGroups, gridDistance, gridPoint, gridLineOfSight, gridPaths, gridTravelCost, gridDisplacement, gridCardInRange,gridCardHasReach, gridTargetLimit, gridSplashTargets, maxRangeX, maxRangeY, customRangeRadius, maxRangeRadius, collapseTargets} from '../public/grid.js';
+import {displacementOrigins} from '../public/rules.js';
 import {statNames,statCheckValue,stackClasses,stackClassScanMetrics,combatScanConditions,combatScanResults,damageRecordDirections,damageRecordResources,damageRecordPeriods,damageMemoryModes,maxDamageRecord,maxDamageMemoryName,stackClassification,battleMusicTracks,battleMusicForEncounter,instantMoveModes,instantMoveDirections,instantMoveOffsets,instantMoveAnchors,instantMoveOrders,instantMoveStackTests,instantMoveStackMetrics,maxInstantMove,maxPortraitDataLength,maxConceptTools,keywordOwnedZones,keywordScanModes,keywordScanPeriods,stackScanScopes,stackScanMetrics,stackGainLimits,stackGainLimitMax,durationPolicies,durationPolicyKinds,maxDurationCap,shieldGrantEffects,shieldStackModes,locationTags,locationTagAliases,revealThresholds,trainReturnMind,baseHp,characterCombatStats,lifeStealDamageTypes,lifeStealVictims,lifeStealHealers,lifeStealDamageResources,lifeStealBases,lifeStealShieldModes,lifeStealRecoveryResources,shieldConversionOutputs,damageConversionFormulaModes,damageConversionUnits,stackRatioBases,stackRatioEffects,effectNumberBounds,conceptStacks,basicStacks,planningTimings,cardZoneTimings,zoneCardFilters,zoneOwnerFilters,heldStackEffectKinds,hitTargetModes, hitResultTests, flowGates, maxGateInputs, maxGateTests, maxCustomStacks, maxStackNameLength, effectStackNames, effectCardReferences, mapEffectCardReferences, maxFlowDepth, maxFlowRepeat, maxFlowActivations, maxExpressionDepth, maxMathTerms, maxMathParts, flowMathTerms, flowArithmetic, flowComparisons, flowStats, flagConditions, replacementConditions, maxPassives, maxPassiveEffects, passiveRoundTimings, passiveEffectKinds, passiveTimingsFor, baseActions, maxActions, statuses, effects, effectSettings, temptationLimit, temptationStrain, mentalCrisisThreshold, awakeningPower, crisisRecovery, signedEffects, percentageDefaults, ratioEffects, effectRatioBases, configurableRatioEffects, ratioBasisAvailable, maxStatusRounds, healthBases, healthRatioEffects, maxDeferralRounds, applyPowerRatio, effectRecipients, diceConditions, diceConditionTimings, maxDiceTotal, effectConditions, maxStatusStacks, maxStackPotency, stackPotency, maxCollectiveStackConsume, bossDamageModifiers, stackGrantEffects, stackConsumeAmounts, stackConsumeScopes, stackConsumePriorities, taggedEffects, discardCosts, resourceCosts, resourceScales, teamEffects, copyEffects, unnumberedEffects, stagedPowerEffects, stagedPowerTimings, amplifyHitTargets, effectLimitPeriods, maxEffectActivations, timings, maxCardHits, maxCardEffects, hitEffectTimings, cardHitPowers, maxOverloadCost, defaultOverloadCost, roles, cardStates, cardState, crisisRounds, crisisVows, artForms, artPoses, effectiveCardCost, applauseAttack, cardUsable, deckSize, deckCopyLimit, cardFileFormat, passiveFileFormat, characterFileFormat, parsePower, mentalPower} from '../public/rules.js';
 
 const gameFail = message => { throw new GameInputError(message); };
@@ -392,6 +393,14 @@ function gameCard(input,id=gameId(),owned=[],passive=false,stack=false) {
         const minimum=row.moveMin??1,maximum=row.moveMax??maxStatusStacks;
         if(!gameInt(minimum,0,9999)||!gameInt(maximum,minimum,9999))gameFail('중첩 수치의 최소값과 최대값을 확인하세요.');
         settings.moveMin=minimum;settings.moveMax=maximum;
+      }
+    }
+    if(['push','pull'].includes(row.kind)&&row.displacementOrigin!=null){
+      if(!Object.hasOwn(displacementOrigins,row.displacementOrigin))gameFail('강제 이동 기준을 확인하세요.');
+      settings.displacementOrigin=row.displacementOrigin;
+      if(row.displacementOrigin==='direction'){
+        if(!Object.hasOwn(instantMoveDirections,row.displacementDirection))gameFail('강제 이동 방향을 선택하세요.');
+        settings.displacementDirection=row.displacementDirection;
       }
     }
     const flow=gameNormalizeFlow(row,id,owned);
@@ -4040,7 +4049,7 @@ function gameSelect(b,u,input,ai=false) {
   const discard=gameDiscardSelection(u.hand.filter((_,index)=>index!==u.hand.indexOf(cardId)),input.discard,ai);
   if(card?.target==='tile'||input.targetTile!=null&&gridCanAimTile(card)&&!u.collapsed){
     if(!gridValid(input.targetTile)||b.walls.includes(input.targetTile)||!gridCardInRange(card,goal,input.targetTile))
-      gameFail('기본 사거리 안에서 광역 중심 칸을 선택하세요.');
+      gameFail('주 사거리 안에서 광역 중심 칸을 선택하세요.');
     if(input.clash||['clash','intercept'].includes(input.stance))gameFail('칸을 지정한 행동은 합을 걸 수 없어요.');
     return {card:cardId,pos:goal,targetTile:input.targetTile,targets:[],clash:false,...(typeof input.actionLink==='string'&&input.actionLink.length<=100?{actionLink:input.actionLink}:{}),...(crisis?{vow}:{}),...(copyId?{copyId}:{}),discard};
   }
@@ -5390,9 +5399,17 @@ function gameApplyVisibleEffect(b,ctx,when,target,depth,effect,u,applied,consume
       case 'push':
       case 'pull': {
         if(actor.id===u.id||!gameAlive(u))break;
+        const basis=effect.displacementOrigin;
+        const center=basis==='area'
+          ?(ctx.card.splash?ctx.targetTile??ctx.splashOrigin?.pos??ctx.targets?.[0]?.pos:null)
+          :actor.pos;
+        const vector=basis==='direction'?instantMoveVectors[effect.displacementDirection]:null;
+        if(!vector&&(!gridValid(center)||basis==='area'&&center===u.pos))break;
         for(let i=0;i<n;i++){
           if(gameForcedMoveBlocked(b,u))break;
-          const dest=gridDisplacement(actor.pos,u.pos,effect.kind==='pull');
+          if(basis==='area'&&center===u.pos)break;
+          const {x,y}=gridPoint(u.pos);
+          const dest=vector?gridIndex(x+vector[0],y+vector[1]):gridDisplacement(center,u.pos,effect.kind==='pull');
           if(!gridValid(dest)||b.walls.includes(dest)){
             if(ctx.hitResult?.target===u)ctx.hitResult.wall=true;
             gameLog(b,u.name+' 벽 충돌');

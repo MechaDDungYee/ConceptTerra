@@ -2194,6 +2194,39 @@ test('tile casts hit enemies around empty centers beyond primary range and valid
   assert.equal(livingForm(f,'enemy').hp,48);
 });
 
+test('forced movement can use a selected unit or empty tile as the splash center',async t=>{
+  for(const [name,mode,center,kind,direction,expected,walls] of [
+    ['empty center push','tile',17,'push',null,1,[]],
+    ['selected unit center push','splash',null,'push',null,1,[]],
+    ['empty center pull','tile',17,'pull',null,17,[]],
+    ['fixed east push','tile',17,'push','e',10,[]],
+    ['wall collision','tile',17,'push',null,9,[1]]
+  ]){
+    await t.test(name,async()=>{
+      const f=await fixture();
+      const effect={kind,when:'hit',to:'target',amount:1,displacementOrigin:direction?'direction':'area',
+        ...(direction?{displacementDirection:direction}:{})};
+      await f.act('card',{card:{name:'강제 이동',power:'5',target:mode,role:'normal',range:'1',splash:{range:'1'},
+        effects:[effect,{kind:'damage',when:'wall',to:'target',amount:2}]}});
+      const saved=f.state.profile.cards[0];
+      assert.equal(saved.effects[0].displacementOrigin,effect.displacementOrigin);
+      await f.act('start',{solo:true,bots:0});
+      configureBattle(f,(b,self)=>{
+        Object.assign(self,{pos:16,mind:50,hand:[saved.id]});
+        Object.assign(b.units.enemy,{pos:center==null?17:9,hp:54});
+        if(center==null)b.units.side={...b.units.enemy,id:'side',name:'주변 적',pos:9};
+        b.walls=walls;
+        b.intent={...b.intent,card:{...b.intent.card,power:'0'}};
+      });
+      await f.act('plan',{card:saved.id,...(center==null?{targets:['enemy']}:{targetTile:center})});
+      await f.act('round');
+      assert.equal(livingForm(f,center==null?'side':'enemy').pos,expected);
+      if(center==null)assert.equal(livingForm(f,'enemy').pos,17);
+      if(walls.length)assert.ok(f.state.battle.log.some(line=>line.includes('벽 충돌')));
+    });
+  }
+});
+
 test('duration poison snapshots real HP damage, and ratio effects support mental and card bases',async()=>{
   const f=await fixture();
   const ratio=(kind,when,to,amount,ratioBasis,extra={})=>({kind,when,to,amount,amountMode:'percent',ratioBasis,...extra});

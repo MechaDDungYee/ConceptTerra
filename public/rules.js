@@ -224,6 +224,7 @@ export const awakeningPower = 2;
 export const crisisRecovery = 25;
 export const instantMoveModes={approach:'기존 방식 · 대상에게 접근',direction:'전장 팔방으로 이동',relative:'기준 유닛 주변으로 이동',choose:'이동력을 얻고 직접 칸 선택'};
 export const instantMoveDirections={n:'북',ne:'북동',e:'동',se:'남동',s:'남',sw:'남서',w:'서',nw:'북서'};
+export const displacementOrigins={caster:'시전자 위치',area:'보조 사거리 중심',direction:'전장 방향 직접 지정'};
 export const instantMoveOffsets={behind:'대상 뒤',front:'대상 앞',left:'대상 왼쪽',right:'대상 오른쪽',...instantMoveDirections};
 export const instantMoveAnchors={target:'효과가 감지한 전투 상대',source:'효과 시전자',enemy:'적',ally:'아군',all:'모든 유닛'};
 export const instantMoveOrders={nearest:'가장 가까운 대상',farthest:'가장 먼 대상',lowestHp:'현재 체력 최저',highestHp:'현재 체력 최고',lowestRatio:'체력 비율 최저',highestRatio:'체력 비율 최고',mostStacks:'중첩 수 최다',fewestStacks:'중첩 수 최소'};

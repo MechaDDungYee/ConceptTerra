@@ -76,4 +76,5 @@ const reference={
   }
 };
 assets['/authoring/reference.json']={type:'application/json; charset=utf-8',body:JSON.stringify(reference,null,2)};
-await writeFile('dist/server/index.js', storySource + rules + '\n' + game + '\n' + worker.replace("import { assets } from './assets.js';", 'const assets = '+JSON.stringify(assets)+';'));
+const workerWithAssets = worker.replace("import { assets } from './assets.js';", () => 'const assets = '+JSON.stringify(assets)+';');
+await writeFile('dist/server/index.js', storySource + rules + '\n' + game + '\n' + workerWithAssets);

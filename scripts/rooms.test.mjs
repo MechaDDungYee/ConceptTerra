@@ -1,7 +1,18 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
 import worker from '../dist/server/index.js';
 import {localDb} from './local-db.mjs';
+
+test('the built worker serves browser scripts without changing their source', async () => {
+  for (const name of ['game.js','effect-help.js','rules.js']) {
+    const response = await worker.fetch(new Request('https://table.test/'+name),{});
+    assert.equal(response.status,200,name);
+    assert.match(response.headers.get('Content-Type'),/^text\/javascript\b/,name);
+    const expected = await readFile(new URL('../public/'+name,import.meta.url),'utf8');
+    assert.ok(await response.text()===expected,name+' was changed by the build');
+  }
+});
 
 test('separate sessions, host-only assignments, four players plus one GM', async () => {
   const DB = localDb();

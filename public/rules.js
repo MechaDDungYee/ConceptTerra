@@ -698,7 +698,8 @@ export function effectCardReferences(effect){
 }
 
 export function effectStackNames(effect){
-  const names=new Set([effect.tag,effect.conditionStackTag,effect.recipientKeyword?.tag].filter(Boolean));
+  const names=new Set([effect.tag,effect.conditionStackTag,effect.recipientKeyword?.tag,
+    effect.axisPowerTag,effect.axisCountTag,effect.moveTag,effect.ratioStackTag].filter(Boolean));
   const read=test=>{
     if(test.type==='condition'&&['stack','stackScan','keywordScan','keywordOwned','keywordOwnedCount'].includes(test.condition)&&test.tag)names.add(test.tag);
     else if(test.type==='gate')test.inputs.forEach(read);

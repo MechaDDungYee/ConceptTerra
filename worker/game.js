@@ -6912,7 +6912,7 @@ async function gameApi(db,room,actor,input,artQuery,account=null,collectionId=nu
   const {results:musicRows}=await query(db,'SELECT track FROM battle_music_unlocks WHERE collection_id = ?',self.collection_id).all();
   let unlockedMusic=musicRows.map(row=>row.track);
   const musicAwards=[];
-  const view=(version=revision,collection=ownCollection,editedCardId)=>{
+  const view=async(version=revision,collection=ownCollection,editedCardId)=>{
     const data=gameView(state,version,actor,manager,members);
     data.roster=data.roster.map(({id,name,seat})=>({id,name,seat}));
     data.collectionRevision=collection.revision;
@@ -6924,9 +6924,26 @@ async function gameApi(db,room,actor,input,artQuery,account=null,collectionId=nu
     data.campaign=gameCampaignView(state,actor,manager);
     if(manager&&!studio)data.saveSlots=savedSlots;
     data.savedAt=state.lastSavedAt;
-    data.sharedCards=shares().map(({id,owner,bundle})=>({
-      id,owner,author:members.find(member=>member.id===owner).name,card:bundle[0],included:bundle.slice(1).map(card=>card.name)
+    const posts=shares();
+    const ownerTraits=new Map([[actor,collection.stackTraits]]);
+    await Promise.all([...new Set(posts.map(post=>post.owner))].filter(owner=>owner!==actor).map(async owner=>{
+      const member=members.find(entry=>entry.id===owner);
+      const row=await query(db,'SELECT cards, deck, stack_names, revision FROM player_collections WHERE id = ?',
+        member.account_collection_id||member.collection_id).first();
+      ownerTraits.set(owner,gameCollection(state.profiles[owner],row).stackTraits);
     }));
+    data.sharedCards=posts.map(({id,owner,bundle})=>{
+      const card=bundle[0];
+      const visible=manager?card:gamePublicView(card);
+      const rows=visible.effects||[];
+      const references=new Set(rows.flatMap(effectStackNames));
+      const descriptions=[visible.notes,...(visible.publicHints||[]),...rows.map(effect=>effect.publicLabel)].filter(Boolean);
+      const stackDefinitions=Object.fromEntries(ownerTraits.get(owner)
+        .filter(trait=>references.has(trait.name)||descriptions.some(text=>text.includes(trait.name)))
+        .map(trait=>[trait.name,trait]));
+      return {id,owner,author:members.find(member=>member.id===owner).name,card,stackDefinitions,
+        included:bundle.slice(1).map(entry=>entry.name)};
+    });
     data.sharedPassives=passiveShares().map(({id,owner,passive,cards})=>({
       id,owner,author:members.find(member=>member.id===owner).name,passive,included:cards.map(({id,name})=>({id,name}))
     }));

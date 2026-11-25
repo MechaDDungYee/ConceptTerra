@@ -573,7 +573,7 @@ function effectSentence(e,extra=[]){
     ?target+' · '+(e.amountMode==='percent'?(effectRatioBases[e.ratioBasis]||healthBases[e.healthBasis||'max'])+'의 '+number+'%':number)+' 지속 피해'+
       (e.dotRounds?' · '+e.dotRounds+'라운드 동안 라운드 종료마다':' · 라운드 종료마다 피해 1 감소')
     :e.amountMode==='percent'&&e.ratioBasis&&ratio
-    ?target+' · '+effectRatioBases[e.ratioBasis]+'의 '+number+'%를 '+ratio[0]+' 수치로 적용'
+    ?target+' · '+(e.ratioStackTag?e.ratioStackTag+' ':'')+effectRatioBases[e.ratioBasis]+'의 '+number+'%를 '+ratio[0]+' 수치로 적용'
     :(e.amountMode==='percent'||e.amountMode==null&&percentageDefaults.includes(e.kind))&&ratio
     ?(ratio[2]?target+' · '+(healthRatioEffects.includes(e.kind)?healthBases[e.healthBasis||'max']:ratio[2])+' 기준 ': '')+ratio[0]+' '+(expression||signed(ratio[1]?ratio[1]*number:number))+'%'
     :null;
@@ -1254,7 +1254,49 @@ function cardKeywordHelp(preview){
   },{capture:true,signal:preview.keywordHelpController.signal});
   return {popup,keyword};
 }
-function renderCardFace(preview,card){
+const cardEffectHelp={
+  giveCard:'효과를 발동한 유닛의 카드 목록에서 지정한 카드의 사본을 대상의 손패에 넣습니다. 손패는 최대 12장까지 채울 수 있으며, 쓰러진 유닛과 적에게는 지급할 수 없습니다.',
+  replaceCard:'해당 행동에서 원래 선택한 카드 대신 지정 카드의 효과와 판정을 처리합니다. 교체가 적용되는 원본 카드와 대상 조건은 카드마다 다릅니다.',
+  stack:'대상에게 해당 이름의 중첩을 쌓습니다. 횟수는 보유한 중첩 수이고, 위력은 중첩이 피해나 회복 등을 계산할 때 쓰는 값입니다. 중첩 이름을 누르면 고유 규칙을 확인할 수 있습니다.',
+  consume:'대상이 가진 중첩을 사용해 보유량을 줄입니다. 다른 효과가 이번에 소모한 중첩의 횟수나 위력을 참조할 수 있습니다.',
+  remove:'지정된 중첩의 보유량을 줄입니다. 중첩 소모를 조건으로 하는 효과와 구분됩니다.',
+  draw:'덱 위에서 카드를 뽑아 손패에 넣습니다. 드로우 시점이나 손패 진입을 조건으로 하는 카드 효과가 발동할 수 있습니다.',
+  discard:'손패에 있는 카드를 묘지로 보냅니다. 이동한 카드는 회수 효과의 대상이 될 수 있습니다.',
+  recover:'묘지에 있는 카드를 손패로 돌려 다음 행동에 사용할 수 있게 합니다.',
+  return:'이 효과가 붙은 카드 자체가 손패로 돌아옵니다.',
+  exile:'카드를 제외 영역으로 옮깁니다. 제외 영역의 카드를 가져오는 효과로 다시 사용할 수 있습니다.',
+  replay:'현재 사용한 카드로 공격을 한 번 더 처리합니다. 개별 타격만 다시 처리하는 ‘이 타격 재사용’과 구분됩니다.',
+  replayHit:'여러 타격이 있는 카드에서 이 효과를 발동한 타격만 다시 처리합니다.',
+  power:'현재 주사위 판정의 위력에 수치를 더하거나 뺍니다. 합의 승패나 공격 피해를 계산할 때 이 판정 결과를 사용합니다.',
+  shield:'대상이 받는 피해를 먼저 흡수하는 보호막을 더합니다. 방어막 관통 피해는 보호막을 건너뜁니다.',
+  damage:'카드의 기본 타격 피해에 더해 별도의 피해를 일으킵니다.',
+  heal:'대상의 잃은 체력을 회복합니다. 최대 체력을 넘겨 회복할 수 없습니다.',
+  mind:'대상의 정신력을 회복합니다. 정신력은 이후 카드의 정신력 대가와 판정 보정에 쓰입니다.',
+  drain:'대상의 정신력을 깎습니다. 정신력이 0에 닿으면 위기 조건을 확인합니다.',
+  move:'효과가 발동할 때 유닛의 위치를 옮깁니다. 이동 가능한 칸과 방향은 카드에 설정된 이동 방식에 따릅니다.',
+  movement:'이번 라운드에 이동할 수 있는 칸 수를 조정합니다.',
+  nextMove:'다음 라운드의 이동 가능 칸 수에 적용되는 보정입니다.',
+  push:'대상을 이동 효과의 기준점에서 멀어지는 방향으로 밀어냅니다.',
+  pull:'대상을 이동 효과의 기준점 쪽으로 끌어옵니다.',
+  markCard:'선택한 카드에 피해를 예약합니다. 그 카드를 사용할 때 표식이 발동해 사용자에게 피해를 줍니다.',
+  'field:gather':'적중한 대상의 상하좌우가 전부 막혀 있으면 삼면점을 3회, 그 외에는 1회 부여합니다. 주변 2칸 이내의 유닛 한 명을 밀며, 이동 경로가 벽으로 막히면 빈 인접 칸에 시전자 편에 속한 임시 벽을 만들 수 있습니다.',
+  'field:bloom':'적중한 대상이 가진 삼면점을 전부 소모하고 다음 라운드에 이동하지 못하게 합니다. 막힌 면에 따른 피해 계산은 이 카드의 타격 규칙을 따릅니다.',
+  'field:stitch':'대상에게 바늘땀이 없으면 적중 시 1회를 부여합니다. 기존 바늘땀은 이 카드의 연타 수를 계산하는 데 쓰입니다.',
+  'field:spring':'선택한 칸 주변의 아군에게 체력과 정신력을 회복시키고, 정화 가능한 상태 하나를 해제합니다. 체력이 절반 이하거나 정신력이 5 이하면 회복량이 1.5배입니다.',
+  'field:drop':'자신의 충전 과압을 모두 쓰고, 소모한 횟수를 이번 공격의 위력과 치명타 배율로 바꿉니다. 직선 이동 여부도 이 공격에서 확인합니다.',
+  'field:dropShield':'현재 남아 있는 보호막을 모두 제거합니다.',
+  'field:recoil':'전투에서 이 공격의 대상이 살아남으면, 사용자가 현재 체력에 비례한 피해를 받고 다음 라운드 행동이 제한됩니다.'
+};
+function explainCardEffect(effect){
+  if(Object.hasOwn(cardEffectHelp,effect.kind))return cardEffectHelp[effect.kind];
+  if(effect.publicLabel&&!Object.hasOwn(effects,effect.kind)){
+    return '이 카드나 조우에 연결된 전용 규칙입니다. 발동 조건을 충족하면 이 카드에 정의된 처리가 적용됩니다. 같은 이름으로 표시된 다른 카드의 고유 효과와는 별개입니다.';
+  }
+  const rule=newEffects[effect.kind]?.[3];
+  if(rule)return '이 효과의 기본 처리 · '+rule.replaceAll('{n}','N')+(rule.includes('{n}')?' (N은 카드에 설정한 효과 수치입니다.)':'');
+  return '이 효과는 카드에 설정된 발동 시점과 대상 조건을 충족할 때 적용됩니다.';
+}
+function renderCardFace(preview,card,ownerStacks){
   const rows=card.effects||[];
   const {role,target,clash,unstoppable,splash,requiredState,image,notes,cost}=card;
   const powers=cardHitPowers(card);
@@ -1283,24 +1325,35 @@ function renderCardFace(preview,card){
   if(!(card.revealHidden||[]).includes('cost')&&(role==='overload'||cost&&card.concept))body.append(note('정신력 −'+cost+(card.concept?' · 부족하면 사용 불가':'')));
   const {popup,keyword}=cardKeywordHelp(preview);
   const description=el('div',undefined,{class:'forge-description',tabindex:0,role:'region','aria-label':'카드 설명'});
-  const stackNames=new Set(rows.flatMap(effectStackNames));
-  if(stackNames.size){
-    const stacks=el('div',undefined,{class:'row forge-keywords','aria-label':'중첩'});
-    for(const name of stackNames){
-      const trait=(card.concept?conceptStacks[name]:null)||state.profile?.stackTraits?.find(item=>item.name===name)||conceptStacks[name]||basicStacks[name];
-      const lines=trait===basicStacks[name]&&trait?basicStackInfo(trait):(trait?.effects||[]).map(stackEffectText);
-      stacks.append(keyword(name,[...new Set(lines)],'stack-tag',trait?.flavor));
+  const custom=ownerStacks??Object.fromEntries((state.profile?.stackTraits||[]).map(trait=>[trait.name,trait]));
+  const definitions=new Map(Object.entries({...basicStacks,...conceptStacks,...custom,...(card.concept?conceptStacks:{})}));
+  const references=new Set(rows.flatMap(effectStackNames));
+  const names=[...new Set([...definitions.keys(),...references])].filter(Boolean).sort((a,b)=>b.length-a.length);
+  const escape=name=>name.replace(/[.*+?^$(){}[\]\\|]/g,'\\$&');
+  // Keep Korean particles outside the button and avoid matching part of a longer word.
+  const matches=new RegExp('(?<![\\p{L}\\p{N}_])('+names.map(escape).join('|')+
+    ')(?=(?:에게서|에게|에서|으로|만큼|까지|부터|보다|처럼|마다|당|은|는|이|가|을|를|의|와|과|도|만|에|로|랑)?(?:[^\\p{L}_]|$))','gu');
+  const inline=(node,text)=>{
+    let start=0;
+    for(const match of text.matchAll(matches)){
+      const [name]=match;
+      const trait=definitions.get(name);
+      const lines=trait?basicStackInfo(trait):[];
+      const details=lines.length||trait?.flavor?[...new Set(lines)]:['등록된 중첩 효과 설명이 없습니다.'];
+      node.append(text.slice(start,match.index),keyword(name,details,'stack-tag',trait?.flavor));
+      start=match.index+name.length;
     }
-    description.append(stacks);
-  }
-  for(const hint of card.publicHints||[])description.append(note(hint));
+    node.append(text.slice(start));
+    return node;
+  };
+  for(const hint of card.publicHints||[])description.append(inline(note(''),hint));
   if(card.revealHidden?.includes('effects'))description.append(note('효과는 관찰이 쌓이면 열립니다.'));
   for(const effect of rows){
     const line=el('p',undefined,{class:'forge-effect'});
     const phase=effectConditionText(effect)+effectTiming(effect);
     const name=effects[effect.kind]||(effect.publicLabel?'고유 효과':effect.kind);
     const text=effectSentence(effect);
-    line.append(el('b',phase),keyword(name,[phase+' · '+text]),el('span',text));
+    line.append(inline(el('b'),phase),keyword(name,[explainCardEffect(effect)]),inline(el('span'),text));
     if(effect.flavor)line.append(flavorText(effect.flavor));
     description.append(line);
   }
@@ -1308,7 +1361,7 @@ function renderCardFace(preview,card){
   for(const [index,text] of (card.hitFlavors||[]).entries()){
     if(text)description.append(flavorText((index+1)+'타 · '+text));
   }
-  if(notes)description.append(el('p',notes,{class:'notice minor forge-notes'}));
+  if(notes)description.append(inline(el('p',undefined,{class:'notice minor forge-notes'}),notes));
   if(description.childElementCount)body.append(description);
   preview.replaceChildren(art,body,popup);
 }
@@ -1327,11 +1380,11 @@ function libraryPreview(){
     if(isOpen())popup.hidePopover();
     if(restoreFocus)trigger?.focus({preventScroll:true});
   }
-  function show(card,control){
+  function show(card,control,ownerStacks){
     clearTimeout(hideTimer);
     if(current!==control)current?.setAttribute('aria-expanded','false');
     current=control;
-    renderCardFace(face,card);
+    renderCardFace(face,card,ownerStacks);
     if(!isOpen())popup.showPopover();
     control.setAttribute('aria-expanded','true');
     const rect=control.getBoundingClientRect();
@@ -1349,11 +1402,11 @@ function libraryPreview(){
   function scheduleHide(){
     if(!locked&&isOpen())hideTimer=setTimeout(()=>dismiss(),180);
   }
-  function trigger(card,hoverArea){
+  function trigger(card,hoverArea,ownerStacks){
     const control=button('미리보기',()=>{
       if(current===control&&locked&&isOpen()){dismiss();return;}
       locked=true;
-      show(card,control);
+      show(card,control,ownerStacks);
     });
     control.setAttribute('aria-label',card.name+' 미리보기');
     control.setAttribute('aria-controls',popup.id);
@@ -1362,7 +1415,7 @@ function libraryPreview(){
       area?.addEventListener('pointerenter',event=>{
         if(event.pointerType==='mouse'&&(!locked||!isOpen())){
           if(current===control&&isOpen())clearTimeout(hideTimer);
-          else show(card,control);
+          else show(card,control,ownerStacks);
         }
       });
       area?.addEventListener('pointerleave',scheduleHide);
@@ -1855,7 +1908,7 @@ function cards(){
     const details=el('div',undefined,{class:'deck-card-text'});
     details.append(el('strong',share.card.name),el('small',share.author+(share.included.length?' · 함께 가져오는 카드: '+share.included.join(', '):'')));
     const actions=el('div',undefined,{class:'row deck-card-controls'});
-    actions.append(cataloguePreview.trigger(share.card,details),share.owner===state.me
+    actions.append(cataloguePreview.trigger(share.card,details,share.stackDefinitions),share.owner===state.me
       ?button('공유 해제',()=>send('cardUnshare',{id:share.id}))
       :button('내 보관함에 가져오기',()=>send('cardTake',{id:share.id})));
     line.append(details,actions);
@@ -2288,7 +2341,7 @@ function unitIntelInspection(unit){
     const cards=el('div',undefined,{class:'enemy-intel-cards'});
     for(const card of info.actions){
       const face=el('article',undefined,{class:'forge-preview'});
-      renderCardFace(face,card);
+      renderCardFace(face,card,unit.stackDefinitions||{});
       cards.append(face);
     }
     content.append(section('행동 목록',info.actions.length?cards:note('공개된 행동이 없어요.')));
@@ -2454,7 +2507,7 @@ function battlePanel(){
       const victim=b.units.find(value=>value.id===(intent.target??intent.targets?.[0]));
       const title=unit.name+(victim?' → '+victim.name:'');
       const face=el('article',undefined,{class:'forge-preview','aria-label':intent.card.name});
-      renderCardFace(face,intent.card);
+      renderCardFace(face,intent.card,unit.stackDefinitions||{});
       face.querySelector('[popover]')?.addEventListener('toggle',event=>{
         if(event.newState==='closed')queuePreviewHide();
       });

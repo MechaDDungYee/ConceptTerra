@@ -188,7 +188,6 @@ body:has(.battle-dummy) > main > :is(#error,#feedback):not(:empty){
 .forge-description{max-height:min(15rem,35dvh);overflow:auto;overscroll-behavior:contain;padding-inline-end:6px;scrollbar-gutter:stable}
 .forge-description:focus-visible,.card-keyword-description:focus-visible{outline:2px solid var(--acid);outline-offset:-2px}
 .forge-notes{white-space:pre-wrap;overflow-wrap:anywhere}
-.forge-keywords{margin:6px 0}
 .card-keyword{justify-self:start;padding:0;border:0;border-radius:2px;background:transparent;color:#d8fb8b;font-size:inherit;font-weight:700;text-align:left;text-decoration:underline;text-underline-offset:3px}
 .card-keyword.stack-tag{color:#a0e6f1}
 .card-keyword:hover,.card-keyword[aria-expanded=true]{color:#fff;background:transparent}

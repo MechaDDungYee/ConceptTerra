@@ -2,6 +2,7 @@ import {battleMusicSettings,closeBattleMusicSettings,syncBattleMusic} from './ba
 import {blockWorkspace,describeFlow,describeValue,damageRecordEditor,combatScanEditor,describeCombatScan,describeDamageRecord} from './blocks.js';
 import {bindBattleBoardControls} from './battle-camera.js';
 import {accountPanel} from './account.js';
+import {explainCardEffect} from './effect-help.js';
 import {gridCanAimTile,gridSize,gridValid,gridTileGroups,gridPoint,gridPaths,gridTravelCost,gridLineOfSight,gridCardInRange,gridCardHasReach,gridCardRangeLabel,gridTargetLimit,gridSplashTargets,gridShapeAt,rangeShapes,maxRangeX,maxRangeY,customRangeRadius,maxRangeRadius,gridRangeAt,collapseTargets} from './grid.js';
 import {statNames,statCheckValue,stackClasses,combatScanConditions,damageMemoryModes,maxDamageMemoryName,instantMoveModes,instantMoveDirections,instantMoveOffsets,instantMoveAnchors,instantMoveOrders,instantMoveStackTests,instantMoveStackMetrics,maxPortraitDataLength,maxPortraitSide,keywordOwnedZones,keywordScanModes,stackScanScopes,maxConceptTools,stackGainLimits,stackGainLimitMax,durationPolicies,durationPolicyKinds,maxDurationCap,shieldGrantEffects,shieldStackModes,locationTagGroups,characterCombatStats,lifeStealDamageTypes,lifeStealVictims,lifeStealHealers,lifeStealDamageResources,lifeStealBases,lifeStealShieldModes,lifeStealRecoveryResources,shieldConversionOutputs,damageConversionFormulaModes,damageConversionUnits,stackRatioBases,stackRatioEffects,conceptStacks,basicStacks,planningTimings,cardZoneTimings,zoneCardFilters,zoneOwnerFilters,legacyCriticalStackEffects,heldStackEffectKinds,hitTargetModes,legacyHitEvents,maxStackNameLength,effectStackNames,effectCardReferences,replacementConditions,maxPassives,maxPassiveEffects,passiveRoundTimings,passiveEffectKinds,passiveTimingsFor,baseActions,maxActions,statuses,effects,newEffects,effectSettings,temptationLimit,temptationStrain,mentalCrisisThreshold,awakeningPower,crisisRecovery,signedEffects,percentageDefaults,ratioEffects,effectRatioBases,configurableRatioEffects,ratioBasisAvailable,maxStatusRounds,healthBases,healthRatioEffects,maxDeferralRounds,applyPowerRatio,effectRecipients,diceConditions,diceConditionTimings,maxDiceTotal,effectConditions,flagConditions,maxStatusStacks,maxStackPotency,stackPotency,maxCollectiveStackConsume,stackGrantEffects,stackConsumeAmounts,stackConsumeScopes,stackConsumePriorities,taggedEffects,unnumberedEffects,discardCosts,resourceCosts,resourceScales,teamEffects,copyEffects,stagedPowerEffects,stagedPowerTimings,amplifyHitTargets,effectLimitPeriods,maxEffectActivations,timings,maxCardHits,maxCardEffects,hitEffectTimings,cardHitPowers,maxOverloadCost,defaultOverloadCost,roles,cardStates,crisisRounds,crisisVows,crisisVowRules,artForms,artPoses,artPoseLabel,cardUsable,deckSize,deckCopyLimit,cardFileFormat,passiveFileFormat,stackFileFormat,characterFileFormat,maxCardFileBytes,mentalPower,parsePower} from './rules.js';
 const panel=document.querySelector('#panel'), errors=document.querySelector('#error'), feedback=document.querySelector('#feedback');
@@ -1254,48 +1255,6 @@ function cardKeywordHelp(preview){
   },{capture:true,signal:preview.keywordHelpController.signal});
   return {popup,keyword};
 }
-const cardEffectHelp={
-  giveCard:'효과를 발동한 유닛의 카드 목록에서 지정한 카드의 사본을 대상의 손패에 넣습니다. 손패는 최대 12장까지 채울 수 있으며, 쓰러진 유닛과 적에게는 지급할 수 없습니다.',
-  replaceCard:'해당 행동에서 원래 선택한 카드 대신 지정 카드의 효과와 판정을 처리합니다. 교체가 적용되는 원본 카드와 대상 조건은 카드마다 다릅니다.',
-  stack:'대상에게 해당 이름의 중첩을 쌓습니다. 횟수는 보유한 중첩 수이고, 위력은 중첩이 피해나 회복 등을 계산할 때 쓰는 값입니다. 중첩 이름을 누르면 고유 규칙을 확인할 수 있습니다.',
-  consume:'대상이 가진 중첩을 사용해 보유량을 줄입니다. 다른 효과가 이번에 소모한 중첩의 횟수나 위력을 참조할 수 있습니다.',
-  remove:'지정된 중첩의 보유량을 줄입니다. 중첩 소모를 조건으로 하는 효과와 구분됩니다.',
-  draw:'덱 위에서 카드를 뽑아 손패에 넣습니다. 드로우 시점이나 손패 진입을 조건으로 하는 카드 효과가 발동할 수 있습니다.',
-  discard:'손패에 있는 카드를 묘지로 보냅니다. 이동한 카드는 회수 효과의 대상이 될 수 있습니다.',
-  recover:'묘지에 있는 카드를 손패로 돌려 다음 행동에 사용할 수 있게 합니다.',
-  return:'이 효과가 붙은 카드 자체가 손패로 돌아옵니다.',
-  exile:'카드를 제외 영역으로 옮깁니다. 제외 영역의 카드를 가져오는 효과로 다시 사용할 수 있습니다.',
-  replay:'현재 사용한 카드로 공격을 한 번 더 처리합니다. 개별 타격만 다시 처리하는 ‘이 타격 재사용’과 구분됩니다.',
-  replayHit:'여러 타격이 있는 카드에서 이 효과를 발동한 타격만 다시 처리합니다.',
-  power:'현재 주사위 판정의 위력에 수치를 더하거나 뺍니다. 합의 승패나 공격 피해를 계산할 때 이 판정 결과를 사용합니다.',
-  shield:'대상이 받는 피해를 먼저 흡수하는 보호막을 더합니다. 방어막 관통 피해는 보호막을 건너뜁니다.',
-  damage:'카드의 기본 타격 피해에 더해 별도의 피해를 일으킵니다.',
-  heal:'대상의 잃은 체력을 회복합니다. 최대 체력을 넘겨 회복할 수 없습니다.',
-  mind:'대상의 정신력을 회복합니다. 정신력은 이후 카드의 정신력 대가와 판정 보정에 쓰입니다.',
-  drain:'대상의 정신력을 깎습니다. 정신력이 0에 닿으면 위기 조건을 확인합니다.',
-  move:'효과가 발동할 때 유닛의 위치를 옮깁니다. 이동 가능한 칸과 방향은 카드에 설정된 이동 방식에 따릅니다.',
-  movement:'이번 라운드에 이동할 수 있는 칸 수를 조정합니다.',
-  nextMove:'다음 라운드의 이동 가능 칸 수에 적용되는 보정입니다.',
-  push:'대상을 이동 효과의 기준점에서 멀어지는 방향으로 밀어냅니다.',
-  pull:'대상을 이동 효과의 기준점 쪽으로 끌어옵니다.',
-  markCard:'선택한 카드에 피해를 예약합니다. 그 카드를 사용할 때 표식이 발동해 사용자에게 피해를 줍니다.',
-  'field:gather':'적중한 대상의 상하좌우가 전부 막혀 있으면 삼면점을 3회, 그 외에는 1회 부여합니다. 주변 2칸 이내의 유닛 한 명을 밀며, 이동 경로가 벽으로 막히면 빈 인접 칸에 시전자 편에 속한 임시 벽을 만들 수 있습니다.',
-  'field:bloom':'적중한 대상이 가진 삼면점을 전부 소모하고 다음 라운드에 이동하지 못하게 합니다. 막힌 면에 따른 피해 계산은 이 카드의 타격 규칙을 따릅니다.',
-  'field:stitch':'대상에게 바늘땀이 없으면 적중 시 1회를 부여합니다. 기존 바늘땀은 이 카드의 연타 수를 계산하는 데 쓰입니다.',
-  'field:spring':'선택한 칸 주변의 아군에게 체력과 정신력을 회복시키고, 정화 가능한 상태 하나를 해제합니다. 체력이 절반 이하거나 정신력이 5 이하면 회복량이 1.5배입니다.',
-  'field:drop':'자신의 충전 과압을 모두 쓰고, 소모한 횟수를 이번 공격의 위력과 치명타 배율로 바꿉니다. 직선 이동 여부도 이 공격에서 확인합니다.',
-  'field:dropShield':'현재 남아 있는 보호막을 모두 제거합니다.',
-  'field:recoil':'전투에서 이 공격의 대상이 살아남으면, 사용자가 현재 체력에 비례한 피해를 받고 다음 라운드 행동이 제한됩니다.'
-};
-function explainCardEffect(effect){
-  if(Object.hasOwn(cardEffectHelp,effect.kind))return cardEffectHelp[effect.kind];
-  if(effect.publicLabel&&!Object.hasOwn(effects,effect.kind)){
-    return '이 카드나 조우에 연결된 전용 규칙입니다. 발동 조건을 충족하면 이 카드에 정의된 처리가 적용됩니다. 같은 이름으로 표시된 다른 카드의 고유 효과와는 별개입니다.';
-  }
-  const rule=newEffects[effect.kind]?.[3];
-  if(rule)return '이 효과의 기본 처리 · '+rule.replaceAll('{n}','N')+(rule.includes('{n}')?' (N은 카드에 설정한 효과 수치입니다.)':'');
-  return '이 효과는 카드에 설정된 발동 시점과 대상 조건을 충족할 때 적용됩니다.';
-}
 function renderCardFace(preview,card,ownerStacks){
   const rows=card.effects||[];
   const {role,target,clash,unstoppable,splash,requiredState,image,notes,cost}=card;
@@ -1353,7 +1312,8 @@ function renderCardFace(preview,card,ownerStacks){
     const phase=effectConditionText(effect)+effectTiming(effect);
     const name=effects[effect.kind]||(effect.publicLabel?'고유 효과':effect.kind);
     const text=effectSentence(effect);
-    line.append(inline(el('b'),phase),keyword(name,[explainCardEffect(effect)]),inline(el('span'),text));
+    const help=explainCardEffect(effect,card.id);
+    line.append(inline(el('b'),phase),help?keyword(name,[help]):el('span',name),inline(el('span'),text));
     if(effect.flavor)line.append(flavorText(effect.flavor));
     description.append(line);
   }

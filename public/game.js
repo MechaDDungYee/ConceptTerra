@@ -1671,9 +1671,14 @@ function cards(){
   const splashForm=rangeEditor(c.splash||{range:'1'},changed,{
     origin:'지정한 광역 중심',prefix:'splashRange',label:'보조 사거리 · 지정 위치 기준',shapeLabel:'보조 사거리 모양'
   });
-  const splashSettings=el('fieldset',undefined,{class:'stack full splash-settings'});
-  splashSettings.append(el('legend','보조 사거리'),
-    note('주 사거리 안에서 지정한 대상이나 타일이 광역 중심이에요. 중심 칸의 적은 주 대상, 보조 사거리 안의 주변 적은 부 대상이에요.'),splashForm.node);
+  const splashEnabled=input('splashEnabled','1','checkbox');
+  const splashSettings=el('fieldset',undefined,{class:'stack'});
+  splashSettings.append(splashForm.node);
+  const splashGuide=note('');
+  const ranges=el('section',undefined,{class:'stack full'});
+  ranges.append(rangeForm.node,el('h3','보조 사거리'),field('보조 사거리 사용',splashEnabled,'inline'),splashGuide,splashSettings);
+  const isSplashTarget=value=>['splash','tile'].includes(value);
+  let previousTarget='1';
   const makeCard=formFor('card',async(form,data)=>{
     const chosen=data.get('target');
     const effects=allEffects();
@@ -1688,7 +1693,7 @@ function cards(){
       }
     }
     const image=await imageData(data.get('image'));
-    const splash=['splash','tile'].includes(chosen)?{range:splashForm.range.value,rangeShape:splashForm.value()}:undefined;
+    const splash=isSplashTarget(chosen)?{range:splashForm.range.value,rangeShape:splashForm.value()}:undefined;
     return {card:{id:c.id,name:data.get('name'),gmOnly:data.has('gmOnly'),publicName:data.get('publicName'),publicHint:data.get('publicHint'),hitPowers,hitTargets,hitFlavors:hits.map(hit=>hit.flavor.value),flavor:data.get('flavor'),target:['guard','counter'].includes(role.value)?'self':/^\d$/.test(chosen)?Number(chosen):chosen,range:rangeForm.range.value,rangeShape:rangeForm.value(),splash,clash:data.has('clash'),unstoppable:data.has('unstoppable'),unredirectable:data.has('unredirectable'),role:data.get('role'),requiredState:data.get('requiredState'),cost:Number(data.get('cost')),notes:data.get('notes'),effects,image:image||(!data.has('clearImage')?c.image:'')}};
   });
   const costInput=input('cost',c.role==='overload'?(c.cost??defaultOverloadCost):defaultOverloadCost,'number',{min:0,max:maxOverloadCost,step:1,required:true});
@@ -1698,7 +1703,12 @@ function cards(){
     const form=makeCard.elements;
     form.target.disabled=['guard','counter'].includes(role.value);
     form.clash.disabled=form.target.disabled||form.target.value==='tile';
-    splashSettings.hidden=splashSettings.disabled=form.target.disabled||!['splash','tile'].includes(form.target.value);
+    splashEnabled.disabled=form.target.disabled;
+    splashEnabled.checked=!form.target.disabled&&isSplashTarget(form.target.value);
+    splashSettings.disabled=!splashEnabled.checked;
+    if(!form.target.disabled&&!splashEnabled.checked)previousTarget=form.target.value;
+    splashGuide.textContent=form.target.disabled?'원호 방어와 반격은 보조 사거리를 사용할 수 없어요.':
+      '보조 사거리를 사용하면 주 사거리 안에서 고른 대상이나 타일을 중심으로 주변에 효과가 닿아요.';
     for(const hit of hits){
       hit.targetModeField.hidden=hit.targetModeControl.disabled=form.target.disabled||form.target.value==='self';
     }
@@ -1709,9 +1719,15 @@ function cards(){
     sync();
     for(const ws of [workspace,...hits.map(hit=>hit.workspace)])ws.refreshTools();
   };
+  splashEnabled.onchange=()=>{
+    const target=makeCard.elements.target;
+    if(!splashEnabled.checked)target.value=previousTarget;
+    else if(!isSplashTarget(target.value))target.value='splash';
+    sync();
+  };
   makeCard.append(field('카드명',input('name',c.name,'text',{required:true,maxlength:36})),
     field('대상',select('target',[[1,'1명'],[2,'최대 2명'],[3,'최대 3명'],[4,'최대 4명'],['area','시전자 기준 광역'],['splash','대상 또는 타일 지정 광역'],['tile','타일 지정 광역'],['self','자신']],c.target||1)),
-    rangeForm.node,splashSettings,
+    ranges,
     field('카드 유형',role),field('사용 가능 상태',select('requiredState',Object.entries(cardStates),c.requiredState||'any')),cost,field('합 가능',input('clash','1','checkbox',{checked:c.clash??true}),'inline'),
     field('대상 변경 불가',input('unredirectable','1','checkbox',{checked:!!c.unredirectable}),'inline'),
     field('저지불가',input('unstoppable','1','checkbox',{checked:!!c.unstoppable,'aria-describedby':'unstoppable-guide'}),'inline'),
@@ -1742,7 +1758,7 @@ function cards(){
     renderCardFace(live,{
       name:form.name.value,role:form.role.value,target:form.target.value,
       range:range.value,rangeShape,hitPowers:powers(),hitTargets:modes,hitFlavors:hits.map(hit=>hit.flavor.value),flavor:form.flavor.value,
-      splash:splashSettings.hidden?undefined:{range:splashForm.range.value,rangeShape:splashForm.value()},
+      splash:splashSettings.disabled?undefined:{range:splashForm.range.value,rangeShape:splashForm.value()},
       clash:!form.clash.disabled&&form.clash.checked,unstoppable:!form.unstoppable.disabled&&form.unstoppable.checked,unredirectable:form.unredirectable.checked,
       requiredState:form.requiredState.value,cost:role.value==='overload'?Number(form.cost.value):0,
       image:form.clearImage?.checked?'':artwork,effects:allEffects(),notes:form.notes.value

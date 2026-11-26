@@ -30,7 +30,8 @@ const worker = await readFile('worker/index.js','utf8');
 await mkdir('dist/server', {recursive:true});
 await mkdir('dist/.openai', {recursive:true});
 await copyFile('.openai/hosting.json','dist/.openai/hosting.json');
-const game = (await readFile('worker/game.js','utf8')).replace(/^import .*;\r?\n/gm,'');
+const game = (await readFile('worker/enemy-intel.js','utf8'))+'\n'+
+  (await readFile('worker/game.js','utf8')).replace(/^import .*;\r?\n/gm,'');
 const story = (await readFile('worker/last-passenger-script.md','utf8')).replace(/\r\n/g,'\n');
 const storySections=story.split(/(?=^#{1,4} )/m).filter(part=>part.trim()).map(part=>{
   const [heading,...lines]=part.trim().split('\n');

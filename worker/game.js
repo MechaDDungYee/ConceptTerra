@@ -1,6 +1,7 @@
 import {gridCanAimTile,gridIndex,gridValid, gridSize, gridTileGroups, gridDistance, gridPoint, gridLineOfSight, gridPaths, gridTravelCost, gridDisplacement, gridCardInRange,gridCardHasReach, gridTargetLimit, gridSplashTargets, maxRangeX, maxRangeY, customRangeRadius, maxRangeRadius, collapseTargets} from '../public/grid.js';
 import {displacementOrigins} from '../public/rules.js';
 import {battleVisualLimits} from '../public/rules.js';
+import {enemyCardNotes,enemyPassiveNotes,enemyPassiveLists} from './enemy-intel.js';
 import {statNames,statCheckValue,stackClasses,stackClassScanMetrics,combatScanConditions,combatScanResults,damageRecordDirections,damageRecordResources,damageRecordPeriods,damageMemoryModes,maxDamageRecord,maxDamageMemoryName,stackClassification,battleMusicTracks,battleMusicForEncounter,instantMoveModes,instantMoveDirections,instantMoveOffsets,instantMoveAnchors,instantMoveOrders,instantMoveStackTests,instantMoveStackMetrics,maxInstantMove,maxPortraitDataLength,maxConceptTools,keywordOwnedZones,keywordScanModes,keywordScanPeriods,stackScanScopes,stackScanMetrics,stackGainLimits,stackGainLimitMax,durationPolicies,durationPolicyKinds,maxDurationCap,shieldGrantEffects,shieldStackModes,locationTags,locationTagAliases,revealThresholds,trainReturnMind,baseHp,characterCombatStats,lifeStealDamageTypes,lifeStealVictims,lifeStealHealers,lifeStealDamageResources,lifeStealBases,lifeStealShieldModes,lifeStealRecoveryResources,shieldConversionOutputs,damageConversionFormulaModes,damageConversionUnits,stackRatioBases,stackRatioEffects,effectNumberBounds,conceptStacks,basicStacks,planningTimings,cardZoneTimings,zoneCardFilters,zoneOwnerFilters,heldStackEffectKinds,hitTargetModes, hitResultTests, flowGates, maxGateInputs, maxGateTests, maxCustomStacks, maxStackNameLength, effectStackNames, effectCardReferences, mapEffectCardReferences, maxFlowDepth, maxFlowRepeat, maxFlowActivations, maxExpressionDepth, maxMathTerms, maxMathParts, flowMathTerms, flowArithmetic, flowComparisons, flowStats, flagConditions, replacementConditions, maxPassives, maxPassiveEffects, passiveRoundTimings, passiveEffectKinds, passiveTimingsFor, baseActions, maxActions, statuses, effects, effectSettings, temptationLimit, temptationStrain, mentalCrisisThreshold, awakeningPower, crisisRecovery, signedEffects, percentageDefaults, ratioEffects, effectRatioBases, configurableRatioEffects, ratioBasisAvailable, maxStatusRounds, healthBases, healthRatioEffects, maxDeferralRounds, applyPowerRatio, effectRecipients, diceConditions, diceConditionTimings, maxDiceTotal, effectConditions, maxStatusStacks, maxStackPotency, stackPotency, maxCollectiveStackConsume, bossDamageModifiers, stackGrantEffects, stackConsumeAmounts, stackConsumeScopes, stackConsumePriorities, taggedEffects, discardCosts, resourceCosts, resourceScales, teamEffects, copyEffects, unnumberedEffects, stagedPowerEffects, stagedPowerTimings, amplifyHitTargets, effectLimitPeriods, maxEffectActivations, timings, maxCardHits, maxCardEffects, hitEffectTimings, cardHitPowers, maxOverloadCost, defaultOverloadCost, roles, cardStates, cardState, crisisRounds, crisisVows, artForms, artPoses, effectiveCardCost, applauseAttack, cardUsable, deckSize, deckCopyLimit, cardFileFormat, passiveFileFormat, characterFileFormat, parsePower, mentalPower} from '../public/rules.js';
 
 const gameFail = message => { throw new GameInputError(message); };
@@ -2279,7 +2280,9 @@ const firstStopPassiveText={
 };
 function gameEncounterCardDetail(b,card){
   const text=gameIsFirstStop(b)&&card&&firstStopCardText[card.id];
-  return text?{...card,flavor:text[0],effects:[{when:'use',publicLabel:text[1]}]}:card;
+  if(text)return {...card,flavor:text[0],effects:[{when:'use',publicLabel:text[1]}]};
+  const notes=card&&Object.hasOwn(enemyCardNotes,card.id)&&enemyCardNotes[card.id];
+  return notes&&!card.notes?{...card,notes}:card;
 }
 function gameStopFarthest(b,foe){
   const party=Object.values(b.units).filter(unit=>!unit.enemy&&gameAlive(unit));
@@ -6850,10 +6853,18 @@ function gameUnitIntelDetail(b,unit,tier,manager,passives){
   }
   if(tier>=3){
     detail.passives=(passives||[]).filter(passive=>!passive.mindRule&&(manager||!passive.gmOnly));
-    if(unit.enemy&&gameIsFirstStop(b))detail.passives=detail.passives.map(passive=>{
-      const text=firstStopPassiveText[passive.name];
-      return text?{...passive,flavor:text[0],notes:text[1]}:passive;
-    });
+    if(unit.enemy){
+      const key=unit.id==='enemy'?b.encounter?.id:unit.railRole&&unit.id;
+      const names=Object.hasOwn(enemyPassiveLists,key)?enemyPassiveLists[key]:null;
+      if(names)detail.passives=[...detail.passives.filter(passive=>!passive.id?.startsWith('stopPassive')),
+        ...names.map((name,index)=>({id:key+':intel:'+index,name,effects:[]}))];
+      detail.passives=detail.passives.map(passive=>{
+        const text=gameIsFirstStop(b)&&firstStopPassiveText[passive.name];
+        if(text)return {...passive,flavor:text[0],notes:text[1]};
+        const notes=Object.hasOwn(enemyPassiveNotes,passive.name)&&enemyPassiveNotes[passive.name];
+        return notes&&!passive.notes&&!passive.effects?.length?{...passive,notes}:passive;
+      });
+    }
     // The combat engine currently does not apply mental resource changes to enemy units.
     detail.mind={managed:!unit.enemy,...(!unit.enemy?{value:unit.mind,rules:(passives||[])
       .filter(source=>source.mindRule).flatMap(source=>source.effects).filter(effect=>manager||!effect.gmOnly)}:{})};

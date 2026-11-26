@@ -2490,17 +2490,16 @@ function unitIntelInspection(unit){
       passives.append(detail);
     }
     if(!info.passives.length)passives.append(note('공개된 패시브가 없어요.'));
-    const mindText=info.mind?.managed===false?'이 적은 정신력 변동이 적용되지 않아요.':'공개된 조건이 없어요.';
     const recover=info.mind?.managed?[
       '전투 승리 시 +10',
       '체력 25% 이하에서 25%를 넘겨 회복하면 전투당 한 번 +5',
       '아군을 향한 공격을 가로채 합에서 이기면 +5',
       '정신력 회복 효과와 지속 회복 적용'
-    ]:[mindText];
+    ]:[info.mind?.managed===false?'이 적은 전투에서 정신력을 회복하지 않습니다. 정신력 회복 효과를 받아도 수치가 변하지 않습니다.':'공개된 조건이 없어요.'];
     const loss=info.mind?.managed?[
       '한 번에 최대 체력의 25% 이상 체력 피해를 받으면 −10',
       '카드의 정신력 소모, 정신 피해, 지속 정신 피해 적용'
-    ]:[mindText];
+    ]:[info.mind?.managed===false?'이 적은 정신 피해나 정신력 감소 효과를 받아도 정신력이 줄지 않습니다. 정신력 0으로 인한 붕괴도 발생하지 않습니다.':'공개된 조건이 없어요.'];
     const mindConditions=kind=>(info.mind?.rules||[]).filter(effect=>effect.kind===kind)
       .map(effect=>note(effectConditionText(effect)+effectTiming(effect)+' · '+effectSentence(effect)));
     content.append(passives,section('정신력 회복 조건',...recover.map(note),...mindConditions('mind')),

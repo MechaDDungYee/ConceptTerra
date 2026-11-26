@@ -4046,14 +4046,34 @@ test('enemy dossiers unlock stats, actions and passive details at observation th
     assert.equal(Boolean(enemy.enemyIntel.passives),tier>=3);
     if(tier>=2){
       assert.ok(enemy.enemyIntel.actions.length>1);
-      assert.ok(enemy.enemyIntel.actions.some(card=>card.id==='collectReceipt'));
+      const receipt=enemy.enemyIntel.actions.find(card=>card.id==='collectReceipt');
+      assert.ok(receipt);
+      if(tier===2)assert.equal(receipt.notes,undefined);
+      else assert.match(receipt.notes,/미수금 4 이상/);
     }
     if(tier===3){
       assert.equal(enemy.enemyIntel.mind.managed,false);
-      assert.ok(enemy.enemyIntel.passives.length);
+      assert.match(enemy.enemyIntel.passives.find(passive=>passive.name==='원금 회수').notes,/25%/);
       assert.ok(enemy.enemyIntel.actions.every(card=>!card.revealHidden));
       assert.ok(view.body.battle.intent.card.power);
       assert.ok(!view.body.battle.intent.card.revealHidden);
+    }
+  }
+});
+
+test('built-in enemy dossiers include card notes and passive rules across encounters',async()=>{
+  const encounters=['commute01','guest01','applause01','maze01','flesh01','scribe01','census01',
+    'artist01','decomposer01','judge01','collector01','railguard01','blight01','survival01','paperMask01'];
+  for(const encounter of encounters){
+    const f=await fixture();
+    await f.act('start',{solo:true,bots:0,encounter});
+    for(const unit of f.state.battle.units.filter(unit=>unit.enemy)){
+      const info=unit.enemyIntel;
+      assert.ok(info.actions.length,encounter+' '+unit.name);
+      for(const card of info.actions)assert.ok(card.notes,encounter+' '+card.id);
+      assert.ok(info.passives.length,encounter+' '+unit.name);
+      for(const passive of info.passives)assert.ok(passive.notes,encounter+' '+passive.name);
+      assert.equal(info.mind.managed,false,encounter);
     }
   }
 });

@@ -1,7 +1,7 @@
 // Camera controls from the Iruda 1 Team prototype, adapted to the online board.
 const battleDummy = {cameraMode:'rotate',rotation:0,tilt:30,zoom:1,cameraX:0,cameraY:0};
 
-export function bindBattleBoardControls(field, camera, tools) {
+export function bindBattleBoardControls(field, camera, tools, onProjectionChange) {
   const updateBattleArrowPositions = () => {
     const x = battleDummy.cameraX || 0;
     const y = battleDummy.cameraY || 0;
@@ -10,6 +10,7 @@ export function bindBattleBoardControls(field, camera, tools) {
     field.style.setProperty('--counter-rot', `${-battleDummy.rotation}deg`);
     field.style.setProperty('--battle-tilt', `${90 - battleDummy.tilt}deg`);
     field.style.setProperty('--counter-tilt', `${battleDummy.tilt - 90}deg`);
+    onProjectionChange();
   };
   field.dataset.cameraMode = battleDummy.cameraMode;
   const modes = tools.querySelectorAll('[data-camera-mode]');

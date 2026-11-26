@@ -22,6 +22,9 @@ test('built-in stage art and all custom battle image slots are served through th
   assert.equal(response.headers.get('Content-Type'),'image/webp');
   const bytes=Buffer.from(await response.arrayBuffer());
   assert.equal(bytes.subarray(8,12).toString(),'WEBP');
+  const highResolution=await worker.fetch(new Request(origin+'/battle-stage/alley-battle-hd.webp'),{DB});
+  assert.equal(highResolution.status,200);
+  assert.equal(highResolution.headers.get('Content-Type'),'image/webp');
   const image='data:image/webp;base64,'+bytes.toString('base64');
   const host=await worker.fetch(new Request(origin+'/api/rooms',{method:'POST',body:JSON.stringify({name:'GM',title:'이미지 테스트'})}),{DB});
   const {code}=await host.json();

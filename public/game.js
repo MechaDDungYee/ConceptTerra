@@ -2268,6 +2268,8 @@ const battleStageArt={
   maze01:'hospital',flesh01:'sewer',judge01:'court',scribe01:'records',blight01:'plaza',
   survival01:'cabin',paperMask01:'paper',census01:'village',artist01:'pit',decomposer01:'pit',collector01:'ticket'
 };
+const battleHdStages=new Set(['train','alley','office','dining','rail','theatre','hospital','sewer','court','plaza','cabin','paper']);
+let battleSpriteObserver;
 function battleGrid(b,self){
   const frame=el('div',undefined,{class:'field-frame'});
   const tools=el('nav',undefined,{class:'battle-camera-tools','aria-label':'카메라 조작'});
@@ -2278,10 +2280,13 @@ function battleGrid(b,self){
   const field=el('div',undefined,{class:'battle-field'});
   const theme=battleStageArt[b.encounter?.id]||'train';
   for(const [kind,control,variable] of [['background',field,'--battle-backdrop'],['tile',frame,'--battle-tile']]){
-    const url=b.visuals?.includes(kind)?artUrl('board','battle.'+kind,b.id):'/battle-stage/'+theme+'-'+kind+'.webp';
+    const asset=kind==='background'&&battleHdStages.has(theme)?theme+'-battle-hd':theme+'-'+kind;
+    const url=b.visuals?.includes(kind)?artUrl('board','battle.'+kind,b.id):'/battle-stage/'+asset+'.webp';
     control.style.setProperty(variable,'url('+JSON.stringify(url)+')');
   }
   const camera=el('div',undefined,{class:'battle-camera'});
+  const spriteLayer=el('div',undefined,{class:'battle-sprite-layer','aria-hidden':'true'});
+  const sprites=[];
   const grid=el('div',undefined,{class:'battle-grid battle-board-3d','aria-label':'객차 전장 8열 5행'});
   const overlay=document.createElementNS('http://www.w3.org/2000/svg','svg');
   overlay.setAttribute('viewBox','0 0 8 5');overlay.setAttribute('class','battle-lines');overlay.setAttribute('aria-hidden','true');
@@ -2313,8 +2318,18 @@ function battleGrid(b,self){
       const title=unit.enemy?'적':unit.id===self?.id?'나':unit.bot?'봇':'아군';
       const token=el('span',undefined,{class:'battle-token'+(unit.enemy?' enemy':'')+(unit.id===self?.id?' self':'')});
       const art=battleArt(unit,unit.ready?'ready':unit.pose||'idle');
-      if(art)token.append(el('img',undefined,{src:art,alt:'',class:'battle-unit-sprite'+(art.startsWith('/battle-art/unit-')?' pixel-sprite':'')+(art.includes('/dark-halo-standing.png')?' dark-halo-sprite':''),draggable:'false'}));
-      else token.append(el('b',unit.collapsed?'개념화':unit.hp?title:'전투 불능',{class:unit.enemy?'enemy-core':''}));
+      if(art){
+        const box=el('span',undefined,{class:'battle-unit-sprite'+(art.includes('/dark-halo-standing.png')?' dark-halo-sprite':''),'aria-hidden':'true'});
+        const sprite=el('img',undefined,{src:art,alt:'',class:'battle-sprite'+(art.startsWith('/battle-art/unit-')?' pixel-sprite':''),
+          draggable:'false',decoding:'async'});
+        sprite.onerror=()=>{
+          sprite.remove();
+          box.replaceWith(el('b',unit.collapsed?'개념화':unit.hp?title:'전투 불능',{class:unit.enemy?'enemy-core':''}));
+        };
+        token.append(box);
+        spriteLayer.append(sprite);
+        sprites.push({box,sprite});
+      }else token.append(el('b',unit.collapsed?'개념화':unit.hp?title:'전투 불능',{class:unit.enemy?'enemy-core':''}));
       tokens.set(unit.id,token);
       token.dataset.unitId=unit.id;
       token.append(el('span',unit.name.split(' · ')[0]),el('progress',undefined,{value:unit.hp,max:unit.maxHp,'aria-label':unit.name+' 체력'}));
@@ -2336,8 +2351,31 @@ function battleGrid(b,self){
     grid.append(tile);tiles.push(tile);
   }
   grid.append(overlay);
-  camera.append(grid);field.append(camera);frame.append(field);
-  bindBattleBoardControls(field,camera,tools);
+  camera.append(grid);field.append(camera,spriteLayer);frame.append(field);
+  let framePending=false;
+  const positionSprites=()=>{
+    if(!sprites.length||framePending)return;
+    framePending=true;
+    requestAnimationFrame(()=>{
+      framePending=false;
+      if(!field.isConnected)return;
+      const origin=field.getBoundingClientRect();
+      const projected=sprites.map(({box,sprite})=>({sprite,rect:box.getBoundingClientRect()}));
+      const ratio=window.devicePixelRatio||1;
+      const pixels=value=>Math.round(value*ratio)/ratio+'px';
+      for(const {sprite,rect} of projected){
+        sprite.style.left=pixels(rect.left-origin.left);
+        sprite.style.top=pixels(rect.top-origin.top);
+        sprite.style.width=pixels(rect.width);
+        sprite.style.height=pixels(rect.height);
+      }
+    });
+  };
+  bindBattleBoardControls(field,camera,tools,positionSprites);
+  if(sprites.length){
+    battleSpriteObserver=new ResizeObserver(positionSprites);
+    battleSpriteObserver.observe(field);
+  }
   return {frame,tools,tiles,overlay,tokens,nodes};
 }
 
@@ -3758,6 +3796,7 @@ let currentStoryOpening;
 function render(){
   syncBattleMusic(state?.battle,state?.battleMusic);
   if(!state)return;
+  battleSpriteObserver?.disconnect();
   if(currentStoryOpening!==state.storyOpening?.id){
     if(state.storyOpening)tab='dialogue';
     else if(tab==='dialogue'&&state.battle?.phase==='planning')tab='battle';

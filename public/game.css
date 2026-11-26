@@ -112,7 +112,10 @@ body:has(.battle-dummy) > main > :is(#error,#feedback):not(:empty){
 .battle-skill .hand-art{width:100%;height:38px;object-fit:cover}
 .battle-token .action-slot,.battle-token .unit-sp{position:absolute;top:0;left:0;background:#182733;border:1px solid #83a3b8;padding:1px 3px;border-radius:3px;font-size:.66rem}
 .battle-token .unit-sp{left:auto;right:0;color:#ffdf9e}
-.battle-token .battle-unit-sprite{width:130%;height:clamp(38px,7vw,96px);max-width:none;object-fit:contain;object-position:bottom}.battle-token .battle-unit-sprite.pixel-sprite{image-rendering:pixelated}
+.battle-token .battle-unit-sprite{display:block;width:130%;height:clamp(38px,7vw,96px);max-width:none;padding:0;visibility:hidden}
+.battle-sprite-layer{position:absolute;inset:0;z-index:2;pointer-events:none}
+.battle-sprite{position:absolute;display:block;width:0;height:0;max-width:none;object-fit:contain;object-position:center bottom}
+.battle-sprite.pixel-sprite{image-rendering:pixelated}
 .battle-token .enemy-core{border-radius:22%;box-shadow:0 0 10px #ff8b7b65}
 .vn-log-modal{width:min(570px,90vw);max-height:80dvh;background:#121c25;color:#e8eff3;border:1px solid #8095a4;border-radius:5px;padding:14px}
 .vn-log-modal::backdrop{background:#000a}
@@ -376,7 +379,7 @@ body:has(.battle-dummy) > main > :is(#error,#feedback):not(:empty){
 .story-dialogue-controls:not([hidden]){margin-top:12px}
 .dialogue-stage{background-image:linear-gradient(180deg,#0b14192b 8%,#0a141850 46%,#080f14b3 100%),var(--dialogue-backdrop,none);
   background-position:center;background-size:cover}
-.battle-field{background-image:linear-gradient(#0b11174f,#080e12c9),var(--battle-backdrop,none);background-position:center;background-size:cover}
+.battle-field{background-image:linear-gradient(#0b111715,#080e1266),var(--battle-backdrop,none);background-position:center;background-size:cover}
 .battle-board-3d .battle-cell:not(.wall,.sanctuary-zone,.spring-tile,.slime-trail,.pit-elevator,.maze-entry){
   --tile-shade:#101b2382;
   background-image:linear-gradient(var(--tile-shade),var(--tile-shade)),var(--battle-tile,none);

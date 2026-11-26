@@ -433,6 +433,9 @@ function characterArt(profile){
     ...(locked?[note('일러스트는 전투가 끝난 후에 변경할 수 있어요.')]:[]));
 }
 function signed(n){return n>=0?'+'+n:String(n);}
+function unitHealthText(hp,maxHp,shield){
+  return '체력 '+hp+'/'+maxHp+(shield>0?' · 보호막 '+shield:'');
+}
 const stackIcons={'침식':'◉','심상 균열':'ϟ','골절':'✚','신경 과민':'⌁','잔류 손상':'◌','충격 균열':'✷',
   '집중':'◎','강타':'✦','신속':'»','둔중':'▪','합의 기세':'⚔','예열':'▲','무기력':'▼',
   '재생':'✚','평정':'◇','완충':'⬟','전술 정비':'▤','회피 태세':'◒','정밀 조준':'⊕',
@@ -2354,7 +2357,10 @@ function battleGrid(b,self,openKeyword){
       }else token.append(el('b',unit.collapsed?'개념화':unit.hp?title:'전투 불능',{class:unit.enemy?'enemy-core':''}));
       tokens.set(unit.id,token);
       token.dataset.unitId=unit.id;
-      token.append(el('span',unit.name.split(' · ')[0]),el('progress',undefined,{value:unit.hp,max:unit.maxHp,'aria-label':unit.name+' 체력'}));
+      const vitals=el('div',undefined,{class:'battle-unit-vitals'});
+      vitals.append(el('progress',undefined,{value:unit.hp,max:unit.maxHp,'aria-label':unit.name+' 체력'}));
+      if(unit.shield>0)vitals.append(el('small','⬟ '+unit.shield,{class:'battle-unit-shield',title:'보호막 '+unit.shield,'aria-label':'보호막 '+unit.shield}));
+      token.append(el('span',unit.name.split(' · ')[0]),vitals);
       const keywords=activeKeywords(unit);
       if(keywords.length){
         const strip=el('div',undefined,{class:'battle-keyword-strip','aria-label':unit.name+' 적용 키워드'});
@@ -2429,8 +2435,8 @@ function unitIntelInspection(unit){
   const group=(title,unlock)=>section(title,note('관찰도 '+unlock+'에서 해금'));
   if(info.stats){
     const {hp,maxHp,move,actions}=info.stats;
-    content.append(section('능력치',note('체력 '+hp+'/'+maxHp+' · 이동력 '+move+' · 행동력 '+actions),
-      ...(!unit.enemy?[note('정신력 '+unit.mind+'/100 · 위력 '+signed(mentalPower(unit.mind))),note('보호막 '+unit.shield)]:[])));
+    content.append(section('능력치',note(unitHealthText(hp,maxHp,unit.shield)+' · 이동력 '+move+' · 행동력 '+actions),
+      ...(!unit.enemy?[note('정신력 '+unit.mind+'/100 · 위력 '+signed(mentalPower(unit.mind)))]:[])));
   }else content.append(group('능력치',25));
   const keywords=activeKeywords(unit);
   if(keywords.length){
@@ -2656,7 +2662,9 @@ function battlePanel(){
   const unitStats=el('div',undefined,{class:'stack'});
   for(const u of b.units){
     const chips=el('div',undefined,{class:'chips'});
-    const tags=u.enemy&&!u.enemyIntel?.stats?['관찰 '+u.intelProgress+'/100']:['체력 '+u.hp+'/'+u.maxHp];
+    const stats=u.enemy?u.enemyIntel?.stats:u;
+    const tags=stats?[unitHealthText(stats.hp,stats.maxHp,u.shield)]:['관찰 '+u.intelProgress+'/100'];
+    if(!stats&&u.shield>0)tags.push('보호막 '+u.shield);
     if(u.inks)tags.push('영감 · 마젠타 '+u.inks.magenta+' · 시안 '+u.inks.cyan+' · 옐로우 '+u.inks.yellow+' · 블랙 '+u.inks.black);
     if(u.scribeRecord?.through>=b.round)tags.push('녹음 중 · 체력 '+u.scribeRecord.hp+' · 정신력 '+u.scribeRecord.mind);
     if(u.whiteMaze?.through>=b.round)tags.push('하얀 복도 · '+(u.whiteMaze.through-b.round)+'라운드');
@@ -2692,7 +2700,6 @@ function battlePanel(){
     if(u.damageDebt?.length)tags.push('유예 피해 '+u.damageDebt.reduce((total,entry)=>total+entry.amount,0));
     if(u.nextPowerPercent)tags.push('다음 판정 '+signed(u.nextPowerPercent)+'%');
     if(u.nextPower)tags.push('다음 판정 '+signed(u.nextPower));
-    if(u.shield)tags.push('보호막 '+u.shield);
     if(u.collapsed||u.zero)tags.push(u.collapsed?'붕괴 · 개념화':u.zero==='crisis'?'붕괴 직전 · '+u.collapseRound+'라운드 종료':'폭주 위기');
     tags.push(...stackLabels(u));
     chips.append(...tags.map(t=>el('span',t)));

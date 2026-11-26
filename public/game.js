@@ -3,7 +3,7 @@ import {blockWorkspace,describeFlow,describeValue,damageRecordEditor,combatScanE
 import {bindBattleBoardControls} from './battle-camera.js';
 import {accountPanel} from './account.js';
 import {explainCardEffect} from './effect-help.js';
-import {displacementOrigins} from './rules.js';
+import {battleVisualLimits,displacementOrigins} from './rules.js';
 import {gridCanAimTile,gridSize,gridValid,gridTileGroups,gridPoint,gridPaths,gridTravelCost,gridLineOfSight,gridCardInRange,gridCardHasReach,gridCardRangeLabel,gridTargetLimit,gridSplashTargets,gridShapeAt,rangeShapes,maxRangeX,maxRangeY,customRangeRadius,maxRangeRadius,gridRangeAt,collapseTargets} from './grid.js';
 import {statNames,statCheckValue,stackClasses,combatScanConditions,damageMemoryModes,maxDamageMemoryName,instantMoveModes,instantMoveDirections,instantMoveOffsets,instantMoveAnchors,instantMoveOrders,instantMoveStackTests,instantMoveStackMetrics,maxPortraitDataLength,maxPortraitSide,keywordOwnedZones,keywordScanModes,stackScanScopes,maxConceptTools,stackGainLimits,stackGainLimitMax,durationPolicies,durationPolicyKinds,maxDurationCap,shieldGrantEffects,shieldStackModes,locationTagGroups,characterCombatStats,lifeStealDamageTypes,lifeStealVictims,lifeStealHealers,lifeStealDamageResources,lifeStealBases,lifeStealShieldModes,lifeStealRecoveryResources,shieldConversionOutputs,damageConversionFormulaModes,damageConversionUnits,stackRatioBases,stackRatioEffects,conceptStacks,basicStacks,planningTimings,cardZoneTimings,zoneCardFilters,zoneOwnerFilters,legacyCriticalStackEffects,heldStackEffectKinds,hitTargetModes,legacyHitEvents,maxStackNameLength,effectStackNames,effectCardReferences,replacementConditions,maxPassives,maxPassiveEffects,passiveRoundTimings,passiveEffectKinds,passiveTimingsFor,baseActions,maxActions,statuses,effects,newEffects,effectSettings,temptationLimit,temptationStrain,mentalCrisisThreshold,awakeningPower,crisisRecovery,signedEffects,percentageDefaults,ratioEffects,effectRatioBases,configurableRatioEffects,ratioBasisAvailable,maxStatusRounds,healthBases,healthRatioEffects,maxDeferralRounds,applyPowerRatio,effectRecipients,diceConditions,diceConditionTimings,maxDiceTotal,effectConditions,flagConditions,maxStatusStacks,maxStackPotency,stackPotency,maxCollectiveStackConsume,stackGrantEffects,stackConsumeAmounts,stackConsumeScopes,stackConsumePriorities,taggedEffects,unnumberedEffects,discardCosts,resourceCosts,resourceScales,teamEffects,copyEffects,stagedPowerEffects,stagedPowerTimings,amplifyHitTargets,effectLimitPeriods,maxEffectActivations,timings,maxCardHits,maxCardEffects,hitEffectTimings,cardHitPowers,maxOverloadCost,defaultOverloadCost,roles,cardStates,crisisRounds,crisisVows,crisisVowRules,artForms,artPoses,artPoseLabel,cardUsable,deckSize,deckCopyLimit,cardFileFormat,passiveFileFormat,stackFileFormat,characterFileFormat,maxCardFileBytes,mentalPower,parsePower} from './rules.js';
 const panel=document.querySelector('#panel'), errors=document.querySelector('#error'), feedback=document.querySelector('#feedback');
@@ -48,7 +48,8 @@ function formFor(action,read){
 }
 function submit(text){return el('button',text,{class:'primary'});}
 async function request(body){
-  const large=['art','dialogueEnemyArt','cardImport','stackImport','passiveImport','characterImport','importSave'].includes(body?.action);
+  const large=['art','dialogueEnemyArt','cardImport','stackImport','passiveImport','characterImport','importSave'].includes(body?.action)||
+    (body?.action==='start'&&body.mode==='custom'&&body.visuals);
   const r=await fetch(endpoint+(large?'?import=1':''),body===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
   const data=await r.json().catch(()=>({}));
   if(!r.ok)throw Object.assign(new Error(data.error||'세션 연결을 확인하세요.'),{status:r.status});
@@ -409,7 +410,7 @@ function characterArt(profile){
   const preview=el('div',undefined,{class:'character-art-preview'});
   const registered=el('p');
   const save=button('이 슬롯에 저장',async()=>{
-    try{await send('art',{slot:form.value+'.'+pose.value,image:await imageData(file.files[0],maxPortraitDataLength,maxPortraitSide,.86)});}
+    try{await send('art',{slot:form.value+'.'+pose.value,image:await imageData(file.files[0],maxPortraitDataLength,maxPortraitSide,.93)});}
     catch(err){errors.textContent=err.message;}
   },true);
   const remove=button('이 슬롯 삭제',()=>send('art',{slot:form.value+'.'+pose.value,image:''}));
@@ -1142,6 +1143,15 @@ async function imageData(file,maxSize=32000,maxSide=280,quality=.66){
   if(!file?.size)return '';
   if(!/^image\/(png|jpeg|webp)$/.test(file.type)||file.size>10*1024*1024)throw new Error('10MB 이하의 PNG, JPEG 또는 WebP를 선택하세요.');
   const bitmap=await createImageBitmap(file);
+  if(quality>=.9&&Math.max(bitmap.width,bitmap.height)<=maxSide&&4*Math.ceil(file.size/3)+32<=maxSize){
+    bitmap.close();
+    return new Promise((resolve,reject)=>{
+      const reader=new FileReader();
+      reader.onload=()=>resolve(reader.result);
+      reader.onerror=()=>reject(new Error('이미지 파일을 읽을 수 없어요.'));
+      reader.readAsDataURL(file);
+    });
+  }
   const canvas=document.createElement('canvas');
   let result='';
   let scale=Math.min(1,maxSide/Math.max(bitmap.width,bitmap.height));
@@ -2149,7 +2159,14 @@ function startPanel(){
   if(!selectedBattleMode)return root;
   const storyMode=selectedBattleMode==='story';
   if(storyMode&&progress.index===progress.length){root.append(note('스토리 모드의 모든 전투를 마쳤습니다.'));return root;}
-  const form=formFor('start',(_,data)=>({mode:selectedBattleMode,opening:storyMode,route:data.get('route'),solo:data.has('solo'),bots:Number(data.get('bots')),encounter:data.get('encounter'),paperOrigin:data.get('paperOrigin')||undefined}));
+  const form=formFor('start',async(_,data)=>{
+    const visuals=storyMode?[]:await Promise.all(Object.entries(battleVisualLimits).map(async([key,{bytes,side}])=>
+      [key,await imageData(data.get(key+'Image'),bytes,side,.93)]));
+    const images=Object.fromEntries(visuals.filter(([,image])=>image));
+    return {mode:storyMode?'story':'custom',opening:storyMode,route:data.get('route'),solo:data.has('solo'),
+      bots:Number(data.get('bots')),encounter:data.get('encounter'),paperOrigin:data.get('paperOrigin')||undefined,
+      ...(Object.keys(images).length?{visuals:images}:{})};
+  });
   const solo=input('solo','1','checkbox',{checked:!state.roster.length,disabled:!!state.roster.length});
   const bots=select('bots',[],0);
   const refresh=()=>{
@@ -2187,7 +2204,13 @@ function startPanel(){
     const route=select('route',[['obedience','순응'],['pioneer','개척']],progress.route||'obedience');
     form.append(el('strong',(progress.index+1)+' / '+progress.length+' · '+progress.title));
     if(needsRoute)form.append(field('진행 노선',route));
-  }else form.append(searchableSelect('상대',encounter),originField);
+  }else{
+    const art=el('details',undefined,{class:'stack full'});
+    art.append(el('summary','전투 이미지 설정'),note('PNG, JPEG, WebP를 올릴 수 있어요. 배경은 가로 이미지, 타일은 정사각형, 적 이미지는 투명 배경을 권장해요.'));
+    for(const [key,label] of [['background','전투 배경'],['tile','전투 타일'],['enemy','대표 적 일러스트']])
+      art.append(field(label,input(key+'Image','','file',{accept:'image/png,image/jpeg,image/webp'})));
+    form.append(searchableSelect('상대',encounter),originField,art);
+  }
   form.append(field('내 캐릭터로 혼자 연습',solo,'inline'),field('자동 행동 봇 동료',bots),submit(storyMode?'스테이지 시작':'전투 시작'));
   root.append(form,note('봇은 빈 플레이어 자리를 채우고 라운드 처리 시 이동·공격·합·원호를 자동 선택합니다.'));
   return root;
@@ -2230,6 +2253,8 @@ function battleDialog(title,content){
   return dialog;
 }
 function battleArt(unit,pose,form=unit.collapsed?'concept':unit.zero==='crisis'?'crisis':unit.awakening?'awakened':'normal'){
+  if(unit.id==='enemy'&&state.battle?.visuals?.includes('enemy'))
+    return artUrl(unit.id,'battle.enemy',state.battle.id);
   const fallback=pose==='shift'?[]:pose==='clash'?[form+'.ready',form+'.idle','normal.clash','normal.ready']:
     [form+'.idle','normal.'+pose];
   const slot=[form+'.'+pose,...fallback,form+'.idle','normal.idle'].find(key=>unit.artSlots?.includes(key));
@@ -2238,6 +2263,11 @@ function battleArt(unit,pose,form=unit.collapsed?'concept':unit.zero==='crisis'?
   if(unit.name==='어두운 곳에서 더욱 빛나는')return '/battle-art/dark-halo-standing.png?v=2';
   return sprite?'/battle-art/unit-'+sprite+'.png':null;
 }
+const battleStageArt={
+  stop01:'alley',commute01:'office',guest01:'dining',railguard01:'rail',applause01:'theatre',
+  maze01:'hospital',flesh01:'sewer',judge01:'court',scribe01:'records',blight01:'plaza',
+  survival01:'cabin',paperMask01:'paper',census01:'village',artist01:'pit',decomposer01:'pit',collector01:'ticket'
+};
 function battleGrid(b,self){
   const frame=el('div',undefined,{class:'field-frame'});
   const tools=el('nav',undefined,{class:'battle-camera-tools','aria-label':'카메라 조작'});
@@ -2246,6 +2276,11 @@ function battleGrid(b,self){
   modes.append(cameraButton('회전',{'data-camera-mode':'rotate'}),cameraButton('이동',{'data-camera-mode':'move'}));
   tools.append(modes,cameraButton('＋',{'data-camera-zoom':'.08','aria-label':'카메라 확대'}),cameraButton('−',{'data-camera-zoom':'-.08','aria-label':'카메라 축소'}),cameraButton('초기화',{'data-camera-reset':true,'aria-label':'카메라 초기화'}));
   const field=el('div',undefined,{class:'battle-field'});
+  const theme=battleStageArt[b.encounter?.id]||'train';
+  for(const [kind,control,variable] of [['background',field,'--battle-backdrop'],['tile',frame,'--battle-tile']]){
+    const url=b.visuals?.includes(kind)?artUrl('board','battle.'+kind,b.id):'/battle-stage/'+theme+'-'+kind+'.webp';
+    control.style.setProperty(variable,'url('+JSON.stringify(url)+')');
+  }
   const camera=el('div',undefined,{class:'battle-camera'});
   const grid=el('div',undefined,{class:'battle-grid battle-board-3d','aria-label':'객차 전장 8열 5행'});
   const overlay=document.createElementNS('http://www.w3.org/2000/svg','svg');
@@ -3617,7 +3652,7 @@ function dialoguePanel(){
       if(!speakerSelect.value||!portrait.files.length)return;
       const selected=speakerSelect.value;
       try{
-        const image=await imageData(portrait.files[0],maxPortraitDataLength,maxPortraitSide,.86);
+        const image=await imageData(portrait.files[0],maxPortraitDataLength,maxPortraitSide,.93);
         if(await send('dialogueEnemyArt',{speaker:selected,image}))portrait.value='';
       }catch(error){errors.textContent=error.message;}
     });

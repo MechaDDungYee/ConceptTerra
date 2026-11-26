@@ -1,5 +1,6 @@
 import {gridCanAimTile,gridIndex,gridValid, gridSize, gridTileGroups, gridDistance, gridPoint, gridLineOfSight, gridPaths, gridTravelCost, gridDisplacement, gridCardInRange,gridCardHasReach, gridTargetLimit, gridSplashTargets, maxRangeX, maxRangeY, customRangeRadius, maxRangeRadius, collapseTargets} from '../public/grid.js';
 import {displacementOrigins} from '../public/rules.js';
+import {battleVisualLimits} from '../public/rules.js';
 import {statNames,statCheckValue,stackClasses,stackClassScanMetrics,combatScanConditions,combatScanResults,damageRecordDirections,damageRecordResources,damageRecordPeriods,damageMemoryModes,maxDamageRecord,maxDamageMemoryName,stackClassification,battleMusicTracks,battleMusicForEncounter,instantMoveModes,instantMoveDirections,instantMoveOffsets,instantMoveAnchors,instantMoveOrders,instantMoveStackTests,instantMoveStackMetrics,maxInstantMove,maxPortraitDataLength,maxConceptTools,keywordOwnedZones,keywordScanModes,keywordScanPeriods,stackScanScopes,stackScanMetrics,stackGainLimits,stackGainLimitMax,durationPolicies,durationPolicyKinds,maxDurationCap,shieldGrantEffects,shieldStackModes,locationTags,locationTagAliases,revealThresholds,trainReturnMind,baseHp,characterCombatStats,lifeStealDamageTypes,lifeStealVictims,lifeStealHealers,lifeStealDamageResources,lifeStealBases,lifeStealShieldModes,lifeStealRecoveryResources,shieldConversionOutputs,damageConversionFormulaModes,damageConversionUnits,stackRatioBases,stackRatioEffects,effectNumberBounds,conceptStacks,basicStacks,planningTimings,cardZoneTimings,zoneCardFilters,zoneOwnerFilters,heldStackEffectKinds,hitTargetModes, hitResultTests, flowGates, maxGateInputs, maxGateTests, maxCustomStacks, maxStackNameLength, effectStackNames, effectCardReferences, mapEffectCardReferences, maxFlowDepth, maxFlowRepeat, maxFlowActivations, maxExpressionDepth, maxMathTerms, maxMathParts, flowMathTerms, flowArithmetic, flowComparisons, flowStats, flagConditions, replacementConditions, maxPassives, maxPassiveEffects, passiveRoundTimings, passiveEffectKinds, passiveTimingsFor, baseActions, maxActions, statuses, effects, effectSettings, temptationLimit, temptationStrain, mentalCrisisThreshold, awakeningPower, crisisRecovery, signedEffects, percentageDefaults, ratioEffects, effectRatioBases, configurableRatioEffects, ratioBasisAvailable, maxStatusRounds, healthBases, healthRatioEffects, maxDeferralRounds, applyPowerRatio, effectRecipients, diceConditions, diceConditionTimings, maxDiceTotal, effectConditions, maxStatusStacks, maxStackPotency, stackPotency, maxCollectiveStackConsume, bossDamageModifiers, stackGrantEffects, stackConsumeAmounts, stackConsumeScopes, stackConsumePriorities, taggedEffects, discardCosts, resourceCosts, resourceScales, teamEffects, copyEffects, unnumberedEffects, stagedPowerEffects, stagedPowerTimings, amplifyHitTargets, effectLimitPeriods, maxEffectActivations, timings, maxCardHits, maxCardEffects, hitEffectTimings, cardHitPowers, maxOverloadCost, defaultOverloadCost, roles, cardStates, cardState, crisisRounds, crisisVows, artForms, artPoses, effectiveCardCost, applauseAttack, cardUsable, deckSize, deckCopyLimit, cardFileFormat, passiveFileFormat, characterFileFormat, parsePower, mentalPower} from '../public/rules.js';
 
 const gameFail = message => { throw new GameInputError(message); };
@@ -3856,7 +3857,10 @@ function gameProfileFields(input,mind){
 function gameValidateArt(slot,image){
   const [form,pose,extra]=slot.split('.');
   if(extra!==undefined||!Object.hasOwn(artForms,form)||!Object.hasOwn(artPoses,pose))gameFail('일러스트 종류를 확인하세요.');
-  if(typeof image!=='string'||image.length>maxPortraitDataLength||image&&(image.split(',').at(-1).length%4!==0||!/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(image)))gameFail('일러스트 형식이나 크기를 확인하세요.');
+  gameValidateImage(image,maxPortraitDataLength);
+}
+function gameValidateImage(image,limit){
+  if(typeof image!=='string'||image.length>limit||image&&(image.split(',').at(-1).length%4!==0||!/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(image)))gameFail('일러스트 형식이나 크기를 확인하세요.');
 }
 function gameExportPassives(passives,owned){
   const cards=new Map();
@@ -6766,6 +6770,7 @@ function gameView(state,revision,actor,manager,members) {
   const revealIntent=entry=>({...entry,card:gameRevealCard(entry.card,manager?3:b.intel?.[entry.attacker||'enemy']?.tier??0)});
   const intent=b?.intent&&revealIntent(b.intent);
   const battle=b?{id:b.id,round:b.round,phase:b.phase,result:b.result,intent,
+    ...(b.visuals?{visuals:Object.keys(b.visuals)}:{}),
     ...(gameIsPaper(b)?{paper:gamePaperView(b,actor)}:{}),
     ...(gameIsSurvival(b)?{survival:{stage:b.survival.stage,count:b.survival.presented.length,available:(state.profiles[actor]?.orbs||[]).filter(orb=>!b.survival.presented.includes(orb))}}:{}),
     ...(b.intentQueue?{intentQueue:b.intentQueue.map(revealIntent),aimLine:b.aimLine}:{}),
@@ -6943,9 +6948,12 @@ async function gameApi(db,room,actor,input,artQuery,account=null,collectionId=nu
   if(artQuery){
     const id=artQuery.get('unit'),slot=artQuery.get('art');
     const portrait=slot==='dialogue.enemy'&&!studio&&(manager||state.dialogue?.some(entry=>entry.portraitKey===id))?state.enemyDialogueArt?.[id]:null;
-    const data=portrait?.image||(Object.hasOwn(state.profiles,id)?state.profiles[id].art?.[slot]:null);
+    const visualKey=slot?.startsWith('battle.')?slot.slice(7):null;
+    const visual=!studio&&b?.mode==='custom'&&b.id===artQuery.get('v')&&Object.hasOwn(battleVisualLimits,visualKey)&&
+      id===(visualKey==='enemy'?'enemy':'board')?b.visuals?.[visualKey]:null;
+    const data=visual||portrait?.image||(Object.hasOwn(state.profiles,id)?state.profiles[id].art?.[slot]:null);
     const dialogueArt=!studio&&slot==='normal.idle'&&members.some(member=>member.id===id)&&state.dialogue?.some(entry=>entry.actor===id);
-    if(!data||(!portrait&&!b?.units[id]&&id!==actor&&!dialogueArt))return error('일러스트를 찾을 수 없어요.',404);
+    if(!data||(!visual&&!portrait&&!b?.units[id]&&id!==actor&&!dialogueArt))return error('일러스트를 찾을 수 없어요.',404);
     const [header,body]=data.split(',');
     return new Response(Uint8Array.from(atob(body),char=>char.charCodeAt(0)),{headers:{
       ...baseHeaders,'Content-Type':header.slice(5,header.indexOf(';')),'Cache-Control':'private, max-age=86400'
@@ -7735,7 +7743,16 @@ async function gameApi(db,room,actor,input,artQuery,account=null,collectionId=nu
         })));
         collections.set(actor,ownCollection);
         const source=settings.mode==='custom'?{...state,campaign:null,profiles:structuredClone(state.profiles)}:state;
+        const visuals={};
+        if(settings.mode==='custom'&&settings.visuals){
+          for(const [key,{bytes}] of Object.entries(battleVisualLimits)){
+            const image=settings.visuals[key]??'';
+            gameValidateImage(image,bytes);
+            if(image)visuals[key]=image;
+          }
+        }
         state.battle=gameBegin(source,members,settings,self,collections);
+        if(Object.keys(visuals).length)state.battle.visuals=visuals;
         if(settings.mode)state.battle.mode=settings.mode;
         if(settings.mode==='story'){
           state.battle.storyIndex=state.storyRun.index;

@@ -17,6 +17,10 @@ for (const name of await readdir('public/battle-art')) {
   if (!art.length) throw new Error('Empty battle asset: '+name);
   assets['/battle-art/'+name] = {type:'image/png', base64:art.toString('base64')};
 }
+for(const name of await readdir('public/battle-stage')){
+  const art=await readFile('public/battle-stage/'+name);
+  assets['/battle-stage/'+name]={type:'image/webp',base64:art.toString('base64')};
+}
 for(const name of ['census','maze','flesh','scribe']){
   const path='battle-music/'+name+'.mp3';
   const track=await readFile('public/'+path);

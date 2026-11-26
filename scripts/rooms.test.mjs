@@ -14,6 +14,34 @@ test('the built worker serves browser scripts without changing their source', as
   }
 });
 
+test('built-in stage art and all custom battle image slots are served through their normal routes',async()=>{
+  const DB=localDb();
+  const origin='https://table.test';
+  const response=await worker.fetch(new Request(origin+'/battle-stage/alley-background.webp'),{DB});
+  assert.equal(response.status,200);
+  assert.equal(response.headers.get('Content-Type'),'image/webp');
+  const bytes=Buffer.from(await response.arrayBuffer());
+  assert.equal(bytes.subarray(8,12).toString(),'WEBP');
+  const image='data:image/webp;base64,'+bytes.toString('base64');
+  const host=await worker.fetch(new Request(origin+'/api/rooms',{method:'POST',body:JSON.stringify({name:'GM',title:'이미지 테스트'})}),{DB});
+  const {code}=await host.json();
+  const Cookie=host.headers.getSetCookie().map(cookie=>cookie.split(';')[0]).join('; ');
+  const endpoint=origin+'/api/rooms/'+code+'/game';
+  const start=visuals=>worker.fetch(new Request(endpoint+'?import=1',{method:'POST',headers:{Cookie},
+    body:JSON.stringify({action:'start',mode:'custom',solo:true,bots:0,revision:0,visuals})}),{DB});
+  assert.equal((await start({background:'https://example.com/image.png'})).status,400);
+  const started=await start({background:image,tile:image,enemy:image});
+  assert.equal(started.status,200);
+  const {battle}=await started.json();
+  assert.deepEqual(battle.visuals,['background','tile','enemy']);
+  for(const [slot,unit] of [['background','board'],['tile','board'],['enemy','enemy']]){
+    const url=endpoint+'?'+new URLSearchParams({v:battle.id,unit,art:'battle.'+slot});
+    const asset=await worker.fetch(new Request(url,{headers:{Cookie}}),{DB});
+    assert.equal(asset.status,200);
+    assert.deepEqual(Buffer.from(await asset.arrayBuffer()),bytes);
+  }
+});
+
 test('separate sessions, host-only assignments, four players plus one GM', async () => {
   const DB = localDb();
   async function call(path, input, cookie) {

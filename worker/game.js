@@ -3845,9 +3845,10 @@ function gameObserve(b,entity,increase){
   const overlap=()=>Object.values(b.units).filter(unit=>!unit.enemy&&!unit.bot&&gameAlive(unit)&&tags.length&&
     (unit.activityLocations||[]).some(tag=>tag==='전 구역'||tags.includes('전 구역')||tags.includes(tag))).length;
   const entry=intel[entity.id]??={overlap:overlap(),progress:0,tier:0};
+  const previousTier=gameRevealTier(entry.progress);
   entry.progress=Math.min(100,Math.max(entry.progress,entry.overlap*25)+increase);
   const tier=gameRevealTier(entry.progress);
-  if(increase)for(let level=entry.tier+1;level<=tier;level++)gameLog(b,entity.name+' · 관찰 '+level+'단계 해금');
+  if(increase)for(let level=previousTier+1;level<=tier;level++)gameLog(b,entity.name+' · 관찰 '+level+'단계 해금');
   entry.tier=tier;
 }
 function gameRevealCard(card,tier){
@@ -6783,7 +6784,9 @@ function gameUnitIntelDetail(b,unit,tier,manager,passives){
 }
 function gameView(state,revision,actor,manager,members) {
   const b=state.battle;
-  const revealIntent=entry=>({...entry,card:gameRevealCard(entry.card,manager?3:b.intel?.[entry.attacker||'enemy']?.tier??0)});
+  const observationTier=id=>gameRevealTier(b.intel?.[id]?.progress??0);
+  const visibleTier=id=>manager?3:observationTier(id);
+  const revealIntent=entry=>({...entry,card:gameRevealCard(entry.card,visibleTier(entry.attacker||'enemy'))});
   const intent=b?.intent&&revealIntent(b.intent);
   const battle=b?{id:b.id,round:b.round,phase:b.phase,result:b.result,intent,
     ...(b.visuals?{visuals:Object.keys(b.visuals)}:{}),
@@ -6803,15 +6806,15 @@ function gameView(state,revision,actor,manager,members) {
     awaiting:gameActive(b)?gameAwaiting(b,members).map(u=>u.name):[],clashActor:Object.keys(b.plans||{}).find(id=>gameHasClash(b.plans[id])),
     units:Object.values(b.units).map(({library,hand,deck,grave,exile,cover,effectUsage,passives,cardMarks,configuredDeck,lifeSteal,poisonSources,shieldSlots,queuedShields,activityLocations,locationTags,stackTraits,stackDefinitions,sealedHighest,stackRuns,damageDebt,damageOverTime,delayedStrike,controlledIndex,controlledPower,cardUseCounts,keywordUses,...unit})=>({
       ...unit,
-      ...(!unit.enemy||manager||b.intel?.[unit.id]?.tier===3?{stackTraits,stackDefinitions}:{}),
+      ...(!unit.enemy||visibleTier(unit.id)===3?{stackTraits,stackDefinitions}:{}),
       ...(unit.enemy?{
         enemyIntel:gameIsPaper(b)&&unit.id==='enemy'?gamePaperIntelView(b,
           gameUnitIntelDetail(b,{...unit,library,configuredDeck},3,manager,passives)):
-          gameUnitIntelDetail(b,{...unit,library,configuredDeck},manager?3:b.intel?.[unit.id]?.tier??0,manager,passives),
+          gameUnitIntelDetail(b,{...unit,library,configuredDeck},visibleTier(unit.id),manager,passives),
         intelProgress:b.intel?.[unit.id]?.progress??0,overlapCount:b.intel?.[unit.id]?.overlap??0,
-        revealTier:gameRevealTier(b.intel?.[unit.id]?.progress??0),locationTagCount:locationTags?.length??0,
-        revealNext:revealThresholds[b.intel?.[unit.id]?.tier??0]??100,
-        ...(manager||b.intel?.[unit.id]?.tier>=1?{locationTags}:{})
+        revealTier:observationTier(unit.id),locationTagCount:locationTags?.length??0,
+        revealNext:revealThresholds[observationTier(unit.id)]??100,
+        ...(visibleTier(unit.id)>=1?{locationTags}:{})
       }:{}),
       ...(!unit.enemy?{allyIntel:gameUnitIntelDetail(b,{...unit,library,configuredDeck,hand,grave},3,manager,passives)}:{}),
       ...(shieldSlots?.length?{shieldSlots:shieldSlots.map(({amount,through,temporary,cap})=>({amount,through,temporary,cap}))}:{}),

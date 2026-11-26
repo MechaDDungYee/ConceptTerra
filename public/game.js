@@ -2643,7 +2643,7 @@ function battlePanel(){
     if(u.collapsed||u.zero)tags.push(u.collapsed?'붕괴 · 개념화':u.zero==='crisis'?'붕괴 직전 · '+u.collapseRound+'라운드 종료':'폭주 위기');
     tags.push(...stackLabels(u));
     chips.append(...tags.map(t=>el('span',t)));
-    unitStats.append(el('strong',u.name+(u.bot&&!u.enemy?' · 봇':'')),chips);
+    unitStats.append(button(u.name+(u.bot&&!u.enemy?' · 봇':''),()=>{participants.close();inspect(u);}),chips);
   }
   const log=el('ol',undefined,{class:'log'});
   log.append(...b.log.slice().reverse().map(t=>el('li',t)));
@@ -3229,7 +3229,6 @@ function battlePanel(){
       const unit=b.units.find(value=>value.id===id);
       token.onclick=event=>{
         event.stopPropagation();
-        if(aimOnClick&&!moveMode&&(pickUnit(unit)||pickCenter(unit.pos)))return;
         inspect(unit);
       };
       dropTargets.set(token,()=>{

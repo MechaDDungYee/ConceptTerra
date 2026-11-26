@@ -4016,8 +4016,8 @@ test('enemy dossiers unlock stats, actions and passive details at observation th
   assert.ok(livingForm(f,'enemy').enemyIntel.passives.length);
   assert.equal(livingForm(f,'enemy').intelProgress,0);
   assert.equal(livingForm(f,'enemy').revealTier,0);
-  for(const [progress,tier] of [[0,0],[25,1],[50,2],[100,3]]){
-    configureBattle(f,b=>{b.intel.enemy={progress,tier,overlap:0};});
+  for(const [progress,tier,storedTier] of [[0,0,3],[25,1,0],[50,2,0],[100,3,2],[100,3,undefined]]){
+    configureBattle(f,b=>{b.intel.enemy={progress,tier:storedTier,overlap:0};});
     const view=await f.send(f.endpoint,undefined,guest.cookie);
     const enemy=view.body.battle.units.find(unit=>unit.enemy);
     assert.equal(enemy.intelProgress,progress);
@@ -4028,7 +4028,13 @@ test('enemy dossiers unlock stats, actions and passive details at observation th
       assert.ok(enemy.enemyIntel.actions.length>1);
       assert.ok(enemy.enemyIntel.actions.some(card=>card.id==='collectReceipt'));
     }
-    if(tier===3)assert.equal(enemy.enemyIntel.mind.managed,false);
+    if(tier===3){
+      assert.equal(enemy.enemyIntel.mind.managed,false);
+      assert.ok(enemy.enemyIntel.passives.length);
+      assert.ok(enemy.enemyIntel.actions.every(card=>!card.revealHidden));
+      assert.ok(view.body.battle.intent.card.power);
+      assert.ok(!view.body.battle.intent.card.revealHidden);
+    }
   }
 });
 

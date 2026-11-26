@@ -25,7 +25,8 @@ export function battleMusicForEncounter(encounter){
 }
 export const maxPortraitDataLength=480000;
 export const maxPortraitSide=2560;
-export const battleVisualLimits={background:{bytes:240000,side:1920},tile:{bytes:80000,side:768},enemy:{bytes:240000,side:2048}};
+export const battleVisualLimits={background:{bytes:240000,side:1920},tile:{bytes:80000,side:768},
+  enemy:{bytes:240000,side:2048},dialogue:{bytes:190000,side:1920}};
 export const statuses = ['비시민권자','월정커','하위층 시민','중산층 시민','고위층 시민'];
 // Each entry defines the name, default timing, default recipient, and card text.
 export const baseActions = 1;

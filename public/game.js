@@ -2206,8 +2206,8 @@ function startPanel(){
     if(needsRoute)form.append(field('진행 노선',route));
   }else{
     const art=el('details',undefined,{class:'stack full'});
-    art.append(el('summary','전투 이미지 설정'),note('PNG, JPEG, WebP를 올릴 수 있어요. 배경은 가로 이미지, 타일은 정사각형, 적 이미지는 투명 배경을 권장해요.'));
-    for(const [key,label] of [['background','전투 배경'],['tile','전투 타일'],['enemy','대표 적 일러스트']])
+    art.append(el('summary','전투 이미지 설정'),note('PNG, JPEG, WebP를 올릴 수 있어요. 대화창 배경을 비워 두면 전투의 배경을 사용해요.'));
+    for(const [key,label] of [['background','전투 배경'],['tile','전투 타일'],['enemy','대표 적 일러스트'],['dialogue','세션 대화창 배경']])
       art.append(field(label,input(key+'Image','','file',{accept:'image/png,image/jpeg,image/webp'})));
     form.append(searchableSelect('상대',encounter),originField,art);
   }
@@ -3680,10 +3680,16 @@ function dialoguePanel(){
     const publicStory=button('공개된 스토리 대본',openSessionStory);
     const inventory=el('p',undefined,{class:'notice minor'});
     const root=section('세션 대화',stage,checkTools,publicStory,compose,checkHistory,transcript,inventory,download);
-    dialogue={root,story,checks,checkTools,rewardGrant,checkHistory,checkSummary,checkArchive,download,publicStory,inventory,portraits,speaker,words,history,controls,speakerSelect,portraitControl,actors:new Map(),latest:null};
+    dialogue={root,stage,story,checks,checkTools,rewardGrant,checkHistory,checkSummary,checkArchive,download,publicStory,inventory,portraits,speaker,words,history,controls,speakerSelect,portraitControl,actors:new Map(),latest:null};
   }
   const {root,portraits,speaker,words,history,actors}=dialogue;
   const {controls,speakerSelect,portraitControl}=dialogue;
+  const battle=state.battle;
+  const customArt=!state.storyOpening&&(battle?.visuals?.includes('dialogue')?'dialogue':
+    battle?.visuals?.includes('background')?'background':null);
+  const theme=state.dialogueTheme||battleStageArt[battle?.encounter?.id]||'dialogue-train';
+  const backdrop=customArt?artUrl('board','battle.'+customArt,battle.id):'/battle-stage/'+theme+'-background.webp';
+  dialogue.stage.style.setProperty('--dialogue-backdrop','url('+JSON.stringify(backdrop)+')');
   updateStoryOpening();
   controls.hidden=!state.manager;
   dialogue.rewardGrant.hidden=!state.canGrantRewards;

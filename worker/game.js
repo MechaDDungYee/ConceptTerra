@@ -1924,12 +1924,28 @@ function gameCurrentStoryOpening(state,id){
   return opening;
 }
 const gameStoryStageName=battle=>battle?.mode==='story'?storyStageTitles[battle.storyIndex]:undefined;
+const dialogueSceneThemes={
+  '3.1.1':'dialogue-train','3.1.3':'alley','3.1.4':'dialogue-return','3.2.0':'dialogue-junction',
+  '3.2.1':'office','3.2.2':'dining','3.2.3':'rail','3.2.4':'ticket','3.3.1':'theatre',
+  '3.3.2':'ticket','3.3.3':'hospital','3.3.4':'village','3.3.5':'sewer','3.4.1':'court',
+  '3.4.2':'records','3.4.4':'pit','3.4.5':'plaza','3.4.6':'village','3.5.3':'cabin',
+  '3.6.2':'dialogue-return','3.6.3':'paper','3.7.1':'dialogue-ending','3.7.3':'dialogue-ending'
+};
+function gameDialogueTheme(state){
+  const opening=state.storyOpening;
+  if(state.battle?.mode==='custom'&&!opening)return null;
+  const step=opening?.steps?.[opening.cursor-1];
+  if(step?.[0]==='3.1.1')return ['dialogue-train','dialogue-blackout','dialogue-announcement'][opening.cursor-1];
+  const reference=step?.[0]??opening?.reference??gameStorySections[state.dialogueScene]?.heading.split(' ')[0];
+  return dialogueSceneThemes[reference]||null;
+}
 function gameStartPublishedScene(state,reference){
   const scene=gameStorySections.findIndex(section=>section.heading.split(' ')[0]===reference);
   if(scene<0)return;
   gameOpenStoryScene(state,scene);
 }
 function gameOpenStoryScene(state,index){
+  state.dialogueScene=index;
   const scene=gameSessionScenes.find(section=>section.scene===index);
   if(scene)gamePublishStory(state,index,scene.blocks.findIndex(gameCanSeeStoryBlock));
   for(const check of state.dialogueChecks||[])if(check.status==='queued'&&check.scene===index){
@@ -7093,6 +7109,7 @@ async function gameApi(db,room,actor,input,artQuery,account=null,collectionId=nu
         cards:[...new Map([darkForgive,...trainShopCards,...collection.cards].map(card=>[card.id,{id:card.id,name:card.name}])).values()]
       };
       data.dialogue=state.dialogue||[];
+      data.dialogueTheme=gameDialogueTheme(state);
       data.dialogueChecks=(state.dialogueChecks||[]).filter(check=>canManageStory||check.scene==null||check.started);
       if(manager)data.dialogueCheckPlayers=members.filter(member=>member.seat>0||member.id===actor)
         .map(member=>({id:member.id,name:state.profiles[member.id]?.name||member.name}));

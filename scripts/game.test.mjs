@@ -4783,7 +4783,11 @@ test('story opening hides the encounter, reads dialogue, and records an open-end
   assert.equal(f.state.battle,null);
   const first=f.state.storyOpening;
   assert.deepEqual(f.state.dialogue.map(line=>line.name),['나레이션']);
-  while(f.state.storyOpening.reading)await f.act('storyAdvance',{id:first.id,cursor:f.state.storyOpening.cursor});
+  assert.equal(f.state.dialogueTheme,'dialogue-train');
+  for(const theme of ['dialogue-blackout','dialogue-announcement','alley']){
+    await f.act('storyAdvance',{id:first.id,cursor:f.state.storyOpening.cursor});
+    assert.equal(f.state.dialogueTheme,theme);
+  }
   assert.deepEqual(f.state.dialogue.map(line=>line.name),['나레이션','나레이션','안내방송','나레이션']);
   assert.ok(first.options.some(option=>option.label==='운명을 거스른다'));
   const invalid=await f.send(f.endpoint,{action:'storyContinue',id:first.id,revision:f.state.revision},f.host.cookie);
@@ -4798,6 +4802,7 @@ test('story opening hides the encounter, reads dialogue, and records an open-end
   await f.act('plan',{pos:21});
   await f.act('round');
   assert.equal(f.state.storyMode.index,1);
+  assert.equal(f.state.dialogueTheme,'dialogue-return');
   await f.act('start',{...settings,route:'pioneer'});
   const second=f.state.storyOpening;
   while(f.state.storyOpening.reading)await f.act('storyAdvance',{id:second.id,cursor:f.state.storyOpening.cursor});

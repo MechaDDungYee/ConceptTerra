@@ -374,6 +374,8 @@ body:has(.battle-dummy) > main > :is(#error,#feedback):not(:empty){
 .battle-token:has(.battle-speech){z-index:8;overflow:visible}
 .battle-speech{position:absolute;z-index:9;bottom:calc(100% + 5px);left:50%;transform:translateX(-50%);width:max-content;max-width:min(12rem,40vw);max-height:5.6em;overflow:hidden;padding:5px 8px;border:1px solid #a5b993;border-radius:7px;background:#111a16f5;color:#f7f9ed;font-size:clamp(.72rem,2vw,.9rem);line-height:1.35;white-space:pre-wrap;overflow-wrap:anywhere;text-align:left;pointer-events:none}
 .story-dialogue-controls:not([hidden]){margin-top:12px}
+.dialogue-stage{background-image:linear-gradient(180deg,#0b14192b 8%,#0a141850 46%,#080f14b3 100%),var(--dialogue-backdrop,none);
+  background-position:center;background-size:cover}
 .battle-field{background-image:linear-gradient(#0b11174f,#080e12c9),var(--battle-backdrop,none);background-position:center;background-size:cover}
 .battle-board-3d .battle-cell:not(.wall,.sanctuary-zone,.spring-tile,.slime-trail,.pit-elevator,.maze-entry){
   --tile-shade:#101b2382;

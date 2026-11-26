@@ -30,11 +30,14 @@ test('built-in stage art and all custom battle image slots are served through th
   const start=visuals=>worker.fetch(new Request(endpoint+'?import=1',{method:'POST',headers:{Cookie},
     body:JSON.stringify({action:'start',mode:'custom',solo:true,bots:0,revision:0,visuals})}),{DB});
   assert.equal((await start({background:'https://example.com/image.png'})).status,400);
-  const started=await start({background:image,tile:image,enemy:image});
+  const dialogue=await worker.fetch(new Request(origin+'/battle-stage/dialogue-blackout-background.webp'),{DB});
+  assert.equal(dialogue.status,200);
+  assert.equal(dialogue.headers.get('Content-Type'),'image/webp');
+  const started=await start({background:image,tile:image,enemy:image,dialogue:image});
   assert.equal(started.status,200);
   const {battle}=await started.json();
-  assert.deepEqual(battle.visuals,['background','tile','enemy']);
-  for(const [slot,unit] of [['background','board'],['tile','board'],['enemy','enemy']]){
+  assert.deepEqual(battle.visuals,['background','tile','enemy','dialogue']);
+  for(const [slot,unit] of [['background','board'],['tile','board'],['enemy','enemy'],['dialogue','board']]){
     const url=endpoint+'?'+new URLSearchParams({v:battle.id,unit,art:'battle.'+slot});
     const asset=await worker.fetch(new Request(url,{headers:{Cookie}}),{DB});
     assert.equal(asset.status,200);

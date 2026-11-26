@@ -2237,6 +2237,50 @@ const firstStopCards=Object.fromEntries([
   ['stopRattle','구멍 뚫린 두개골의 진동','0','0~12'],
   ['stopWait','골목에서 대기','0','0']
 ].map(([id,name,power,range])=>[id,gamePreset(id,name,power,range,'normal',1,[],0,false)]));
+const firstStopCardText={
+  stopEye:[
+    '턱 없는 해골이 고개를 돌리자, 눈구멍의 희미한 빛이 한 사람에게 머문다.',
+    '정신력이 가장 낮은 승객에게 고백의 시선 표식을 남깁니다. 정신력이 같으면 가까운 승객을 우선합니다.'
+  ],
+  stopHand:[
+    '뼈마디가 머리 위에 닿는다. 차가운 손 아래에서 조금 전까지 들리던 소리가 멎는다.',
+    '이번 또는 지난 라운드에 표식이 찍힌 인접 승객이 이번 라운드에 공격하지 않았다면, 일부 약화와 지속 피해를 정화하고 체력 15와 정신력 10을 회복시킵니다. 죄 사함의 광배 1회를 부여합니다.'
+  ],
+  stopSilence:[
+    '검은 천에 붉은 얼룩이 번진다. 그 천이 흔들리는 동안 누구의 목소리도 골목을 나가지 못한다.',
+    '직전 라운드에 실제로 잃은 체력이 20 이상이면 예고할 수 있습니다. 주변 2칸 이내 승객마다 2d6+4 정신 피해를 굴립니다. 성역 위에서는 피해가 1 줄고, 정신 피해를 받은 승객에게 죄책감 1회를 부여합니다. 죄책감은 최대 3회입니다.'
+  ],
+  stopTeleport:[
+    '검은 천이 안쪽으로 접힌다. 잠시 뒤 골목의 가장 먼 돌바닥에 빛이 내려앉는다.',
+    '승객과 거리를 가장 많이 벌릴 수 있는 빈 칸으로 순간이동하고, 1라운드 동안 보호막 12를 얻습니다.'
+  ],
+  stopRattle:[
+    '말뚝이 꿰뚫은 두개골에서 짧은 진동이 울린다. 닫혀 있던 골목 끝이 조금 밝아진다.',
+    '4라운드부터 사용합니다. 평화 해소의 기회를 열고, 생존 승객 전원에게 2라운드 동안 보호막 10을 부여합니다. 각 승객의 죄책감 1회를 제거합니다.'
+  ],
+  stopWait:[
+    '로브 아래의 어둠이 바닥에 머문다. 해골은 먼저 다가오지 않는다.',
+    '이번 라운드에는 카드의 직접 효과를 발동하지 않고 대기합니다.'
+  ]
+};
+const firstStopPassiveText={
+  '부동의 사신':[
+    '발자국이 없었다. 로브가 어디에 있었는지는 눈구멍에 남은 빛으로만 알 수 있었다.',
+    '일반 이동을 하지 않으며 넉백과 끌어오기에 움직이지 않습니다. 살아 있는 상태로 체력이 처음 70% 이하가 되면 승객에게서 가장 멀어지는 빈 칸으로 한 번 순간이동합니다.'
+  ],
+  '선공하지 않는 구원자':[
+    '그는 먼저 손을 뻗지 않는다. 고백의 시선이 머문 사람이 무기를 내릴 때까지 기다린다.',
+    '예고 행동은 일반 공격이나 합으로 처리되지 않고, 승객들의 카드 처리 뒤에 발동합니다. 직전 라운드에 체력을 20 이상 잃어야 ‘붉은 얼룩이 번지는 침묵’을 예고할 수 있습니다.'
+  ],
+  '성역의 정적':[
+    '가로등이 닿지 않는 곳에 조용히 빛이 고인다. 무기를 내리면, 그 안에서 돌아갈 길이 보이기 시작한다.',
+    '성역 타일에서는 ‘붉은 얼룩이 번지는 침묵’의 정신 피해가 1 감소합니다. 평화 해소가 열린 뒤에는 ‘머리 위에 내려앉은 손’의 효과를 받으면 평화가 1 진전됩니다. 손과 진동 이외의 행동을 처리한 뒤, 공격하지 않은 생존 승객이 개념물의 시작 위치에서 1칸 이내에 있어도 평화가 1 진전됩니다. 평화 진행이 2에 도달하면 조우가 해소됩니다.'
+  ]
+};
+function gameEncounterCardDetail(b,card){
+  const text=gameIsFirstStop(b)&&card&&firstStopCardText[card.id];
+  return text?{...card,flavor:text[0],effects:[{when:'use',publicLabel:text[1]}]}:card;
+}
 function gameStopFarthest(b,foe){
   const party=Object.values(b.units).filter(unit=>!unit.enemy&&gameAlive(unit));
   const occupied=gameBlocked(b,foe);
@@ -6772,10 +6816,15 @@ function gameUnitIntelDetail(b,unit,tier,manager,passives){
     const cards=deck?deck.cards.map(id=>unit.library[id]||catalog[id]).filter(Boolean):
       [...(unit.configuredDeck||[]),...(unit.hand||[]),...(unit.grave||[])].map(id=>unit.library[id]).filter(Boolean);
     const unique=new Map([...cards,...current].map(card=>[card.id,card]));
-    detail.actions=[...unique.values()].filter(card=>manager||!card.gmOnly).map(card=>gameRevealCard(card,tier));
+    detail.actions=[...unique.values()].filter(card=>manager||!card.gmOnly)
+      .map(card=>gameRevealCard(unit.enemy?gameEncounterCardDetail(b,card):card,tier));
   }
   if(tier>=3){
     detail.passives=(passives||[]).filter(passive=>!passive.mindRule&&(manager||!passive.gmOnly));
+    if(unit.enemy&&gameIsFirstStop(b))detail.passives=detail.passives.map(passive=>{
+      const text=firstStopPassiveText[passive.name];
+      return text?{...passive,flavor:text[0],notes:text[1]}:passive;
+    });
     // The combat engine currently does not apply mental resource changes to enemy units.
     detail.mind={managed:!unit.enemy,...(!unit.enemy?{value:unit.mind,rules:(passives||[])
       .filter(source=>source.mindRule).flatMap(source=>source.effects).filter(effect=>manager||!effect.gmOnly)}:{})};
@@ -6786,7 +6835,7 @@ function gameView(state,revision,actor,manager,members) {
   const b=state.battle;
   const observationTier=id=>gameRevealTier(b.intel?.[id]?.progress??0);
   const visibleTier=id=>manager?3:observationTier(id);
-  const revealIntent=entry=>({...entry,card:gameRevealCard(entry.card,visibleTier(entry.attacker||'enemy'))});
+  const revealIntent=entry=>({...entry,card:gameRevealCard(gameEncounterCardDetail(b,entry.card),visibleTier(entry.attacker||'enemy'))});
   const intent=b?.intent&&revealIntent(b.intent);
   const battle=b?{id:b.id,round:b.round,phase:b.phase,result:b.result,intent,
     ...(b.visuals?{visuals:Object.keys(b.visuals)}:{}),

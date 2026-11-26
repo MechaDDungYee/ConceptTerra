@@ -2463,6 +2463,7 @@ function unitIntelInspection(unit){
     for(const passive of info.passives){
       const detail=el('div',undefined,{class:'stack'});
       detail.append(el('strong',passive.name));
+      if(passive.flavor)detail.append(flavorText(passive.flavor));
       if(passive.notes)detail.append(note(passive.notes));
       for(const effect of passive.effects||[])detail.append(note(effectConditionText(effect)+effectTiming(effect)+' · '+effectSentence(effect)));
       passives.append(detail);

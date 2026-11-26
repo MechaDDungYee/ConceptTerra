@@ -4038,6 +4038,23 @@ test('enemy dossiers unlock stats, actions and passive details at observation th
   }
 });
 
+test('first-stop cards and passives expose authored combat descriptions in a fully observed encounter',async()=>{
+  const f=await fixture();
+  const guest=await f.send(f.room+'/join',{name:'승객'});
+  await f.act('start',{solo:true,bots:0,encounter:'stop01'});
+  configureBattle(f,b=>{b.intel.enemy={progress:100,tier:3,overlap:0};});
+  const {body:{battle}}=await f.send(f.endpoint,undefined,guest.cookie);
+  const info=battle.units.find(unit=>unit.id==='enemy').enemyIntel;
+  const {explainCardEffect}=await import('../public/effect-help.js');
+  assert.equal(info.actions.length,5);
+  assert.ok(info.actions.every(card=>card.flavor&&card.effects.some(effect=>effect.publicLabel)));
+  assert.ok(info.actions.every(card=>explainCardEffect(card.effects[0],card.id)));
+  assert.match(info.actions.find(card=>card.id==='stopHand').effects[0].publicLabel,/체력 15와 정신력 10/);
+  assert.ok(battle.intent.card.effects[0].publicLabel);
+  assert.deepEqual(info.passives.map(passive=>passive.name),['부동의 사신','선공하지 않는 구원자','성역의 정적']);
+  assert.ok(info.passives.every(passive=>passive.flavor&&passive.notes));
+});
+
 test('active enemy keywords expose their applied public rules before the dossier unlocks',async()=>{
   const f=await fixture();
   const guest=await f.send(f.room+'/join',{name:'승객'});

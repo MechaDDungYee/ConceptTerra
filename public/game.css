@@ -39,7 +39,7 @@
 .battle-board-3d .battle-cell[aria-disabled=false]{cursor:pointer}
 /* A filter on the tile flattens its upright 3D token. */
 .battle-board-3d .battle-cell:hover:not(:disabled){filter:none;border-color:#ffffff65}
-.battle-board-3d .battle-token{position:absolute;inset:auto;width:calc(var(--tile-w)*.92);transform:translateZ(13px) rotateZ(var(--counter-rot,0deg)) rotateX(var(--counter-tilt,-60deg)) translateY(-50%);pointer-events:auto;overflow:visible}
+.battle-board-3d .battle-token{position:absolute;inset:auto;width:calc(var(--tile-w)*.92);transform:translateZ(24px) rotateZ(var(--counter-rot,0deg)) rotateX(var(--counter-tilt,-60deg)) translateY(calc(-50% - 5px));pointer-events:auto;overflow:visible}
 .battle-board-3d .battle-token span{background:#141e23e8;padding:2px;border-radius:3px}
 .battle-board-3d .battle-lines{transform:translateZ(2px)}
 
@@ -382,6 +382,7 @@ body:has(.battle-dummy) > main > :is(#error,#feedback):not(:empty){
 .active-keyword-list{display:flex;flex-wrap:wrap;gap:7px}
 .active-keyword-badge,.card-keyword.active-keyword-badge{display:inline-flex;align-items:center;justify-content:center;gap:.2em;padding:.15em .3em;background:#101919;color:#edf0e8;border:1px solid #859b9a;border-radius:5px;line-height:1.15;text-decoration:none;white-space:nowrap}
 .battle-keyword-strip .active-keyword-badge{pointer-events:auto;font-size:clamp(.57rem,1.55vw,.82rem)}
+.battle-keyword-strip .battle-keyword-more{font-weight:700;min-width:1.45em}
 .active-keyword-badge[data-classification=positive]{border-color:#83b975}
 .active-keyword-badge[data-classification=negative]{border-color:#d58579}
 .active-keyword-badge .active-keyword-value{font-size:.74em;font-variant-numeric:tabular-nums}

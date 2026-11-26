@@ -4163,16 +4163,25 @@ test('instant movement walks in eight directions and spends its own clicked move
   await f.act('plan',{card:id,targets:[]});
   await f.act('round');
   assert.equal(livingForm(f).pos,19,'diagonal stops at a wall after its first step');
+  assert.equal(f.state.battle.round,1);
+  assert.equal(f.state.battle.postAttackMovement,true);
   assert.equal(livingForm(f).instantMove,3);
+  for(const action of ['plan','round']){
+    const blocked=await f.send(f.endpoint,{action,revision:f.state.revision},f.host.cookie);
+    assert.equal(blocked.status,400);
+  }
   const rejected=await f.send(f.endpoint,{action:'instantMove',revision:f.state.revision,pos:12},f.host.cookie);
   assert.equal(rejected.status,400);
   const normalMove=livingForm(f).move;
   await f.act('instantMove',{pos:17});
   assert.equal(livingForm(f).pos,17);
+  assert.equal(f.state.battle.round,1);
   assert.equal(livingForm(f).instantMove,1);
   assert.equal(livingForm(f).move,normalMove);
   await f.act('instantMove',{skip:true});
   assert.equal(livingForm(f).instantMove,undefined);
+  assert.equal(f.state.battle.round,2);
+  assert.equal(f.state.battle.postAttackMovement,false);
 });
 
 test('target-relative instant movement ranks the enemies matching the stack range',async()=>{

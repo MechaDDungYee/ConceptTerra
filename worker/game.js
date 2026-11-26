@@ -1739,7 +1739,7 @@ function gamePaperForce(b,members,now){
     for(const unit of awaiting)b.plans[unit.id]={pos:unit.pos,cards:[],targets:[],clash:false,discard:[]};
     (b.forcedRounds??=[]).push(b.round);
     gamePaperEvent(b,'forceRound',{units:awaiting.map(unit=>unit.id)});
-    gameResolve(b);
+    gameResolve(b,members);
     return true;
   }
   if(elapsed>=60000&&!p.warned){p.warned=true;gamePaperEvent(b,'idleWarn',{});}
@@ -6498,7 +6498,7 @@ function gamePlanningEffects(b,party){
     }
   }
 }
-function gameResolve(b) {
+function gameResolve(b,members) {
   const enemy=b.units.enemy;
   const party=Object.values(b.units).filter(u=>!u.enemy&&gameAlive(u));
   b.allyHit=false;
@@ -6752,6 +6752,13 @@ function gameResolve(b) {
     if(collapsed)gamePaperGauge(b,collapsed*2,'아군 붕괴');
     if(concepts)gamePaperGauge(b,concepts,'개념구 사용');
   }
+  if(gamePendingInstantMoves(b,members).length){
+    b.postAttackMovement=true;
+    b.plans={};
+  }else gameFinishRound(b);
+}
+function gameFinishRound(b){
+  delete b.postAttackMovement;
   b.round++;
   gameNext(b);
 }
@@ -6802,7 +6809,14 @@ function gameReturnToTrain(b,state){
   }
   gameCheckpoint(state,b);
 }
+function gamePendingInstantMoves(b,members){
+  return members.flatMap(({id})=>{
+    const unit=b.units[id];
+    return gameAlive(unit)&&!unit.bot&&!unit.enemy&&unit.instantMove>0?[unit]:[];
+  });
+}
 function gameAwaiting(b,members){
+  if(b.postAttackMovement)return [];
   return Object.values(b.units).filter(u=>!u.bot&&gameCanPlan(u)&&!b.plans[u.id]&&members.some(m=>m.id===u.id));
 }
 
@@ -6838,6 +6852,7 @@ function gameView(state,revision,actor,manager,members) {
   const revealIntent=entry=>({...entry,card:gameRevealCard(gameEncounterCardDetail(b,entry.card),visibleTier(entry.attacker||'enemy'))});
   const intent=b?.intent&&revealIntent(b.intent);
   const battle=b?{id:b.id,round:b.round,phase:b.phase,result:b.result,intent,
+    ...(gameActive(b)?{postAttackMovement:!!b.postAttackMovement,instantMoveAwaiting:gamePendingInstantMoves(b,members).map(unit=>unit.name)}:{}),
     ...(b.visuals?{visuals:Object.keys(b.visuals)}:{}),
     ...(gameIsPaper(b)?{paper:gamePaperView(b,actor)}:{}),
     ...(gameIsSurvival(b)?{survival:{stage:b.survival.stage,count:b.survival.presented.length,available:(state.profiles[actor]?.orbs||[]).filter(orb=>!b.survival.presented.includes(orb))}}:{}),
@@ -7882,21 +7897,24 @@ async function gameApi(db,room,actor,input,artQuery,account=null,collectionId=nu
       case 'instantMove': {
         const unit=b?.units[actor];
         if(!gameActive(b)||!gameAlive(unit)||!unit.instantMove)gameFail('사용할 즉시 이동력이 없어요.');
-        if(input.skip===true){delete unit.instantMove;break;}
-        if(unit.rooted||unit.blockedRounds)gameFail('현재 상태에서는 이동할 수 없어요.');
-        const terrain=gamePit(b)?b.zones:[];
-        const path=gridPaths(unit.pos,unit.instantMove,gameBlocked(b,unit),terrain).get(input.pos);
-        if(!path?.length)gameFail('즉시 이동할 수 있는 칸을 선택하세요.');
-        unit.instantMove-=gridTravelCost(path,terrain);
-        if(!unit.instantMove)delete unit.instantMove;
-        gameFollowPath(b,unit,path);
-        delete b.plans[actor];
-        gameLog(b,unit.name+' · 즉시 이동 '+path.length+'칸');
+        if(input.skip===true)delete unit.instantMove;
+        else{
+          if(unit.rooted||unit.blockedRounds)gameFail('현재 상태에서는 이동할 수 없어요.');
+          const terrain=gamePit(b)?b.zones:[];
+          const path=gridPaths(unit.pos,unit.instantMove,gameBlocked(b,unit),terrain).get(input.pos);
+          if(!path?.length)gameFail('즉시 이동할 수 있는 칸을 선택하세요.');
+          unit.instantMove-=gridTravelCost(path,terrain);
+          if(!unit.instantMove)delete unit.instantMove;
+          gameFollowPath(b,unit,path);
+          delete b.plans[actor];
+          gameLog(b,unit.name+' · 즉시 이동 '+path.length+'칸');
+        }
+        if(b.postAttackMovement&&!gamePendingInstantMoves(b,members).length)gameFinishRound(b);
         break;
       }
       case 'plan':
         if(!gameActive(b)||!gameCanPlan(b.units[actor]))gameFail('지금은 행동을 예약할 수 없어요.');
-        if(b.units[actor].instantMove)gameFail('즉시 이동력을 사용하거나 넘긴 후 행동을 확정하세요.');
+        if(b.postAttackMovement||gamePendingInstantMoves(b,members).length)gameFail('즉시 이동이 끝난 뒤 행동을 확정할 수 있어요.');
         b.plans[actor]=gameSelectTurn(b,b.units[actor],input);
         if(gameIsPaper(b))gamePaperUi(b,actor,{activity:true});
         break;
@@ -7938,19 +7956,11 @@ async function gameApi(db,room,actor,input,artQuery,account=null,collectionId=nu
         if(!manager)return error('GM 또는 방장만 라운드를 진행할 수 있어요.',403);
         if(!gameActive(b))gameFail('진행 중인 전투가 없어요.');
         if(gameIsPaper(b)&&b.paper.paused)gameFail('시스템 파괴전을 재개하세요.');
-        if(gameAwaiting(b,members).length)gameFail('플레이어가 행동을 확정할 때까지 기다려 주세요.');
-        gameResolve(b);
-        if(b.phase==='finished'){
-          if(b.mode!=='custom'&&gameIsSurvival(b))state.paperOrigin=b.outcome.kind==='survivalTalk'?'pioneer':b.outcome.kind==='survivalBreak'?'grind':'collapse';
-          if(b.mode!=='custom'&&!gameIsPaper(b))gameReturnToTrain(b,state);
-          if(b.result==='승리'&&b.outcome?.cleared!==false){
-            const tracks=battleMusicForEncounter(b.encounter);
-            const collections=new Set(members.filter(member=>
-              b.units[member.id]&&!b.units[member.id].enemy&&!b.units[member.id].bot||member.id===actor&&canSetBattleMusic
-            ).map(member=>member.id===actor?self.collection_id:member.account_collection_id||member.collection_id).filter(Boolean));
-            for(const collection of collections)for(const track of tracks)musicAwards.push({collection,track});
-            if(musicAwards.length)b.musicCompletionId=gameId();
-          }
+        if(gamePendingInstantMoves(b,members).length)gameFail('즉시 이동이 끝날 때까지 기다려 주세요.');
+        if(b.postAttackMovement)gameFinishRound(b);
+        else{
+          if(gameAwaiting(b,members).length)gameFail('플레이어가 행동을 확정할 때까지 기다려 주세요.');
+          gameResolve(b,members);
         }
         break;
       case 'reset':
@@ -7963,6 +7973,18 @@ async function gameApi(db,room,actor,input,artQuery,account=null,collectionId=nu
       default:gameFail('알 수 없는 작업이에요.');
     }
   }catch(e){if(e instanceof GameInputError)return error(e.message);throw e;}
+  if(['round','instantMove'].includes(input.action)&&b?.phase==='finished'&&b.result!==previousResult){
+    if(b.mode!=='custom'&&gameIsSurvival(b))state.paperOrigin=b.outcome.kind==='survivalTalk'?'pioneer':b.outcome.kind==='survivalBreak'?'grind':'collapse';
+    if(b.mode!=='custom'&&!gameIsPaper(b))gameReturnToTrain(b,state);
+    if(b.result==='승리'&&b.outcome?.cleared!==false){
+      const tracks=battleMusicForEncounter(b.encounter);
+      const collections=new Set(members.filter(member=>
+        b.units[member.id]&&!b.units[member.id].enemy&&!b.units[member.id].bot||member.id===actor&&canSetBattleMusic
+      ).map(member=>member.id===actor?self.collection_id:member.account_collection_id||member.collection_id).filter(Boolean));
+      for(const collection of collections)for(const track of tracks)musicAwards.push({collection,track});
+      if(musicAwards.length)b.musicCompletionId=gameId();
+    }
+  }
   if(b?.mode==='story'&&b.phase==='finished'&&b.storyIndex===state.storyRun?.index&&
     ((b.result==='승리'&&b.outcome?.cleared!==false)||gameIsSurvival(b)||gameIsPaper(b))){
     state.storyRun.index++;

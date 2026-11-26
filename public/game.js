@@ -797,7 +797,7 @@ function effectRow(row,refresh,scoped,passive,stack,mindKind){
       field('후보 중 우선순위',order),field('기준 유닛의 어느 쪽?',menu('moveOffset',instantMoveOffsets,'behind')),
       field('중첩 필터',test),tagField,metric,minimum,maximum,
       note('앞·뒤·왼쪽·오른쪽은 이동 유닛에서 기준 유닛을 향하는 방향 기준이에요. 수치는 기준 유닛과 떨어질 칸 수예요.'));
-    const choosing=note('라운드 처리 중 얻은 이동력은 다음 행동 입력 전에 사용해요. 칸을 누를 때마다 걸은 거리만큼 차감돼요.');
+    const choosing=note('공격 후 효과 처리에서 이동할 칸을 선택하고 ‘즉시 이동 확정’을 누르세요. 움직인 거리만큼 즉시 이동력이 줄어요.');
     syncMoveFields=()=>{
       direction.hidden=moveMode.value!=='direction';
       relative.hidden=moveMode.value!=='relative';
@@ -2316,7 +2316,7 @@ function battleGrid(b,self,openKeyword){
   const overlay=document.createElementNS('http://www.w3.org/2000/svg','svg');
   overlay.setAttribute('viewBox','0 0 8 5');overlay.setAttribute('class','battle-lines');overlay.setAttribute('aria-hidden','true');
   const tiles=[],tokens=new Map(),nodes=[];
-  const intents=b.phase==='planning'?[...(b.intentQueue||[b.intent].filter(Boolean)),...(b.allyActions||[])]:[];
+  const intents=b.phase==='planning'&&!b.postAttackMovement?[...(b.intentQueue||[b.intent].filter(Boolean)),...(b.allyActions||[])]:[];
   for(let i=0;i<gridSize;i++){
     const {x,y}=gridPoint(i), temporaryWall=b.extraWalls?.find(item=>item.index===i);
     const wall=b.walls.includes(i)||!!temporaryWall&&(!self||temporaryWall.ownerSide!==self.enemy);
@@ -2364,13 +2364,21 @@ function battleGrid(b,self,openKeyword){
       const keywords=activeKeywords(unit);
       if(keywords.length){
         const strip=el('div',undefined,{class:'battle-keyword-strip','aria-label':unit.name+' 적용 키워드'});
-        for(const item of keywords){
+        for(const item of keywords.slice(0,5)){
           const chip=formatKeywordBadge(button('',event=>{
             event.stopPropagation();
             openKeyword(unit,item.name);
           }),item);
           chip.onpointerdown=event=>event.stopPropagation();
           strip.append(chip);
+        }
+        if(keywords.length>5){
+          const more=button('…',event=>{event.stopPropagation();openKeyword(unit,keywords[5].name);});
+          more.className='active-keyword-badge battle-keyword-more';
+          more.setAttribute('aria-label','나머지 키워드 '+(keywords.length-5)+'개 보기');
+          more.title='나머지 키워드 '+(keywords.length-5)+'개 보기';
+          more.onpointerdown=event=>event.stopPropagation();
+          strip.append(more);
         }
         token.append(strip);
       }
@@ -2504,18 +2512,21 @@ function battleSettingsButton(){
     dialog.showModal();
   });
 }
+let instantMoveDraft;
 function battlePanel(){
   const b=state.battle;
   if(!b)return startPanel();
   const self=b.units.find(u=>u.id===state.me), foe=b.units.find(u=>u.enemy), target=b.units.find(u=>u.id===b.intent?.target);
   const crisis=self?.zero==='crisis', collapsed=!!self?.collapsed;
-  const active=self&&b.phase==='planning'&&self.hp>0&&!self.blockedRounds&&(!self.zero||crisis||collapsed);
+  const moving=b.instantMoveAwaiting||[];
+  const movementPhase=b.postAttackMovement||moving.length>0;
+  const active=self&&b.phase==='planning'&&!movementPhase&&self.hp>0&&!self.blockedRounds&&(!self.zero||crisis||collapsed);
   const occupied=new Set([...b.walls,...b.units.filter(u=>u.id!==self?.id&&u.hp>0).map(u=>u.pos)]);
   const terrain=b.encounter?.mechanic?.elevator?b.zones:[];
   const paths=active?gridPaths(self.pos,self.move,occupied,terrain):new Map();
   const awaiting=b.awaiting||[];
   const fieldView=battleGrid(b,self,(unit,name)=>inspect(unit,name));
-  if(b.phase==='planning'&&target&&foe&&b.intent.reachable)boardArrow(fieldView.overlay,foe.pos,target.pos,'incoming');
+  if(b.phase==='planning'&&!b.postAttackMovement&&target&&foe&&b.intent.reachable)boardArrow(fieldView.overlay,foe.pos,target.pos,'incoming');
   const controls=el('div',undefined,{class:'battle-footer-controls row'});
   if(b.paper){
     controls.append(note('공명 '+b.paper.gauge+'/10 · '+Math.min(b.round,3)+'/3라운드'));
@@ -2531,8 +2542,8 @@ function battlePanel(){
     if(locked)controls.append(note('압류 표식 · '+locked.name+' 사본 1장 봉인 · 기대 위력 '+self.sealedHighest.power));
   }
   if(state.manager&&b.phase==='planning'){
-    const advance=button('라운드 진행',()=>send('round'),true);
-    advance.disabled=awaiting.length>0;
+    const advance=button(b.postAttackMovement?'효과 처리 마치기':'라운드 진행',()=>send('round'),true);
+    advance.disabled=awaiting.length>0||moving.length>0;
     controls.append(advance);
   }
   if(state.manager&&b.phase==='finished')controls.append(button('다음 전투 준비',()=>send('reset'),true));
@@ -2574,7 +2585,8 @@ function battlePanel(){
   const board=el('section',undefined,{class:'battle-dummy'});
   const topbar=el('div',undefined,{class:'battle-topbar'});
   const heading=el('div');
-  heading.append(el('p',b.encounter?.name||'빈 객차',{class:'tag'}),el('h2',b.phase==='finished'?'전투 '+b.result:'라운드 '+b.round));
+  heading.append(el('p',b.encounter?.name||'빈 객차',{class:'tag'}),el('h2',b.phase==='finished'?'전투 '+b.result:
+    b.postAttackMovement?'라운드 '+b.round+' · 공격 후 효과 처리':'라운드 '+b.round));
   const meters=el('div',undefined,{class:'battle-meters'});
   if(self)meters.append(el('span','체력 '+self.hp+'/'+self.maxHp),el('span','정신력 '+self.mind+'/100'),el('span','위력 '+signed(mentalPower(self.mind)+(self.awakening?awakeningPower:0))));
   if(self)meters.append(el('span','행동량 '+(self.actionLimit??baseActions)));
@@ -2877,22 +2889,40 @@ function battlePanel(){
   if(b.phase==='planning'&&self?.hp&&self.instantMove>0){
     const barriers=new Set([...occupied,...(b.extraWalls||[]).filter(wall=>wall.ownerSide!==self.enemy).map(wall=>wall.index)]);
     const routes=self.rooted||self.blockedRounds?new Map():gridPaths(self.pos,self.instantMove,barriers,terrain);
-    status.textContent='즉시 이동력 '+self.instantMove+' · 이동할 칸을 누르거나 남은 이동력을 넘기세요.';
-    controls.append(button('남은 즉시 이동력 넘기기',()=>send('instantMove',{skip:true})));
+    const key=[b.id,b.round,self.pos,self.instantMove].join(':');
+    if(instantMoveDraft?.key!==key)instantMoveDraft={key,pos:null};
+    if(!routes.get(instantMoveDraft.pos)?.length)instantMoveDraft.pos=null;
+    const commit=button('즉시 이동 확정',()=>{battleDraft=null;send('instantMove',{pos:instantMoveDraft.pos});},true);
+    controls.append(commit,button('남은 즉시 이동력 넘기기',()=>send('instantMove',{skip:true})));
+    const showSelection=()=>{
+      const selected=instantMoveDraft.pos;
+      const path=routes.get(selected)||[];
+      commit.disabled=!path.length;
+      for(const [pos,tile] of fieldView.tiles.entries()){
+        tile.classList.toggle('picked',pos===selected);
+        tile.classList.toggle('path-cell',path.includes(pos));
+        if(routes.get(pos)?.length)tile.setAttribute('aria-pressed',String(pos===selected));
+      }
+      status.textContent='즉시 이동력 '+self.instantMove+' · '+(path.length?
+        '이동력 '+gridTravelCost(path,terrain)+'을 사용합니다. 즉시 이동을 확정하세요.':'이동할 칸을 선택하세요.');
+    };
     for(const [pos,path] of routes){
       if(!path.length)continue;
       const tile=fieldView.tiles[pos];
       tile.classList.add('instant-move-tile');
       tile.setAttribute('aria-label','즉시 이동 · 이동력 '+gridTravelCost(path,terrain)+' 사용');
-      tile.onclick=()=>{battleDraft=null;send('instantMove',{pos});};
+      tile.onclick=()=>{instantMoveDraft.pos=pos;showSelection();};
     }
+    showSelection();
     scheduleLinks();
     return board;
   }
   if(!active){
     fieldView.overlay.replaceChildren();scheduleLinks();
     fieldView.tiles.forEach((tile,i)=>{const u=unitAt(i);tile.setAttribute('aria-disabled',String(!u));if(u)tile.onclick=()=>inspect(u);});
-    status.textContent=b.phase==='finished'?'전투 '+b.result:self?.blockedRounds?'행동 불가 · 이번 라운드에는 이동하거나 행동할 수 없어요.':awaiting.length?'행동 확정 대기 · '+awaiting.join(', '):state.manager?'라운드를 진행할 수 있어요.':'GM이 라운드를 진행할 때까지 기다려 주세요.';
+    status.textContent=b.phase==='finished'?'전투 '+b.result:movementPhase?
+      (moving.length?'즉시 이동 대기 · '+moving.join(', '):'GM이 공격 후 효과 처리를 마칠 때까지 기다려 주세요.'):
+      self?.blockedRounds?'행동 불가 · 이번 라운드에는 이동하거나 행동할 수 없어요.':awaiting.length?'행동 확정 대기 · '+awaiting.join(', '):state.manager?'라운드를 진행할 수 있어요.':'GM이 라운드를 진행할 때까지 기다려 주세요.';
     return board;
   }
   const planned=self.plan;

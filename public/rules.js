@@ -382,6 +382,8 @@ const basicStackDefinitions = {
   '직격 균열':{when:'struck',damage:'piercingFixed',description:'적의 타격에 맞을 때마다 총 중첩 위력만큼 방어막 관통 고정 피해를 받습니다.'},
   '집중':{cap:100,description:'보유 중첩 1개당 치명타 확률이 1%p 증가합니다. 최대 100중첩.'},
   '강타':{description:'보유 중첩 1개당 치명타 피해율이 1%p 증가합니다.'},
+  '속박':{sub:true,cap:5,description:'이동을 제한합니다.',descriptionOnly:true,
+    effects:[{when:'turnEnd',kind:'rootNext',to:'self',amount:1}]},
   ...Object.fromEntries([
     ['신속','turnEnd','nextMove',1,5],
     ['둔중','turnEnd','nextSlow',1,5],
@@ -471,7 +473,7 @@ export const damageRecordPeriods={last:'마지막 피해 사건',round:'이번 �
 export const damageMemoryModes={replace:'덮어쓰기',add:'합산',max:'가장 큰 값 유지'};
 export const maxDamageRecord=1000000;
 export const maxDamageMemoryName=24;
-const negativeStackNames=['충전 과압','삼면점','인양의 명패','파단 증언','미수금','죄책감','용해','출혈','무거운 시선','백색 미궁','지연','손님 자리','빈칸','기록 상실','오점'];
+const negativeStackNames=['속박','충전 과압','삼면점','인양의 명패','파단 증언','미수금','죄책감','용해','출혈','무거운 시선','백색 미궁','지연','손님 자리','빈칸','기록 상실','오점'];
 const positiveStackNames=['집중','강타','철벽 빗장','바위 껍질','비축 금화','죄 사함의 광배','미식가의 식탁','귀환의 문턱','백색 봉합','정각의 거주','맑은 물결','구덩이의 흙'];
 export function stackClassification(name,definition){
   return Object.hasOwn(stackClasses,definition?.classification)?definition.classification:

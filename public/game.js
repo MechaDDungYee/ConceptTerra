@@ -512,6 +512,7 @@ function effectCards(extra=[]){
   return [...state.defaults,...state.profile.cards,...(state.profile.passiveCards||[]),...extra];
 }
 function basicStackInfo(trait){
+  if(trait.descriptionOnly)return [trait.description];
   return [
     ...(trait.description?[trait.description]:[]),
     ...(trait.effects||[]).map(stackEffectText),

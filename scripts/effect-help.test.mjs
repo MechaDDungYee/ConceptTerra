@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {effects, newEffects} from '../public/rules.js';
+import {basicStacks, effects, newEffects} from '../public/rules.js';
 import {cardBodyKeywordTraits,cardKeywordPattern,encounterKeywordTraits,explainCardEffect} from '../public/effect-help.js';
 
 test('each selectable card effect has its own rules explanation',()=>{
@@ -74,7 +74,7 @@ test('encounter card body links use encounter-specific rules',()=>{
     .map(([,id,body])=>[id,body]));
   for(const [id,names] of Object.entries(expected)){
     assert.ok(bodies.has(id),id);
-    const traits={...encounterKeywordTraits,...cardBodyKeywordTraits(id)};
+    const traits={...encounterKeywordTraits,...basicStacks,...cardBodyKeywordTraits(id)};
     assert.deepEqual([...bodies.get(id).matchAll(cardKeywordPattern(Object.keys(traits)))]
       .map(([name])=>name),names,id);
     for(const name of names)assert.ok(traits[name].description,name);

@@ -3020,6 +3020,26 @@ test('built-in stack keywords grant next-round movement and heal from card or sh
   assert.equal(livingForm(f).stackTraits.흡혈,undefined);
 });
 
+test('binding stacks prevent movement for one following round per stack',async()=>{
+  const f=await fixture();
+  await f.act('card',{card:{name:'속박 발동',role:'normal',power:'0',range:'0',target:'self',effects:[
+    {kind:'stack',when:'use',tag:'속박',to:'self',amount:2}
+  ]}});
+  const id=f.state.profile.cards.find(c=>c.name==='속박 발동').id;
+  await f.act('start',{solo:true,bots:0});
+  configureBattle(f,(b,self)=>{self.hand=[id];b.units.enemy.blockedRounds=4;});
+  await f.act('plan',{card:id,targets:[]});
+  for(const remaining of [1,0]){
+    if(remaining===0)await f.act('plan',{});
+    await f.act('round');
+    assert.equal(livingForm(f).move,0);
+    assert.equal(livingForm(f).stacks.속박,remaining);
+  }
+  await f.act('plan',{});
+  await f.act('round');
+  assert.ok(livingForm(f).move>0);
+});
+
 test('perforation strikes build capped persistent marks and the finisher spends them after its base hit',async()=>{
   const f=await fixture();
   await f.act('start',{solo:true,bots:0});

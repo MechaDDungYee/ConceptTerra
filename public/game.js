@@ -1994,7 +1994,7 @@ function saveSlotsPanel(){
 }
 function trainVendingMachine(){
   const shop=state.trainShop;
-  if(!shop||state.battle?.phase==='planning'||!shop.ready&&!shop.requests.length)return null;
+  if(state.battle||!shop||!shop.ready&&!shop.requests.length)return null;
   const box=section('북 마스크의 자판기');
   if(shop.ready){
     box.append(note('잔향 조각 '+shop.balance+'개 · 덱 수정권 '+shop.permits+'장'));
@@ -2546,7 +2546,7 @@ function battlePanel(){
     advance.disabled=awaiting.length>0||moving.length>0;
     controls.append(advance);
   }
-  if(state.manager&&b.phase==='finished')controls.append(button('다음 전투 준비',()=>send('reset'),true));
+  if(state.manager&&b.phase==='finished')controls.append(button('전투 종료',()=>send('reset'),true));
   if(b.encounter?.subdueOrder?.length)controls.append(note('제압 순서 · '+b.encounter.subdueOrder.map(key=>({leader:'지휘관',shield:'방패병',sniper:'저격수'})[key]).join(' → ')));
   if(self?.judgmentMark)controls.append(note('죄인의 표식 · 심판자에게 받는 피해 +35% · 직접 합 위력 −6'));
   if(Array.isArray(b.encounter?.rank)&&b.encounter.rank.length)controls.append(note('직전 라운드 피해 순위 · '+b.encounter.rank.map(item=>item.name+' '+item.damage).join(' / ')));
@@ -3913,10 +3913,6 @@ function render(){
   if(tab==='battle')syncBattleSpeech();
   if(tab==='battle'&&state.storyOpening&&state.battle)
     panel.prepend(button('대화창에서 장면 진행',openDialogue,true));
-  if(tab==='battle'&&state.battle?.phase==='finished'){
-    const shop=trainVendingMachine();
-    if(shop)panel.append(shop);
-  }
   paperVisuals();
   if(!studio&&state.battle?.phase==='planning'){
     const editControls=battleEditControls();

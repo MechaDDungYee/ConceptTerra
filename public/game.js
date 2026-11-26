@@ -3,7 +3,7 @@ import {blockWorkspace,describeFlow,describeValue,damageRecordEditor,combatScanE
 import {bindBattleBoardControls} from './battle-camera.js';
 import {accountPanel} from './account.js';
 import {explainCardEffect} from './effect-help.js';
-import {battleVisualLimits,displacementOrigins} from './rules.js';
+import {battleVisualLimits,displacementOrigins,stackClassification} from './rules.js';
 import {gridCanAimTile,gridSize,gridValid,gridTileGroups,gridPoint,gridPaths,gridTravelCost,gridLineOfSight,gridCardInRange,gridCardHasReach,gridCardRangeLabel,gridTargetLimit,gridSplashTargets,gridShapeAt,rangeShapes,maxRangeX,maxRangeY,customRangeRadius,maxRangeRadius,gridRangeAt,collapseTargets} from './grid.js';
 import {statNames,statCheckValue,stackClasses,combatScanConditions,damageMemoryModes,maxDamageMemoryName,instantMoveModes,instantMoveDirections,instantMoveOffsets,instantMoveAnchors,instantMoveOrders,instantMoveStackTests,instantMoveStackMetrics,maxPortraitDataLength,maxPortraitSide,keywordOwnedZones,keywordScanModes,stackScanScopes,maxConceptTools,stackGainLimits,stackGainLimitMax,durationPolicies,durationPolicyKinds,maxDurationCap,shieldGrantEffects,shieldStackModes,locationTagGroups,characterCombatStats,lifeStealDamageTypes,lifeStealVictims,lifeStealHealers,lifeStealDamageResources,lifeStealBases,lifeStealShieldModes,lifeStealRecoveryResources,shieldConversionOutputs,damageConversionFormulaModes,damageConversionUnits,stackRatioBases,stackRatioEffects,conceptStacks,basicStacks,planningTimings,cardZoneTimings,zoneCardFilters,zoneOwnerFilters,legacyCriticalStackEffects,heldStackEffectKinds,hitTargetModes,legacyHitEvents,maxStackNameLength,effectStackNames,effectCardReferences,replacementConditions,maxPassives,maxPassiveEffects,passiveRoundTimings,passiveEffectKinds,passiveTimingsFor,baseActions,maxActions,statuses,effects,newEffects,effectSettings,temptationLimit,temptationStrain,mentalCrisisThreshold,awakeningPower,crisisRecovery,signedEffects,percentageDefaults,ratioEffects,effectRatioBases,configurableRatioEffects,ratioBasisAvailable,maxStatusRounds,healthBases,healthRatioEffects,maxDeferralRounds,applyPowerRatio,effectRecipients,diceConditions,diceConditionTimings,maxDiceTotal,effectConditions,flagConditions,maxStatusStacks,maxStackPotency,stackPotency,maxCollectiveStackConsume,stackGrantEffects,stackConsumeAmounts,stackConsumeScopes,stackConsumePriorities,taggedEffects,unnumberedEffects,discardCosts,resourceCosts,resourceScales,teamEffects,copyEffects,stagedPowerEffects,stagedPowerTimings,amplifyHitTargets,effectLimitPeriods,maxEffectActivations,timings,maxCardHits,maxCardEffects,hitEffectTimings,cardHitPowers,maxOverloadCost,defaultOverloadCost,roles,cardStates,crisisRounds,crisisVows,crisisVowRules,artForms,artPoses,artPoseLabel,cardUsable,deckSize,deckCopyLimit,cardFileFormat,passiveFileFormat,stackFileFormat,characterFileFormat,maxCardFileBytes,mentalPower,parsePower} from './rules.js';
 const panel=document.querySelector('#panel'), errors=document.querySelector('#error'), feedback=document.querySelector('#feedback');
@@ -433,6 +433,28 @@ function characterArt(profile){
     ...(locked?[note('일러스트는 전투가 끝난 후에 변경할 수 있어요.')]:[]));
 }
 function signed(n){return n>=0?'+'+n:String(n);}
+const stackIcons={'침식':'◉','심상 균열':'ϟ','골절':'✚','신경 과민':'⌁','잔류 손상':'◌','충격 균열':'✷',
+  '집중':'◎','강타':'✦','신속':'»','둔중':'▪','합의 기세':'⚔','예열':'▲','무기력':'▼',
+  '재생':'✚','평정':'◇','완충':'⬟','전술 정비':'▤','회피 태세':'◒','정밀 조준':'⊕',
+  '재정렬':'↻','추진력':'➤','흡혈':'♦','삼면점':'△','바늘땀':'✣','맑은 물결':'≈','영감':'✧','수억의 박수':'✶'};
+function activeKeywords(unit){
+  return Object.entries(unit.stacks||{}).map(([name,count])=>({name,count,power:stackPotency(unit,name),
+    trait:unit.activeStackTraits?.[name]||unit.stackTraits?.[name]||unit.stackDefinitions?.[name]||conceptStacks[name]||basicStacks[name]}))
+    .filter(({count,power})=>count>0||power>0);
+}
+function formatKeywordBadge(control,{name,count,power,trait}){
+  const type=stackClassification(name,trait);
+  const icon=Object.hasOwn(stackIcons,name)?stackIcons[name]:Array.from(name)[0]||'◆';
+  control.classList.add('active-keyword-badge');
+  control.dataset.classification=type;
+  const label=name+' · 위력 '+power+' · 횟수 '+count;
+  control.setAttribute('aria-label',label);
+  control.title=label;
+  control.replaceChildren(el('small',String(power),{class:'active-keyword-value','aria-hidden':'true'}),
+    el('span',icon,{class:'active-keyword-icon','aria-hidden':'true'}),
+    el('small',String(count),{class:'active-keyword-value','aria-hidden':'true'}));
+  return control;
+}
 function stackLabels(unit){
   return Object.entries(unit.stacks).filter(([tag,count])=>count>0||stackPotency(unit,tag)>0).map(([tag,count])=>{
     const power=stackPotency(unit,tag);
@@ -2270,7 +2292,7 @@ const battleStageArt={
 };
 const battleHdStages=new Set(['train','alley','office','dining','rail','theatre','hospital','sewer','court','plaza','cabin','paper']);
 let battleSpriteObserver;
-function battleGrid(b,self){
+function battleGrid(b,self,openKeyword){
   const frame=el('div',undefined,{class:'field-frame'});
   const tools=el('nav',undefined,{class:'battle-camera-tools','aria-label':'카메라 조작'});
   const modes=el('div',undefined,{role:'group','aria-label':'드래그 모드'});
@@ -2333,6 +2355,19 @@ function battleGrid(b,self){
       tokens.set(unit.id,token);
       token.dataset.unitId=unit.id;
       token.append(el('span',unit.name.split(' · ')[0]),el('progress',undefined,{value:unit.hp,max:unit.maxHp,'aria-label':unit.name+' 체력'}));
+      const keywords=activeKeywords(unit);
+      if(keywords.length){
+        const strip=el('div',undefined,{class:'battle-keyword-strip','aria-label':unit.name+' 적용 키워드'});
+        for(const item of keywords){
+          const chip=formatKeywordBadge(button('',event=>{
+            event.stopPropagation();
+            openKeyword(unit,item.name);
+          }),item);
+          chip.onpointerdown=event=>event.stopPropagation();
+          strip.append(chip);
+        }
+        token.append(strip);
+      }
       if(!unit.enemy)token.append(el('small',unit.mind,{class:'unit-sp',title:'정신력'}));
       const actions=intents.filter(intent=>(intent.attacker||'enemy')===unit.id);
       if(unit.hp&&actions.length){
@@ -2397,6 +2432,23 @@ function unitIntelInspection(unit){
     content.append(section('능력치',note('체력 '+hp+'/'+maxHp+' · 이동력 '+move+' · 행동력 '+actions),
       ...(!unit.enemy?[note('정신력 '+unit.mind+'/100 · 위력 '+signed(mentalPower(unit.mind))),note('보호막 '+unit.shield)]:[])));
   }else content.append(group('능력치',25));
+  const keywords=activeKeywords(unit);
+  if(keywords.length){
+    const area=section('적용된 키워드');
+    const list=el('div',undefined,{class:'active-keyword-list'});
+    const {popup,keyword}=cardKeywordHelp(area);
+    for(const item of keywords){
+      const {name,trait}=item;
+      const lines=trait?basicStackInfo(trait):[];
+      const rules=lines.length||trait?.flavor?[...new Set(lines)]:['등록된 키워드 효과 설명이 없어요.'];
+      const trigger=formatKeywordBadge(keyword(name,rules,'stack-tag',trait?.flavor),item);
+      trigger.dataset.activeKeyword=name;
+      trigger.append(el('span',name,{class:'active-keyword-name'}));
+      list.append(trigger);
+    }
+    area.append(list,popup);
+    content.append(area);
+  }
   if(info.actions){
     const cards=el('div',undefined,{class:'enemy-intel-cards'});
     for(const card of info.actions){
@@ -2455,7 +2507,7 @@ function battlePanel(){
   const terrain=b.encounter?.mechanic?.elevator?b.zones:[];
   const paths=active?gridPaths(self.pos,self.move,occupied,terrain):new Map();
   const awaiting=b.awaiting||[];
-  const fieldView=battleGrid(b,self);
+  const fieldView=battleGrid(b,self,(unit,name)=>inspect(unit,name));
   if(b.phase==='planning'&&target&&foe&&b.intent.reachable)boardArrow(fieldView.overlay,foe.pos,target.pos,'incoming');
   const controls=el('div',undefined,{class:'battle-footer-controls row'});
   if(b.paper){
@@ -2661,7 +2713,13 @@ function battlePanel(){
     board.append(mechanics);
   }
   board.append(activity,participants);
-  const inspect=u=>{
+  const inspect=(u,keywordName)=>{
+    const focusKeyword=modal=>{
+      if(!keywordName)return;
+      const target=[...modal.querySelectorAll('[data-active-keyword]')].find(node=>node.dataset.activeKeyword===keywordName);
+      target?.focus({preventScroll:true});
+      target?.scrollIntoView({block:'nearest'});
+    };
     if(b.paper&&u.enemy){
       if(state.battle.paper.intelSealed){paperOverlay('notice','더 볼 것이 없습니다.',1700);return;}
       paperIntel?.remove();
@@ -2673,7 +2731,7 @@ function battlePanel(){
       modal.classList.toggle('paper-intel-distorted',state.battle.paper.intelStage>0);
       paperIntel=modal;
       modal.addEventListener('close',()=>{modal.remove();if(paperIntel===modal)paperIntel=null;paperHeartbeat();},{once:true});
-      document.body.append(modal);modal.showModal();paperHeartbeat();
+      document.body.append(modal);modal.showModal();focusKeyword(modal);paperHeartbeat();
       return;
     }
     const detail=unitIntelInspection(u);
@@ -2707,25 +2765,11 @@ function battlePanel(){
       detail.append(note('보호막 '+slot.amount+(slot.cap?'/'+slot.cap:'')+
         (slot.temporary?' · 이번 라운드':slot.through!=null?' · '+(slot.through-b.round+1)+'라운드':'')));
     }
-    detail.append(...stackLabels(u).map(note));
-    for(const [name,count] of Object.entries(u.stacks)){
-      const basic=basicStacks[name];
-      if(count>0&&basic?.endDecay&&(!basic.sub||u.stackTraits?.[name]?.sub)){
-        detail.append(note(name+' · 턴 종료 후 보유 횟수 '+basic.endDecay+' 감소'));
-      }
-    }
-    for(const [name,trait] of Object.entries(u.stackTraits||{})){
-      if(!u.stacks[name]&&!stackPotency(u,name))continue;
-      if(trait.flavor)detail.append(flavorText(name+' · '+trait.flavor));
-      for(const effect of trait.effects||[]){
-        detail.append(note(name+' · '+stackEffectText(effect)));
-      }
-    }
     const old=board.querySelector('.unit-inspection');
     old?.remove();
     const dialog=battleDialog(u.name,detail);
     dialog.classList.add('unit-inspection');
-    board.append(dialog);dialog.showModal();
+    board.append(dialog);dialog.showModal();focusKeyword(dialog);
   };
   const unitAt=i=>b.units.find(u=>u.pos===i&&u.hp>0)||b.units.find(u=>u.pos===i);
   const dock=el('div',undefined,{class:'battle-dock'});

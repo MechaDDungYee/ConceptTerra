@@ -375,6 +375,17 @@ body:has(.battle-dummy) > main > :is(#error,#feedback):not(:empty){
 .battle-action-links{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:2;overflow:visible}.battle-action-links path{fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;filter:drop-shadow(0 1px 2px #000)}.battle-action-links .incoming{stroke:#ff8276}.battle-action-links .outgoing{stroke:#8bd8ff}.battle-action-links .clashing{stroke:#ffdc66}.battle-intent-node.allied{background:#244a63;color:#d5f1ff}
 
 .battle-token:has(.battle-speech){z-index:8;overflow:visible}
+.battle-keyword-strip{position:absolute;z-index:5;top:calc(100% + 3px);left:50%;transform:translateX(-50%);display:flex;flex-wrap:wrap;justify-content:center;gap:2px;width:max-content;max-width:calc(var(--tile-w)*1.7);pointer-events:none}
+.active-keyword-list{display:flex;flex-wrap:wrap;gap:7px}
+.active-keyword-badge,.card-keyword.active-keyword-badge{display:inline-flex;align-items:center;justify-content:center;gap:.2em;padding:.15em .3em;background:#101919;color:#edf0e8;border:1px solid #859b9a;border-radius:5px;line-height:1.15;text-decoration:none;white-space:nowrap}
+.battle-keyword-strip .active-keyword-badge{pointer-events:auto;font-size:clamp(.57rem,1.55vw,.82rem)}
+.active-keyword-badge[data-classification=positive]{border-color:#83b975}
+.active-keyword-badge[data-classification=negative]{border-color:#d58579}
+.active-keyword-badge .active-keyword-value{font-size:.74em;font-variant-numeric:tabular-nums}
+.active-keyword-badge .active-keyword-icon,.battle-token .active-keyword-badge .active-keyword-icon{font-size:1.24em;background:none;padding:0;color:#d1efbc}
+.active-keyword-badge[data-classification=negative] .active-keyword-icon{color:#ffb09c}
+.active-keyword-badge:focus-visible{outline:2px solid var(--acid);outline-offset:2px}
+.active-keyword-name{margin-inline-start:.25em}
 .battle-speech{position:absolute;z-index:9;bottom:calc(100% + 5px);left:50%;transform:translateX(-50%);width:max-content;max-width:min(12rem,40vw);max-height:5.6em;overflow:hidden;padding:5px 8px;border:1px solid #a5b993;border-radius:7px;background:#111a16f5;color:#f7f9ed;font-size:clamp(.72rem,2vw,.9rem);line-height:1.35;white-space:pre-wrap;overflow-wrap:anywhere;text-align:left;pointer-events:none}
 .story-dialogue-controls:not([hidden]){margin-top:12px}
 .dialogue-stage{background-image:linear-gradient(180deg,#0b14192b 8%,#0a141850 46%,#080f14b3 100%),var(--dialogue-backdrop,none);

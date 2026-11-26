@@ -6807,6 +6807,8 @@ function gameView(state,revision,actor,manager,members) {
     units:Object.values(b.units).map(({library,hand,deck,grave,exile,cover,effectUsage,passives,cardMarks,configuredDeck,lifeSteal,poisonSources,shieldSlots,queuedShields,activityLocations,locationTags,stackTraits,stackDefinitions,sealedHighest,stackRuns,damageDebt,damageOverTime,delayedStrike,controlledIndex,controlledPower,cardUseCounts,keywordUses,...unit})=>({
       ...unit,
       ...(!unit.enemy||visibleTier(unit.id)===3?{stackTraits,stackDefinitions}:{}),
+      ...(stackTraits?{activeStackTraits:Object.fromEntries(Object.entries(stackTraits)
+        .filter(([name])=>unit.stacks[name]>0||stackRuns?.[name]?.some(run=>run.power>0)))}:{}),
       ...(unit.enemy?{
         enemyIntel:gameIsPaper(b)&&unit.id==='enemy'?gamePaperIntelView(b,
           gameUnitIntelDetail(b,{...unit,library,configuredDeck},3,manager,passives)):

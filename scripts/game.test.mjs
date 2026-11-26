@@ -4038,6 +4038,33 @@ test('enemy dossiers unlock stats, actions and passive details at observation th
   }
 });
 
+test('active enemy keywords expose their applied public rules before the dossier unlocks',async()=>{
+  const f=await fixture();
+  const guest=await f.send(f.room+'/join',{name:'승객'});
+  await f.act('start',{solo:true,bots:0,encounter:'collector01'});
+  configureBattle(f,b=>{
+    const enemy=b.units.enemy;
+    enemy.stacks={'적용됨':2,'위력 전용':0};
+    enemy.stackRuns={'적용됨':[{count:2,power:4}],'위력 전용':[{count:0,power:3}]};
+    enemy.stackTraits={
+      '적용됨':{name:'적용됨',effects:[{when:'turnEnd',kind:'damage',amount:2},{when:'held',kind:'power',amount:7,gmOnly:true}]},
+      '위력 전용':{name:'위력 전용',effects:[]},'미적용':{name:'미적용',effects:[]}
+    };
+    enemy.stackDefinitions={'숨겨진 정의':{name:'숨겨진 정의',effects:[]}};
+    b.intel.enemy={progress:0,tier:0,overlap:0};
+  });
+  const view=await f.send(f.endpoint,undefined,guest.cookie);
+  const enemy=view.body.battle.units.find(unit=>unit.id==='enemy');
+  const {stackPotency}=await import('../public/rules.js');
+  assert.equal(stackPotency(enemy,'적용됨'),8);
+  assert.equal(enemy.stacks['적용됨'],2);
+  assert.equal(stackPotency(enemy,'위력 전용'),3);
+  assert.equal(enemy.stacks['위력 전용'],0);
+  assert.deepEqual(Object.keys(enemy.activeStackTraits),['적용됨','위력 전용']);
+  assert.deepEqual(enemy.activeStackTraits['적용됨'].effects.map(effect=>effect.kind),['damage']);
+  assert.equal(enemy.stackDefinitions,undefined);
+});
+
 test('an attack without a splash shape has no secondary tile range',async()=>{
   const {gridCardInRange,gridCardHasReach}=await import('../public/grid.js');
   assert.equal(gridCardInRange(undefined,18,19),false);

@@ -79,7 +79,7 @@ async function send(action,payload={}){
 
     if(['plan','start','storyContinue','round','reset','loadSlot','importSave','loopRevert'].includes(action))battleDraft=null;
     if(released)battleDraft={...released,key:state.battle.round+':'+state.me+(releasedUnit.collapsed?':collapsed':releasedUnit.zero==='crisis'?':crisis':''),card:released.card||'',discard:released.discard||''};
-    if(action==='dialogue'&&tab==='battle'&&battleDialogue?.root.isConnected){battleDialoguePanel();paperVisuals();}
+    if(action==='dialogue'&&tab==='battle'&&battleDialogue?.root.isConnected){battleDialoguePanel();syncBattleSpeech();paperVisuals();}
     else{
       if(action!=='dialogue')draftDirty=false;
       render();
@@ -2283,7 +2283,6 @@ function battleGrid(b,self){
       tokens.set(unit.id,token);
       token.dataset.unitId=unit.id;
       token.append(el('span',unit.name.split(' · ')[0]),el('progress',undefined,{value:unit.hp,max:unit.maxHp,'aria-label':unit.name+' 체력'}));
-      if(unit.enemy)token.append(el('small','관찰 '+(unit.intelProgress??0)+'% · '+(unit.revealTier??0)+'단계',{class:'battle-intel-token',title:'정보 해금도 '+(unit.intelProgress??0)+'/100'}));
       if(!unit.enemy)token.append(el('small',unit.mind,{class:'unit-sp',title:'정신력'}));
       const actions=intents.filter(intent=>(intent.attacker||'enemy')===unit.id);
       if(unit.hp&&actions.length){
@@ -3318,14 +3317,50 @@ function dialogueForm(label,placeholder,speaker){
   return form;
 }
 let battleDialogue;
+const battleSpeech=new Map();
+let battleSpeechLastId;
+let battleSpeechTimer;
+function syncBattleSpeech(){
+  const entries=state.dialogue||[];
+  const last=entries.findIndex(entry=>entry.id===battleSpeechLastId);
+  const now=Date.now();
+  for(const entry of entries.slice(last+1)){
+    if(entry.unitId&&entry.battleId===state.battle?.id&&now-entry.at<5000)
+      battleSpeech.set(entry.unitId,{...entry,expires:now+4000});
+  }
+  battleSpeechLastId=entries.at(-1)?.id;
+  for(const [id,entry] of battleSpeech)if(entry.expires<=now||entry.battleId!==state.battle?.id)battleSpeech.delete(id);
+  for(const token of panel.querySelectorAll('.battle-token[data-unit-id]')){
+    const entry=battleSpeech.get(token.dataset.unitId);
+    const bubble=token.querySelector('.battle-speech');
+    if(!entry)bubble?.remove();
+    else if(bubble)bubble.textContent=entry.message;
+    else token.append(el('small',entry.message,{class:'battle-speech'}));
+  }
+  clearTimeout(battleSpeechTimer);
+  if(battleSpeech.size)battleSpeechTimer=setTimeout(syncBattleSpeech,Math.min(...[...battleSpeech.values()].map(entry=>entry.expires))-now);
+}
+function dialogueSpeakerOptions(control){
+  const previous=control.value;
+  const foes=state.storyOpening?[]:state.dialogueFoes||[];
+  control.replaceChildren(el('option','내 캐릭터 / GM',{value:''}),
+    el('option','나레이션',{value:'story:narrator'}),el('option','안내방송',{value:'story:announcement'}),
+    ...foes.map(foe=>el('option',foe.name+(foe.portrait?' · 스탠딩 등록됨':''),{value:foe.id})));
+  if([...control.options].some(option=>option.value===previous))control.value=previous;
+  selectSearches.get(control)?.();
+}
 function battleDialoguePanel(){
   if(!battleDialogue){
     const root=el('details',undefined,{class:'battle-dialogue'});
     const history=el('ol',undefined,{class:'battle-dialogue-log','aria-label':'최근 세션 대화','aria-live':'polite'});
-    root.append(el('summary','전투 채팅'),history,dialogueForm('전투 채팅 대사','전투 중 대사 입력'));
-    battleDialogue={root,history,lastId:null};
+    const speaker=select('battleSpeaker',[],'');
+    const speakerField=field('화자',speaker);
+    root.append(el('summary','전투 채팅'),history,speakerField,dialogueForm('전투 채팅 대사','전투 중 대사 입력',speaker));
+    battleDialogue={root,history,speaker,speakerField,lastId:null};
   }
   const {root,history}=battleDialogue;
+  battleDialogue.speakerField.hidden=!state.manager;
+  if(state.manager)dialogueSpeakerOptions(battleDialogue.speaker);
   const entries=(state.dialogue||[]).slice(-12);
   const lastId=entries.at(-1)?.id||'';
   if(battleDialogue.lastId!==lastId){
@@ -3507,41 +3542,62 @@ function journeyDownloadButton(){
 }
 function updateStoryOpening(){
   const opening=state.storyOpening;
-  const key=JSON.stringify([opening?.id,opening?.choice,state.canManageStory,opening?.canChoose]);
+  const key=JSON.stringify([opening,state.canManageStory,state.dialogueCheckPlayers]);
   if(dialogue.storyKey===key)return;
   dialogue.storyKey=key;
   dialogue.story.hidden=!opening;
   dialogue.story.replaceChildren();
   if(!opening)return;
-  const transcript=el('ol',undefined,{class:'log'});
-  for(const {name,message} of opening.lines||[]){
-    const line=el('li');
-    line.append(el('strong',name),el('p',message));
-    transcript.append(line);
-  }
-  const content=section(opening.title,transcript);
+  const content=dialogue.story;
   if(opening.choice){
     const {name,label,action,defy}=opening.choice;
     content.append(note(name+' · '+label+(defy?' · '+action:'')));
     if(defy)content.append(note('GM이 이 행동에 응답할 수 있어요. 대화하거나 능력치 판정을 요청한 뒤 진행하세요.'));
     if(state.canManageStory)content.append(button('전투 시작',()=>send('storyContinue',{id:opening.id}),true));
-  }else if(opening.canChoose){
-    content.append(el('h3','무엇을 하시겠어요?'));
+  }else if(opening.reading){
+    if(state.canManageStory)content.append(button('다음 대사',()=>send('storyAdvance',{id:opening.id,cursor:opening.cursor}),true));
+    else content.append(note('GM이 다음 대사를 넘길 때까지 기다려 주세요.'));
+  }else if(!opening.mode&&state.canManageStory){
+    const choose=formFor('storyConfigureChoice',(_,data)=>({id:opening.id,mode:data.get('mode'),chooser:data.get('chooser')}));
+    const mode=select('mode',[['vote','승객 투표'],['individual','개인 선택']],'vote');
+    const player=select('chooser',(state.dialogueCheckPlayers||[]).map(({id,name})=>[id,name]),state.me);
+    const playerField=field('선택할 사람',player);
+    const sync=()=>{playerField.hidden=player.disabled=mode.value!=='individual';};
+    mode.onchange=sync;
+    sync();
+    choose.append(field('선택 방식',mode),playerField,submit('선택지 열기'));
+    content.append(choose);
+  }else if(opening.mode){
+    const voting=opening.mode==='vote';
+    const count=opening.options.reduce((total,option)=>total+option.count,0);
+    content.append(el('strong',voting?'무엇을 하시겠어요? · '+count+' / '+opening.voters+'명 투표':
+      '무엇을 하시겠어요? · '+(opening.chooser||'지정한 승객')+' 선택'));
     const options=el('div',undefined,{class:'row'});
     const custom=formFor('storyChoice',(_,data)=>({id:opening.id,choice:'defy',message:data.get('message')}));
     const message=area('message','',500);
     message.required=true;
     custom.hidden=true;
-    custom.append(field('시도할 행동',message),submit('행동 보내기'));
+    custom.append(field('시도할 행동',message),submit(voting?'투표하기':'행동 보내기'));
     for(const option of opening.options){
-      options.append(button(option.label,()=>{
+      const label=option.label+(voting?' · '+option.count+'표':'');
+      const choice=button(label,()=>{
         if(option.id==='defy'){custom.hidden=false;message.focus();return;}
         send('storyChoice',{id:opening.id,choice:option.id});
-      }));
+      },opening.ballot===option.id);
+      choice.disabled=!opening.canChoose;
+      if(voting)choice.setAttribute('aria-pressed',String(opening.ballot===option.id));
+      options.append(choice);
     }
     content.append(options,custom);
+    if(voting&&state.canManageStory&&count){
+      const most=Math.max(...opening.options.map(option=>option.count));
+      const winners=opening.options.filter(option=>option.count===most);
+      const resolve=el('div',undefined,{class:'row'});
+      if(winners.length>1)content.append(note('동률인 선택지 중 하나를 확정하세요.'));
+      for(const option of winners)resolve.append(button('투표 마감 · '+option.label,()=>send('storyResolveVote',{id:opening.id,choice:option.id}),true));
+      content.append(resolve);
+    }
   }else content.append(note('승객의 선택을 기다리고 있어요.'));
-  dialogue.story.append(content);
 }
 function dialoguePanel(){
   if(!dialogue){
@@ -3550,11 +3606,12 @@ function dialoguePanel(){
     const speaker=el('strong','대화');
     const words=el('p','첫 대사를 입력해 이야기를 시작하세요.');
     const line=el('div',undefined,{class:'dialogue-line','aria-live':'polite'});
-    line.append(speaker,words);
+    const story=el('div',undefined,{class:'stack story-dialogue-controls'});
+    line.append(speaker,words,story);
     stage.append(portraits,line);
     const speakerSelect=select('dialogueSpeaker',[],'');
     const controls=el('div',undefined,{class:'dialogue-gm-controls'});
-    controls.append(searchableSelect('말하는 적',speakerSelect));
+    controls.append(searchableSelect('화자',speakerSelect));
     const portrait=input('dialoguePortrait','','file',{accept:'image/png,image/jpeg,image/webp'});
     const register=button('적 스탠딩 저장',async()=>{
       if(!speakerSelect.value||!portrait.files.length)return;
@@ -3567,7 +3624,7 @@ function dialoguePanel(){
     const portraitControl=el('div',undefined,{class:'row'});
     portraitControl.append(field('선택한 적의 스탠딩',portrait),register);
     controls.append(portraitControl);
-    speakerSelect.onchange=()=>{portraitControl.hidden=!speakerSelect.value;};
+    speakerSelect.onchange=()=>{portraitControl.hidden=!(state.dialogueFoes||[]).some(foe=>foe.id===speakerSelect.value);};
     const form=dialogueForm('대사','대사를 입력하세요',speakerSelect);
     const compose=el('div',undefined,{class:'dialogue-compose'});
     compose.append(form,controls);
@@ -3587,8 +3644,7 @@ function dialoguePanel(){
     const download=journeyDownloadButton();
     const publicStory=button('공개된 스토리 대본',openSessionStory);
     const inventory=el('p',undefined,{class:'notice minor'});
-    const story=el('div');
-    const root=section('세션 대화',story,stage,checkTools,publicStory,compose,checkHistory,transcript,inventory,download);
+    const root=section('세션 대화',stage,checkTools,publicStory,compose,checkHistory,transcript,inventory,download);
     dialogue={root,story,checks,checkTools,rewardGrant,checkHistory,checkSummary,checkArchive,download,publicStory,inventory,portraits,speaker,words,history,controls,speakerSelect,portraitControl,actors:new Map(),latest:null};
   }
   const {root,portraits,speaker,words,history,actors}=dialogue;
@@ -3604,16 +3660,14 @@ function dialoguePanel(){
   dialogue.inventory.hidden=!seated&&!state.trainShop?.locked&&!items.length;
   dialogue.inventory.textContent=['잔향 조각 '+(state.trainShop?.balance||0)+'개','덱 수정권 '+(state.trainShop?.permits||0)+'장',...items].join(' · ');
   updateDialogueChecks();
-  const foes=state.manager?state.dialogueFoes||[]:[];
-  const menu=JSON.stringify(foes);
+  const foes=state.manager&&!state.storyOpening?state.dialogueFoes||[]:[];
+  const menu=JSON.stringify([state.manager,foes]);
   if(dialogue.foeMenu!==menu){
     dialogue.foeMenu=menu;
-    const previous=speakerSelect.value;
-    speakerSelect.replaceChildren(el('option','내 캐릭터 / GM',{value:''}),...foes.map(foe=>el('option',foe.name+(foe.portrait?' · 스탠딩 등록됨':''),{value:foe.id})));
-    speakerSelect.value=foes.some(foe=>foe.id===previous)?previous:'';
-    selectSearches.get(speakerSelect)?.();
+    if(state.manager)dialogueSpeakerOptions(speakerSelect);
+    else speakerSelect.value='';
   }
-  portraitControl.hidden=!speakerSelect.value;
+  portraitControl.hidden=!foes.some(foe=>foe.id===speakerSelect.value);
   const messages=state.dialogue||[];
   const latest=messages.at(-1);
   if(!latest||latest.id===dialogue.latest)return root;
@@ -3695,6 +3749,7 @@ function render(){
     return;
   }
   panel.replaceChildren(tab==='battle'?battlePanel():tab==='character'?character():cards());
+  if(tab==='battle')syncBattleSpeech();
   if(tab==='battle'&&state.storyOpening&&state.battle)
     panel.prepend(button('대화창에서 장면 진행',openDialogue,true));
   if(tab==='battle'&&state.battle?.phase==='finished'){
@@ -3723,12 +3778,12 @@ try{
       if(busy||state!==before)return;
       if(next.revision!==state.revision||next.collectionRevision!==state.collectionRevision||next.manager!==state.manager||next.canSetBattleMusic!==state.canSetBattleMusic||next.canGrantRewards!==state.canGrantRewards||next.canManageStory!==state.canManageStory||JSON.stringify(next.unlockedBattleMusic)!==JSON.stringify(state.unlockedBattleMusic)||JSON.stringify(next.roster)!==JSON.stringify(state.roster)||JSON.stringify(next.saveSlots)!==JSON.stringify(state.saveSlots)){
         const chatChanged=next.dialogue?.at(-1)?.id!==state.dialogue?.at(-1)?.id;
-        const sameBattle=chatChanged&&['battle','roster','pendingEdits','saveSlots','profile','manager','canManageStory'].every(key=>JSON.stringify(next[key])===JSON.stringify(state[key]));
+        const sameBattle=chatChanged&&['battle','roster','pendingEdits','saveSlots','profile','manager','canManageStory','storyOpening'].every(key=>JSON.stringify(next[key])===JSON.stringify(state[key]));
         const newRound=next.battle?.round!==state.battle?.round||next.battle?.phase!==state.battle?.phase;
         state=next;
         syncBattleMusic(state.battle,state.battleMusic);
         if(newRound)battleDraft=null;
-        if(tab==='battle'&&sameBattle&&battleDialogue?.root.isConnected){battleDialoguePanel();paperVisuals();}
+        if(tab==='battle'&&sameBattle&&battleDialogue?.root.isConnected){battleDialoguePanel();syncBattleSpeech();paperVisuals();}
         else if(tab==='battle'||!draftDirty||paperBlocksTab(tab)){draftDirty=false;render();}
       }
     }catch{}

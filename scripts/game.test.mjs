@@ -4782,10 +4782,13 @@ test('story opening hides the encounter, reads dialogue, and records an open-end
   await f.act('start',settings);
   assert.equal(f.state.battle,null);
   const first=f.state.storyOpening;
-  assert.deepEqual(first.lines.map(line=>line.name),['나레이션','나레이션','안내방송','나레이션']);
+  assert.deepEqual(f.state.dialogue.map(line=>line.name),['나레이션']);
+  while(f.state.storyOpening.reading)await f.act('storyAdvance',{id:first.id,cursor:f.state.storyOpening.cursor});
+  assert.deepEqual(f.state.dialogue.map(line=>line.name),['나레이션','나레이션','안내방송','나레이션']);
   assert.ok(first.options.some(option=>option.label==='운명을 거스른다'));
   const invalid=await f.send(f.endpoint,{action:'storyContinue',id:first.id,revision:f.state.revision},f.host.cookie);
   assert.equal(invalid.status,400);
+  await f.act('storyConfigureChoice',{id:first.id,mode:'individual',chooser:f.state.me});
   await f.act('storyChoice',{id:first.id,choice:'1'});
   await f.act('storyContinue',{id:first.id});
   assert.equal(f.state.battle.encounter.name,'첫 정류장');
@@ -4797,9 +4800,11 @@ test('story opening hides the encounter, reads dialogue, and records an open-end
   assert.equal(f.state.storyMode.index,1);
   await f.act('start',{...settings,route:'pioneer'});
   const second=f.state.storyOpening;
-  assert.equal(second.lines.at(-1).name,'???');
+  while(f.state.storyOpening.reading)await f.act('storyAdvance',{id:second.id,cursor:f.state.storyOpening.cursor});
+  assert.equal(f.state.dialogue.at(-1).name,'???');
   assert.ok(!JSON.stringify(second).includes('언제나 초대받는 사람'));
   const message='의자를 옮기지 않고 식탁 아래 놓인 신발을 살펴본다.';
+  await f.act('storyConfigureChoice',{id:second.id,mode:'individual',chooser:f.state.me});
   await f.act('storyChoice',{id:second.id,choice:'defy',message});
   assert.equal(f.state.storyOpening.choice.defy,true);
   assert.equal(f.state.dialogue.at(-1).message,message);
@@ -4807,4 +4812,51 @@ test('story opening hides the encounter, reads dialogue, and records an open-end
   assert.equal(f.state.battle.encounter.name,'갈라지는 길');
   assert.equal(f.state.battle.encounter.id,'guest01');
   assert.equal(f.state.storyOpening,undefined);
+});
+
+test('only designated passengers vote and GM resolves a tied story ballot',async()=>{
+  const f=await fixture();
+  const guests=await Promise.all(['첫 승객','둘째 승객'].map(name=>f.send(f.room+'/join',{name})));
+  for(const [index,guest] of guests.entries())
+    assert.equal((await f.send(f.room+'/seat',{id:guest.body.me,seat:index+1},f.host.cookie)).status,200);
+  await f.act('start',{mode:'story',opening:true,bots:0});
+  const id=f.state.storyOpening.id;
+  const actAs=async(guest,action,payload)=>{
+    const view=await f.send(f.endpoint,undefined,guest.cookie);
+    return f.send(f.endpoint,{action,id,revision:view.body.revision,...payload},guest.cookie);
+  };
+  assert.equal((await actAs(guests[0],'storyAdvance',{cursor:1})).status,403);
+  while(f.state.storyOpening.reading)await f.act('storyAdvance',{id,cursor:f.state.storyOpening.cursor});
+  await f.act('storyConfigureChoice',{id,mode:'individual',chooser:guests[0].body.me});
+  assert.equal((await actAs(guests[1],'storyChoice',{choice:'1'})).status,403);
+  await f.act('storyConfigureChoice',{id,mode:'vote'});
+  assert.equal(f.state.storyOpening.voters,2);
+  assert.equal((await actAs(guests[0],'storyChoice',{choice:'0'})).status,200);
+  const proposed='문턱에 앉아 불빛을 돌려준다.';
+  const voted=await actAs(guests[1],'storyChoice',{choice:'defy',message:proposed});
+  assert.equal(voted.status,200);
+  assert.deepEqual(voted.body.storyOpening.options.map(option=>option.count),[1,0,1]);
+  assert.ok(!voted.body.storyOpening.choice);
+  const close=choice=>f.send(f.endpoint,{action:'storyResolveVote',id,choice,revision:voted.body.revision},f.host.cookie);
+  assert.equal((await close('1')).status,400);
+  const resolved=await close('defy');
+  assert.equal(resolved.status,200);
+  assert.equal(resolved.body.storyOpening.choice.action,proposed);
+  assert.equal(resolved.body.dialogue.at(-1).message,proposed);
+});
+
+test('battle dialogue identifies the speaking token, while announcements remain shared text',async()=>{
+  const f=await fixture();
+  await f.act('start',{solo:true,bots:0});
+  const battleId=f.state.battle.id;
+  await f.act('dialogue',{message:'승객의 대사'});
+  assert.equal(f.state.dialogue.at(-1).unitId,f.state.me);
+  await f.act('dialogue',{speaker:'enemy',message:'적의 대사'});
+  assert.equal(f.state.dialogue.at(-1).unitId,'enemy');
+  assert.equal(f.state.dialogue.at(-1).battleId,battleId);
+  await f.act('dialogue',{speaker:'story:announcement',message:'방송을 시작합니다.'});
+  assert.equal(f.state.dialogue.at(-1).name,'안내방송');
+  assert.equal(f.state.dialogue.at(-1).unitId,undefined);
+  const loaded=await f.send(f.endpoint,undefined,f.host.cookie);
+  assert.deepEqual(loaded.body.dialogue,f.state.dialogue);
 });

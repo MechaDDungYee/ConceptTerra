@@ -4055,6 +4055,25 @@ test('first-stop cards and passives expose authored combat descriptions in a ful
   assert.ok(info.passives.every(passive=>passive.flavor&&passive.notes));
 });
 
+test('enemy previews include only custom definitions referenced by visible card effects',async()=>{
+  const f=await fixture();
+  const guest=await f.send(f.room+'/join',{name:'승객'});
+  await f.act('start',{solo:true,bots:0,encounter:'collector01'});
+  configureBattle(f,b=>{
+    b.intel.enemy={progress:50,tier:2,overlap:0};
+    const trait=name=>({name,flavor:'등록된 설명',effects:[]});
+    b.units.enemy.stackDefinitions={'표현':trait('표현'),'비공개 중첩':trait('비공개 중첩'),'다른 키워드':trait('다른 키워드')};
+    b.intent.card.effects=[
+      {kind:'stack',when:'hit',to:'target',tag:'표현',amount:1},
+      {kind:'stack',when:'hit',to:'target',tag:'비공개 중첩',amount:1,gmOnly:true}
+    ];
+  });
+  const {body:{battle}}=await f.send(f.endpoint,undefined,guest.cookie);
+  assert.deepEqual(Object.keys(battle.intent.card.keywordDefinitions),['표현']);
+  const card=battle.units.find(unit=>unit.enemy).enemyIntel.actions.find(action=>action.id===battle.intent.card.id);
+  assert.deepEqual(Object.keys(card.keywordDefinitions),['표현']);
+});
+
 test('active enemy keywords expose their applied public rules before the dossier unlocks',async()=>{
   const f=await fixture();
   const guest=await f.send(f.room+'/join',{name:'승객'});

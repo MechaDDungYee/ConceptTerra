@@ -2,7 +2,7 @@ import {battleMusicSettings,closeBattleMusicSettings,syncBattleMusic} from './ba
 import {blockWorkspace,describeFlow,describeValue,damageRecordEditor,combatScanEditor,describeCombatScan,describeDamageRecord} from './blocks.js';
 import {bindBattleBoardControls} from './battle-camera.js';
 import {accountPanel} from './account.js';
-import {explainCardEffect} from './effect-help.js';
+import {cardKeywordPattern,encounterKeywordTraits,explainCardEffect} from './effect-help.js';
 import {battleVisualLimits,displacementOrigins,stackClassification} from './rules.js';
 import {gridCanAimTile,gridSize,gridValid,gridTileGroups,gridPoint,gridPaths,gridTravelCost,gridLineOfSight,gridCardInRange,gridCardHasReach,gridCardRangeLabel,gridTargetLimit,gridSplashTargets,gridShapeAt,rangeShapes,maxRangeX,maxRangeY,customRangeRadius,maxRangeRadius,gridRangeAt,collapseTargets} from './grid.js';
 import {statNames,statCheckValue,stackClasses,combatScanConditions,damageMemoryModes,maxDamageMemoryName,instantMoveModes,instantMoveDirections,instantMoveOffsets,instantMoveAnchors,instantMoveOrders,instantMoveStackTests,instantMoveStackMetrics,maxPortraitDataLength,maxPortraitSide,keywordOwnedZones,keywordScanModes,stackScanScopes,maxConceptTools,stackGainLimits,stackGainLimitMax,durationPolicies,durationPolicyKinds,maxDurationCap,shieldGrantEffects,shieldStackModes,locationTagGroups,characterCombatStats,lifeStealDamageTypes,lifeStealVictims,lifeStealHealers,lifeStealDamageResources,lifeStealBases,lifeStealShieldModes,lifeStealRecoveryResources,shieldConversionOutputs,damageConversionFormulaModes,damageConversionUnits,stackRatioBases,stackRatioEffects,conceptStacks,basicStacks,planningTimings,cardZoneTimings,zoneCardFilters,zoneOwnerFilters,legacyCriticalStackEffects,heldStackEffectKinds,hitTargetModes,legacyHitEvents,maxStackNameLength,effectStackNames,effectCardReferences,replacementConditions,maxPassives,maxPassiveEffects,passiveRoundTimings,passiveEffectKinds,passiveTimingsFor,baseActions,maxActions,statuses,effects,newEffects,effectSettings,temptationLimit,temptationStrain,mentalCrisisThreshold,awakeningPower,crisisRecovery,signedEffects,percentageDefaults,ratioEffects,effectRatioBases,configurableRatioEffects,ratioBasisAvailable,maxStatusRounds,healthBases,healthRatioEffects,maxDeferralRounds,applyPowerRatio,effectRecipients,diceConditions,diceConditionTimings,maxDiceTotal,effectConditions,flagConditions,maxStatusStacks,maxStackPotency,stackPotency,maxCollectiveStackConsume,stackGrantEffects,stackConsumeAmounts,stackConsumeScopes,stackConsumePriorities,taggedEffects,unnumberedEffects,discardCosts,resourceCosts,resourceScales,teamEffects,copyEffects,stagedPowerEffects,stagedPowerTimings,amplifyHitTargets,effectLimitPeriods,maxEffectActivations,timings,maxCardHits,maxCardEffects,hitEffectTimings,cardHitPowers,maxOverloadCost,defaultOverloadCost,roles,cardStates,crisisRounds,crisisVows,crisisVowRules,artForms,artPoses,artPoseLabel,cardUsable,deckSize,deckCopyLimit,cardFileFormat,passiveFileFormat,stackFileFormat,characterFileFormat,maxCardFileBytes,mentalPower,parsePower} from './rules.js';
@@ -442,7 +442,7 @@ const stackIcons={'침식':'◉','심상 균열':'ϟ','골절':'✚','신경 과
   '재정렬':'↻','추진력':'➤','흡혈':'♦','삼면점':'△','바늘땀':'✣','맑은 물결':'≈','영감':'✧','수억의 박수':'✶'};
 function activeKeywords(unit){
   return Object.entries(unit.stacks||{}).map(([name,count])=>({name,count,power:stackPotency(unit,name),
-    trait:unit.activeStackTraits?.[name]||unit.stackTraits?.[name]||unit.stackDefinitions?.[name]||conceptStacks[name]||basicStacks[name]}))
+    trait:unit.activeStackTraits?.[name]||unit.stackTraits?.[name]||unit.stackDefinitions?.[name]||conceptStacks[name]||basicStacks[name]||encounterKeywordTraits[name]}))
     .filter(({count,power})=>count>0||power>0);
 }
 function formatKeywordBadge(control,{name,count,power,trait}){
@@ -1334,13 +1334,10 @@ function renderCardFace(preview,card,ownerStacks){
   const {popup,keyword}=cardKeywordHelp(preview);
   const description=el('div',undefined,{class:'forge-description',tabindex:0,role:'region','aria-label':'카드 설명'});
   const custom=ownerStacks??Object.fromEntries((state.profile?.stackTraits||[]).map(trait=>[trait.name,trait]));
-  const definitions=new Map(Object.entries({...basicStacks,...conceptStacks,...custom,...(card.concept?conceptStacks:{})}));
+  const definitions=new Map(Object.entries({...encounterKeywordTraits,...basicStacks,...conceptStacks,...custom,...card.keywordDefinitions,
+    ...(card.concept?conceptStacks:{})}));
   const references=new Set(rows.flatMap(effectStackNames));
-  const names=[...new Set([...definitions.keys(),...references])].filter(Boolean).sort((a,b)=>b.length-a.length);
-  const escape=name=>name.replace(/[.*+?^$(){}[\]\\|]/g,'\\$&');
-  // Keep Korean particles outside the button and avoid matching part of a longer word.
-  const matches=new RegExp('(?<![\\p{L}\\p{N}_])('+names.map(escape).join('|')+
-    ')(?=(?:에게서|에게|에서|으로|만큼|까지|부터|보다|처럼|마다|당|은|는|이|가|을|를|의|와|과|도|만|에|로|랑)?(?:[^\\p{L}_]|$))','gu');
+  const matches=cardKeywordPattern([...definitions.keys(),...references]);
   const inline=(node,text)=>{
     let start=0;
     for(const match of text.matchAll(matches)){
@@ -1363,12 +1360,12 @@ function renderCardFace(preview,card,ownerStacks){
     const text=effectSentence(effect);
     const help=explainCardEffect(effect);
     line.append(inline(el('b'),phase),help?keyword(name,[help]):el('span',name),inline(el('span'),text));
-    if(effect.flavor)line.append(flavorText(effect.flavor));
+    if(effect.flavor)line.append(inline(flavorText(''),effect.flavor));
     description.append(line);
   }
-  if(card.flavor)description.prepend(flavorText(card.flavor));
+  if(card.flavor)description.prepend(inline(flavorText(''),card.flavor));
   for(const [index,text] of (card.hitFlavors||[]).entries()){
-    if(text)description.append(flavorText((index+1)+'타 · '+text));
+    if(text)description.append(inline(flavorText(''),(index+1)+'타 · '+text));
   }
   if(notes)description.append(inline(el('p',undefined,{class:'notice minor forge-notes'}),notes));
   if(description.childElementCount)body.append(description);
@@ -2277,6 +2274,15 @@ function battleDialog(title,content){
   dialog.addEventListener('click',event=>{if(event.target===dialog)dialog.close();});
   return dialog;
 }
+function openBattleCard(card,unit){
+  const face=el('article',undefined,{class:'forge-preview'});
+  renderCardFace(face,card,unit.stackDefinitions||{});
+  const dialog=battleDialog(card.name,face);
+  dialog.classList.add('battle-card-detail');
+  dialog.addEventListener('close',()=>dialog.remove(),{once:true});
+  document.body.append(dialog);
+  dialog.showModal();
+}
 function battleArt(unit,pose,form=unit.collapsed?'concept':unit.zero==='crisis'?'crisis':unit.awakening?'awakened':'normal'){
   if(unit.id==='enemy'&&state.battle?.visuals?.includes('enemy'))
     return artUrl(unit.id,'battle.enemy',state.battle.id);
@@ -2658,7 +2664,7 @@ function battlePanel(){
     node.addEventListener('focus',show);
     node.addEventListener('pointerleave',queuePreviewHide);
     node.addEventListener('blur',queuePreviewHide);
-    node.addEventListener('click',event=>{event.stopPropagation();show();});
+    node.addEventListener('click',event=>{event.stopPropagation();hideIntentPreview();openBattleCard(intent.card,unit);});
     node.addEventListener('dragstart',hideIntentPreview);
     node.addEventListener('keydown',event=>{if(event.key==='Escape')hideIntentPreview();});
   };
@@ -2991,7 +2997,15 @@ function battlePanel(){
     const direction=index-(selection.length-1)/2;
     label.style.setProperty('--fan-position',String(Math.max(-3,Math.min(3,direction))));
     label.style.setProperty('--fan-bend',String(Math.min(3,Math.abs(direction))));
-    handRows.append(label);
+    const item=el('div',undefined,{class:'battle-hand-item'});
+    item.append(label);
+    if(card.id){
+      const detail=button('상세',()=>openBattleCard(card,self));
+      detail.className='battle-hand-detail';
+      detail.setAttribute('aria-label',card.name+' 상세');
+      item.append(detail);
+    }
+    handRows.append(item);
   }
   const marker=el('span','이동 예정',{class:'battle-move-marker','aria-hidden':'true'});
   const setup=el('div',undefined,{class:'battle-selection'});
@@ -3117,7 +3131,7 @@ function battlePanel(){
     const reserved=id=>others.filter(slot=>slot.card===id).length;
     const handCount=id=>self.hand.filter(card=>card.id===id).length;
     const playableCount=id=>handCount(id)-Number(self.sealedHighest?.round===b.round&&self.sealedHighest.id===id);
-    for(const control of handRows.children){
+    for(const control of handRows.querySelectorAll('.battle-skill')){
       const id=control.dataset.card,choice=self.hand.find(card=>card.id===id);
       control.setAttribute('aria-pressed',String(id===(editable?draft.card:draft.card||'')));
       const paid=others.filter(slot=>slot.card&&!self.hand.find(card=>card.id===slot.card)?.freeAction).length;

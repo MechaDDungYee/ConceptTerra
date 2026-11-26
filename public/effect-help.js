@@ -164,6 +164,26 @@ const standardEffectHelp={
   perStack:"이번 카드가 소모한 중첩의 총 위력을 기준으로 추가 피해를 계산합니다.",
 };
 
+export const encounterKeywordTraits={
+  '고백의 시선':{description:'이번 또는 지난 라운드에 표식이 찍힌 승객이 인접해 있고 공격하지 않았다면, 머리 위에 내려앉은 손의 대상이 될 수 있습니다.'},
+  '죄책감':{description:'하나라도 보유하면 라운드 종료에 정신 피해 3을 받습니다. 첫 정류장의 침묵으로는 최대 3회까지 쌓입니다.'},
+  '미수금':{description:'수금원 조우에서 라운드가 끝날 때 남은 횟수만큼 고정 피해를 받습니다. 카드를 1장 이하 사용하면 1회가 줄고, 3장 이상 사용하면 1회가 늘어납니다.'},
+  '압류 표식':{description:'가장 높은 기대 위력의 공격 카드 사본 한 장이 다음 라운드에 봉인되어 사용할 수 없습니다.'},
+  '황홀한 빛':{description:'거짓된 빛의 공격을 받을 때 보유 횟수에 비례해 추가 정신 피해를 받습니다. 5회가 되면 세뇌됩니다.'},
+  '근무 증명':{description:'출근 확인반의 질문에 합으로 답하면 쌓이는 조우 진행 수치입니다. 3에 도달하면 업무 복귀를 예고할 수 있습니다.'},
+  '백색 미궁':{description:'미궁에 지정된 입구를 기억합니다. 미궁이 유지되는 동안 이동하면 입구로 되돌아갈 수 있습니다.'},
+  '출혈':{description:'피격 또는 조우의 전용 규칙에 따라 부여됩니다. 출혈 위력과 남은 횟수는 별도로 기록됩니다.'}
+};
+
+export function cardKeywordPattern(names){
+  const escaped=[...new Set(names)].filter(Boolean).sort((a,b)=>b.length-a.length)
+    .map(name=>name.replace(/[.*+?^$(){}[\]\\|]/g,'\\$&'));
+  if(!escaped.length)return /(?!)/gu;
+  const particles='에게서|한테서|에게|한테|에서|으로|이라도|이라면|이거나|이고|이랑|이나|이며|만큼|까지|부터|보다|처럼|마다|조차|당|은|는|이|가|을|를|의|와|과|도|만|에|로|랑';
+  return new RegExp('(?<![\\p{L}\\p{N}_])('+escaped.join('|')+
+    ')(?=(?:'+particles+'){0,2}(?:[^\\p{L}_]|$))','gu');
+}
+
 export function explainCardEffect(effect){
   if(Object.hasOwn(standardEffectHelp,effect.kind))return standardEffectHelp[effect.kind];
   if(effect.publicLabel)return '이 효과는 고유한 효과입니다.';

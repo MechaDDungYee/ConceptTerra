@@ -3905,6 +3905,21 @@ function gameRevealCard(card,tier){
   else result.effects=card.effects.map(({condition,conditionCardId,conditionStackTag,threshold,flow,...effect})=>effect);
   return result;
 }
+function gameCardKeywordDefinitions(card,traits,manager){
+  if(!traits?.length||!card)return {};
+  const visible=manager?card:gamePublicView(card);
+  const rows=visible.effects||[];
+  const references=new Set(rows.flatMap(effectStackNames));
+  const text=[visible.notes,visible.flavor,...(visible.hitFlavors||[]),...(visible.publicHints||[]),
+    ...rows.flatMap(effect=>[effect.publicLabel,effect.flavor])].filter(Boolean);
+  return Object.fromEntries(traits.filter(trait=>references.has(trait.name)||text.some(line=>line.includes(trait.name)))
+    .map(trait=>[trait.name,trait]));
+}
+function gameCardPreview(card,tier,unit,manager){
+  const visible=gameRevealCard(card,tier);
+  const keywords=gameCardKeywordDefinitions(visible,Object.values(unit?.stackDefinitions||{}),manager);
+  return Object.keys(keywords).length?{...visible,keywordDefinitions:keywords}:visible;
+}
 function gameProfileFields(input,mind){
   const name=gameText(input.name,36),country=gameText(input.country,8),status=input.status;
   if(!name||!statuses.includes(status)||!/^제[1-9]국$|^중앙국$/.test(country))gameFail('이름, 출신국, 시작 신분을 확인하세요.');
@@ -6831,7 +6846,7 @@ function gameUnitIntelDetail(b,unit,tier,manager,passives){
       [...(unit.configuredDeck||[]),...(unit.hand||[]),...(unit.grave||[])].map(id=>unit.library[id]).filter(Boolean);
     const unique=new Map([...cards,...current].map(card=>[card.id,card]));
     detail.actions=[...unique.values()].filter(card=>manager||!card.gmOnly)
-      .map(card=>gameRevealCard(unit.enemy?gameEncounterCardDetail(b,card):card,tier));
+      .map(card=>gameCardPreview(unit.enemy?gameEncounterCardDetail(b,card):card,tier,unit,manager));
   }
   if(tier>=3){
     detail.passives=(passives||[]).filter(passive=>!passive.mindRule&&(manager||!passive.gmOnly));
@@ -6849,7 +6864,10 @@ function gameView(state,revision,actor,manager,members) {
   const b=state.battle;
   const observationTier=id=>gameRevealTier(b.intel?.[id]?.progress??0);
   const visibleTier=id=>manager?3:observationTier(id);
-  const revealIntent=entry=>({...entry,card:gameRevealCard(gameEncounterCardDetail(b,entry.card),visibleTier(entry.attacker||'enemy'))});
+  const revealIntent=entry=>{
+    const id=entry.attacker||'enemy';
+    return {...entry,card:gameCardPreview(gameEncounterCardDetail(b,entry.card),visibleTier(id),b.units[id],manager)};
+  };
   const intent=b?.intent&&revealIntent(b.intent);
   const battle=b?{id:b.id,round:b.round,phase:b.phase,result:b.result,intent,
     ...(gameActive(b)?{postAttackMovement:!!b.postAttackMovement,instantMoveAwaiting:gamePendingInstantMoves(b,members).map(unit=>unit.name)}:{}),
@@ -6859,7 +6877,7 @@ function gameView(state,revision,actor,manager,members) {
     ...(b.intentQueue?{intentQueue:b.intentQueue.map(revealIntent),aimLine:b.aimLine}:{}),
     allyActions:Object.entries(b.plans||{}).flatMap(([id,plan])=>gamePlannedCards(plan).flatMap((action,index)=>{
       const unit=b.units[id],card=unit?.library[action.card];
-      return card&&!unit.enemy?[{id:'ally:'+id+':'+index,attacker:id,card:gameRevealCard(card,3),
+      return card&&!unit.enemy?[{id:'ally:'+id+':'+index,attacker:id,card:gameCardPreview(card,3,unit,manager),
         targets:action.targets||[],target:action.targets?.[0],targetTile:action.targetTile,clash:action.clash,actionLink:action.actionLink,foeIntent:action.foeIntent}]:[];
     })),
     ...(b.encounter?{encounter:{id:b.encounter.id,name:gameStoryStageName(b)||b.encounter.name,peace:b.encounter.peace,peaceOpen:b.encounter.peaceOpen,
@@ -6875,14 +6893,14 @@ function gameView(state,revision,actor,manager,members) {
         .filter(([name])=>unit.stacks[name]>0||stackRuns?.[name]?.some(run=>run.power>0)))}:{}),
       ...(unit.enemy?{
         enemyIntel:gameIsPaper(b)&&unit.id==='enemy'?gamePaperIntelView(b,
-          gameUnitIntelDetail(b,{...unit,library,configuredDeck},3,manager,passives)):
-          gameUnitIntelDetail(b,{...unit,library,configuredDeck},visibleTier(unit.id),manager,passives),
+          gameUnitIntelDetail(b,{...unit,library,configuredDeck,stackDefinitions},3,manager,passives)):
+          gameUnitIntelDetail(b,{...unit,library,configuredDeck,stackDefinitions},visibleTier(unit.id),manager,passives),
         intelProgress:b.intel?.[unit.id]?.progress??0,overlapCount:b.intel?.[unit.id]?.overlap??0,
         revealTier:observationTier(unit.id),locationTagCount:locationTags?.length??0,
         revealNext:revealThresholds[observationTier(unit.id)]??100,
         ...(visibleTier(unit.id)>=1?{locationTags}:{})
       }:{}),
-      ...(!unit.enemy?{allyIntel:gameUnitIntelDetail(b,{...unit,library,configuredDeck,hand,grave},3,manager,passives)}:{}),
+      ...(!unit.enemy?{allyIntel:gameUnitIntelDetail(b,{...unit,library,configuredDeck,hand,grave,stackDefinitions},3,manager,passives)}:{}),
       ...(shieldSlots?.length?{shieldSlots:shieldSlots.map(({amount,through,temporary,cap})=>({amount,through,temporary,cap}))}:{}),
       ...(stackRuns?{stackRuns:Object.fromEntries(Object.entries(stackRuns).filter(([,runs])=>runs.some(run=>run.power!==1||run.count===0)).map(([tag,runs])=>[tag,runs.map(({count,power})=>({count,power}))]))}:{}),
       ...(damageDebt?{damageDebt:damageDebt.map(({round,amount})=>({round,amount}))}:{}),
@@ -7126,13 +7144,7 @@ async function gameApi(db,room,actor,input,artQuery,account=null,collectionId=nu
     }));
     data.sharedCards=posts.map(({id,owner,bundle})=>{
       const card=bundle[0];
-      const visible=manager?card:gamePublicView(card);
-      const rows=visible.effects||[];
-      const references=new Set(rows.flatMap(effectStackNames));
-      const descriptions=[visible.notes,...(visible.publicHints||[]),...rows.map(effect=>effect.publicLabel)].filter(Boolean);
-      const stackDefinitions=Object.fromEntries(ownerTraits.get(owner)
-        .filter(trait=>references.has(trait.name)||descriptions.some(text=>text.includes(trait.name)))
-        .map(trait=>[trait.name,trait]));
+      const stackDefinitions=gameCardKeywordDefinitions(card,ownerTraits.get(owner),manager);
       return {id,owner,author:members.find(member=>member.id===owner).name,card,stackDefinitions,
         included:bundle.slice(1).map(entry=>entry.name)};
     });

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {effects, newEffects} from '../public/rules.js';
-import {explainCardEffect} from '../public/effect-help.js';
+import {cardKeywordPattern,encounterKeywordTraits,explainCardEffect} from '../public/effect-help.js';
 
 test('each selectable card effect has its own rules explanation',()=>{
   const descriptions=new Set();
@@ -15,6 +15,15 @@ test('each selectable card effect has its own rules explanation',()=>{
     descriptions.add(description);
   }
   assert.equal(explainCardEffect({kind:'draw',amount:4}),'덱에서 손패로 카드를 뽑습니다.');
+});
+
+test('card text links compound keyword names and leaves Korean particles outside the link',()=>{
+  const pattern=cardKeywordPattern(['표현','고백의 시선','죄책감','관통 골절','골절','표식 (A+)']);
+  const names=[...'표현에게서는 표현 1을 제거. 고백의 시선을 받은 뒤 죄책감만큼, 관통 골절의 위력과 표식 (A+)을 비교. 표현력과 재표현 제외.'.matchAll(pattern)]
+    .map(match=>match[0]);
+  assert.deepEqual(names,['표현','표현','고백의 시선','죄책감','관통 골절','표식 (A+)']);
+  assert.ok(encounterKeywordTraits['죄책감'].description);
+  assert.ok(encounterKeywordTraits['고백의 시선'].description);
 });
 
 test('published custom effect labels share the standard unique effect explanation',()=>{

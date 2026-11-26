@@ -99,6 +99,9 @@ body:has(.battle-dummy) > main > :is(#error,#feedback):not(:empty){
 .battle-hand{padding:0;border:0;min-width:0;margin:0}
 .battle-hand legend{margin:auto}
 .battle-card-fan{display:flex;justify-content:safe center;align-items:end;gap:8px;padding:16px 9px 23px;overflow-x:auto;overflow-y:hidden;scrollbar-width:thin}
+.battle-hand-item{position:relative;display:grid;justify-items:center;gap:8px;flex:0 0 auto}
+.battle-hand-detail{position:relative;z-index:3;padding:2px 8px;border-radius:4px;background:#172531;color:#e8f4f5;font-size:.72rem}
+.battle-card-detail .forge-preview{margin-inline:auto}
 .battle-card-fan .battle-skill{text-align:left;position:relative;isolation:isolate;display:grid;align-content:start;gap:4px;flex:0 0 auto;width:clamp(85px,13vw,137px);min-height:105px;min-width:0;padding:7px 8px;border:1px solid #869eb1;border-radius:5px;background:linear-gradient(145deg,#2b3d4c,#15202b);box-shadow:0 4px 9px #0008;cursor:pointer;transform:translateY(calc(var(--fan-bend)*3px)) rotate(calc(var(--fan-position)*4deg));transition:transform .16s}
 .battle-card-fan .battle-skill:hover,.battle-card-fan .battle-skill[aria-pressed=true]{z-index:2;transform:translateY(-8px) rotate(0deg);border-color:#ffdb86}
 .battle-card-fan .battle-skill:focus-visible{outline:2px solid #ffdf84;outline-offset:2px}

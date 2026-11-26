@@ -4048,7 +4048,7 @@ test('first-stop cards and passives expose authored combat descriptions in a ful
   const {explainCardEffect}=await import('../public/effect-help.js');
   assert.equal(info.actions.length,5);
   assert.ok(info.actions.every(card=>card.flavor&&card.effects.some(effect=>effect.publicLabel)));
-  assert.ok(info.actions.every(card=>explainCardEffect(card.effects[0],card.id)));
+  assert.ok(info.actions.every(card=>explainCardEffect(card.effects[0])==='이 효과는 고유한 효과입니다.'));
   assert.match(info.actions.find(card=>card.id==='stopHand').effects[0].publicLabel,/체력 15와 정신력 10/);
   assert.ok(battle.intent.card.effects[0].publicLabel);
   assert.deepEqual(info.passives.map(passive=>passive.name),['부동의 사신','선공하지 않는 구원자','성역의 정적']);

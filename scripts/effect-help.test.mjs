@@ -17,7 +17,7 @@ test('each selectable card effect has its own rules explanation',()=>{
   assert.equal(explainCardEffect({kind:'draw',amount:4}),'덱에서 손패로 카드를 뽑습니다.');
 });
 
-test('published custom effect labels resolve to independent explanations',()=>{
+test('published custom effect labels share the standard unique effect explanation',()=>{
   const worker=readFileSync(new URL('../worker/game.js',import.meta.url),'utf8');
   const rules=readFileSync(new URL('../public/rules.js',import.meta.url),'utf8');
   const prefixes={defense:'defense',field:'field',guest:'guest',ruleCard:'rulecard'};
@@ -36,8 +36,6 @@ test('published custom effect labels resolve to independent explanations',()=>{
   }
   assert.ok(descriptions.length>=100);
   for(const [effect,cardId] of descriptions){
-    const description=explainCardEffect(effect,cardId);
-    assert.ok(description,effect.kind??cardId);
-    assert.notEqual(description,effect.publicLabel,effect.kind??cardId);
+    assert.equal(explainCardEffect(effect),'이 효과는 고유한 효과입니다.',effect.kind??cardId);
   }
 });

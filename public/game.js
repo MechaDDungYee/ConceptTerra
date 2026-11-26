@@ -1358,7 +1358,7 @@ function renderCardFace(preview,card,ownerStacks){
     const phase=effectConditionText(effect)+effectTiming(effect);
     const name=effects[effect.kind]||(effect.publicLabel?'고유 효과':effect.kind);
     const text=effectSentence(effect);
-    const help=explainCardEffect(effect,card.id);
+    const help=explainCardEffect(effect);
     line.append(inline(el('b'),phase),help?keyword(name,[help]):el('span',name),inline(el('span'),text));
     if(effect.flavor)line.append(flavorText(effect.flavor));
     description.append(line);

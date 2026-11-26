@@ -63,7 +63,7 @@ async function send(action,payload={}){
     const submitAction=()=>request({action,revision:state.revision,collectionRevision:state.collectionRevision,...payload});
     try{state=await submitAction();}
     catch(error){
-      if(!['dialogue','battleMusic','dialogueCheckCreate','dialogueCheckAttempt','dialogueCheckClose','dialogueSceneStart','trainPurchase','trainDeckRequest','trainDeckReview','storyPublish','grantReward'].includes(action)||error.status!==409)throw error;
+      if(!['dialogue','battleMusic','dialogueCheckCreate','dialogueCheckAttempt','dialogueCheckClose','dialogueSceneStart','trainPurchase','trainDeckRequest','trainDeckReview','storyPublish','storyChoice','grantReward'].includes(action)||error.status!==409)throw error;
       state=await request();
       state=await submitAction();
     }
@@ -77,7 +77,7 @@ async function send(action,payload={}){
     if(['conceptTool','conceptToolDelete','characterImport','characterAccountSelect'].includes(action))conceptToolEdit=null;
     if(['passive','passiveDelete','passiveTake','passiveClone','passiveImport','characterImport','characterAccountSelect'].includes(action))passiveEdit=null;
 
-    if(['plan','start','round','reset','loadSlot','importSave','loopRevert'].includes(action))battleDraft=null;
+    if(['plan','start','storyContinue','round','reset','loadSlot','importSave','loopRevert'].includes(action))battleDraft=null;
     if(released)battleDraft={...released,key:state.battle.round+':'+state.me+(releasedUnit.collapsed?':collapsed':releasedUnit.zero==='crisis'?':crisis':''),card:released.card||'',discard:released.discard||''};
     if(action==='dialogue'&&tab==='battle'&&battleDialogue?.root.isConnected){battleDialoguePanel();paperVisuals();}
     else{
@@ -2123,6 +2123,7 @@ function addStoryButtons(container){
 }
 let selectedBattleMode;
 function startPanel(){
+  if(state.storyOpening)return section(state.storyOpening.title,button('대화창에서 장면 진행',openDialogue,true));
   const root=section('빈 객차',note('눈을 뜨자 객차에는 남은 승객들뿐입니다. 존속의 집행체가 열차에 들어옵니다.'));
   const saves=saveSlotsPanel();
   if(saves)root.append(saves);
@@ -2148,7 +2149,7 @@ function startPanel(){
   if(!selectedBattleMode)return root;
   const storyMode=selectedBattleMode==='story';
   if(storyMode&&progress.index===progress.length){root.append(note('스토리 모드의 모든 전투를 마쳤습니다.'));return root;}
-  const form=formFor('start',(_,data)=>({mode:selectedBattleMode,route:data.get('route'),solo:data.has('solo'),bots:Number(data.get('bots')),encounter:data.get('encounter'),paperOrigin:data.get('paperOrigin')||undefined}));
+  const form=formFor('start',(_,data)=>({mode:selectedBattleMode,opening:storyMode,route:data.get('route'),solo:data.has('solo'),bots:Number(data.get('bots')),encounter:data.get('encounter'),paperOrigin:data.get('paperOrigin')||undefined}));
   const solo=input('solo','1','checkbox',{checked:!state.roster.length,disabled:!!state.roster.length});
   const bots=select('bots',[],0);
   const refresh=()=>{
@@ -2183,14 +2184,11 @@ function startPanel(){
   encounter.onchange=syncOrigin;syncOrigin();
   if(storyMode){
     const needsRoute=progress.index===1&&!progress.route;
-    const heading=el('strong');
     const route=select('route',[['obedience','순응'],['pioneer','개척']],progress.route||'obedience');
-    const describe=()=>{heading.textContent=(progress.index+1)+' / '+progress.length+' · '+(progress.names[route.value]||progress.names.default);};
-    route.onchange=describe;describe();
-    form.append(heading);
+    form.append(el('strong',(progress.index+1)+' / '+progress.length+' · '+progress.title));
     if(needsRoute)form.append(field('진행 노선',route));
   }else form.append(searchableSelect('상대',encounter),originField);
-  form.append(field('내 캐릭터로 혼자 연습',solo,'inline'),field('자동 행동 봇 동료',bots),submit('전투 시작'));
+  form.append(field('내 캐릭터로 혼자 연습',solo,'inline'),field('자동 행동 봇 동료',bots),submit(storyMode?'스테이지 시작':'전투 시작'));
   root.append(form,note('봇은 빈 플레이어 자리를 채우고 라운드 처리 시 이동·공격·합·원호를 자동 선택합니다.'));
   return root;
 }
@@ -3507,6 +3505,44 @@ function journeyDownloadButton(){
   });
   return download;
 }
+function updateStoryOpening(){
+  const opening=state.storyOpening;
+  const key=JSON.stringify([opening?.id,opening?.choice,state.canManageStory,opening?.canChoose]);
+  if(dialogue.storyKey===key)return;
+  dialogue.storyKey=key;
+  dialogue.story.hidden=!opening;
+  dialogue.story.replaceChildren();
+  if(!opening)return;
+  const transcript=el('ol',undefined,{class:'log'});
+  for(const {name,message} of opening.lines||[]){
+    const line=el('li');
+    line.append(el('strong',name),el('p',message));
+    transcript.append(line);
+  }
+  const content=section(opening.title,transcript);
+  if(opening.choice){
+    const {name,label,action,defy}=opening.choice;
+    content.append(note(name+' · '+label+(defy?' · '+action:'')));
+    if(defy)content.append(note('GM이 이 행동에 응답할 수 있어요. 대화하거나 능력치 판정을 요청한 뒤 진행하세요.'));
+    if(state.canManageStory)content.append(button('전투 시작',()=>send('storyContinue',{id:opening.id}),true));
+  }else if(opening.canChoose){
+    content.append(el('h3','무엇을 하시겠어요?'));
+    const options=el('div',undefined,{class:'row'});
+    const custom=formFor('storyChoice',(_,data)=>({id:opening.id,choice:'defy',message:data.get('message')}));
+    const message=area('message','',500);
+    message.required=true;
+    custom.hidden=true;
+    custom.append(field('시도할 행동',message),submit('행동 보내기'));
+    for(const option of opening.options){
+      options.append(button(option.label,()=>{
+        if(option.id==='defy'){custom.hidden=false;message.focus();return;}
+        send('storyChoice',{id:opening.id,choice:option.id});
+      }));
+    }
+    content.append(options,custom);
+  }else content.append(note('승객의 선택을 기다리고 있어요.'));
+  dialogue.story.append(content);
+}
 function dialoguePanel(){
   if(!dialogue){
     const stage=el('div',undefined,{class:'dialogue-stage'});
@@ -3551,11 +3587,13 @@ function dialoguePanel(){
     const download=journeyDownloadButton();
     const publicStory=button('공개된 스토리 대본',openSessionStory);
     const inventory=el('p',undefined,{class:'notice minor'});
-    const root=section('세션 대화',stage,checkTools,publicStory,compose,checkHistory,transcript,inventory,download);
-    dialogue={root,checks,checkTools,rewardGrant,checkHistory,checkSummary,checkArchive,download,publicStory,inventory,portraits,speaker,words,history,controls,speakerSelect,portraitControl,actors:new Map(),latest:null};
+    const story=el('div');
+    const root=section('세션 대화',story,stage,checkTools,publicStory,compose,checkHistory,transcript,inventory,download);
+    dialogue={root,story,checks,checkTools,rewardGrant,checkHistory,checkSummary,checkArchive,download,publicStory,inventory,portraits,speaker,words,history,controls,speakerSelect,portraitControl,actors:new Map(),latest:null};
   }
   const {root,portraits,speaker,words,history,actors}=dialogue;
   const {controls,speakerSelect,portraitControl}=dialogue;
+  updateStoryOpening();
   controls.hidden=!state.manager;
   dialogue.rewardGrant.hidden=!state.canGrantRewards;
   const seated=state.roster.some(player=>player.id===state.me);
@@ -3621,9 +3659,15 @@ function dialoguePanel(){
   }
   return root;
 }
+let currentStoryOpening;
 function render(){
   syncBattleMusic(state?.battle,state?.battleMusic);
   if(!state)return;
+  if(currentStoryOpening!==state.storyOpening?.id){
+    if(state.storyOpening)tab='dialogue';
+    else if(tab==='dialogue'&&state.battle?.phase==='planning')tab='battle';
+    currentStoryOpening=state.storyOpening?.id;
+  }
   if(!state.canManageStory){
     for(const reader of document.querySelectorAll('[data-story-private][open]'))reader.close();
   }
@@ -3651,6 +3695,8 @@ function render(){
     return;
   }
   panel.replaceChildren(tab==='battle'?battlePanel():tab==='character'?character():cards());
+  if(tab==='battle'&&state.storyOpening&&state.battle)
+    panel.prepend(button('대화창에서 장면 진행',openDialogue,true));
   if(tab==='battle'&&state.battle?.phase==='finished'){
     const shop=trainVendingMachine();
     if(shop)panel.append(shop);

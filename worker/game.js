@@ -1288,8 +1288,9 @@ function gamePublishedStory(state){
   return (state.publishedStory||[]).flatMap(entry=>{
     const source=gameSessionScenes.find(section=>section.scene===entry.scene);
     if(!source)return [];
-    const blocks=source.blocks.filter((block,index)=>entry.blocks.includes(index)&&gameCanSeeStoryBlock(block));
-    return blocks.length?[{heading:source.heading,blocks}]:[];
+    const blocks=source.blocks.filter((block,index)=>entry.blocks.includes(index)&&gameCanSeeStoryBlock(block))
+      .map(block=>entry.title?{label:gameMaskStoryText(source,block.label),text:gameMaskStoryText(source,block.text)}:block);
+    return blocks.length?[{heading:entry.title||source.heading,blocks}]:[];
   });
 }
 function gamePublishStory(state,scene,index){
@@ -1838,10 +1839,66 @@ const storyStops=[
   {default:['survival01','3.5.3']},
   {default:['paperMask01','3.6.3']}
 ];
+const storyStageTitles=['첫 정류장','갈라지는 길','되돌아가는 길','이어지는 복도','물 아래의 통로',
+  '남겨진 기록','그림자 없는 광장','마지막 칸','찢어진 노선도'];
+const storyOpenings={
+  '3.1.3':{choices:[['골목을 살핀다','골목 안으로 들어서면'],['무기를 내리고 기다린다',null,'가로등 아래, 빛이 무기를 내린 승객의 발치로 옮겨 갑니다.']]},
+  '3.2.1':{voice:['출근 확인반','접수 담당자'],choices:[['이름을 말하기 전에 명단을 살핀다','호명'],['서류를 내민 이유를 묻는다','대치가 길어질 때','접수 담당자']]},
+  '3.2.2':{voice:['언제나 초대받는 사람','집주인'],choices:[['식탁에 다가간다','식탁에 다가가면'],['식사를 거절한다','식사를 거절하면']]},
+  '3.2.3':{voice:['선로 보안반','선로를 지키는 사람들'],choices:[['폐선로를 살핀다','폐선로를 살피면'],['건널 수 있는지 묻는다','말을 걸면','반장']]},
+  '3.3.1':{voice:['객석의 목소리','객석의 목소리'],choices:[['무대 끝의 심사표를 살핀다','객석의 반응'],['박수가 나는 쪽에 말을 건다',null,'빈 객석에서 박수가 잦아듭니다. 마지막 박수 한 번이 맨 앞줄에서 들립니다.']]},
+  '3.3.3':{choices:[['발소리를 따라간다','길이 갈라지면'],['일행을 불러 모은다',null,'복도 한쪽에서 대답이 들리고, 잠시 뒤 다른 모퉁이에서 같은 목소리가 들립니다.']]},
+  '3.3.5':{choices:[['난간에서 거리를 벌린다','하수조가 출렁이면'],['배수로의 출구를 찾는다',null,'발판 아래로 물길이 둘로 갈라집니다. 한쪽에서만 바람이 올라옵니다.']]},
+  '3.4.1':{voice:['심판자','재판석의 목소리'],choices:[['재판석 앞으로 나아간다','누군가 앞으로 나가면'],['무슨 사실을 기록했는지 묻는다',null,'재판석 위의 손이 빈 종이 한 장을 들어 보입니다. 아직 잉크 자국은 없습니다.']]},
+  '3.4.2':{voice:['속기사','서가 너머의 목소리'],choices:[['기록을 펼친다','기록을 펼치면'],['방금과 다른 대답을 한다',null,'연필 끝이 종이에서 잠깐 떨어집니다. 서가 너머에서 새 종이를 넘기는 소리가 납니다.']]},
+  '3.4.5':{voice:['밝은 곳에서 더더욱 빛나는','빛 뒤의 목소리'],choices:[['군중 속으로 들어간다','군중 속으로'],['첫 정류장의 빛에 말을 건다',null,'인파 뒤에서 작은 빛이 한 차례 흔들립니다.']]},
+  '3.5.3':{voice:['존속 · 처음에는','운전석의 목소리'],choices:[['운전석 옆 장부를 살핀다','운전석의 유리'],['열차의 사정을 묻는다','존속 · 사정을 물으면','운전석의 목소리']]},
+  '3.6.3':{voice:['페이퍼 마스크','페이퍼 마스크'],choices:[['찢어진 노선도를 살핀다','회수의 시작'],['동료에게 말을 건넨다',null,'종이가 찢어지는 소리 사이로 여러분의 목소리가 객차를 가로지릅니다.']]}
+};
 function gameStoryStop(index,route){
   const stop=storyStops[index];
   return stop?.[route]||stop?.default;
 }
+function gameStorySection(reference){
+  const index=gameStorySections.findIndex(section=>section.heading.split(' ')[0]===reference);
+  return gameSessionScenes.find(section=>section.scene===index);
+}
+function gameMaskStoryText(section,text){
+  const reference=gameStorySections[section.scene]?.heading.split(' ')[0];
+  const stop=storyStops.flatMap(Object.values).find(([,scene])=>scene===reference);
+  const foe=stop&&encounterPresets[stop[0]]?.foe;
+  return foe?text.replaceAll(foe,'???'):text;
+}
+function gameAddStoryDialogue(state,name,message,actor='story:'+name){
+  const previous=state.dialogue||[];
+  state.dialogue=[...previous.slice(-99),{id:gameId(),actor,name,message,at:Math.max(Date.now(),previous.at(-1)?.at||0)}];
+}
+function gameReadStoryBlock(state,section,label,speaker='나레이션',title){
+  const index=section?.blocks.findIndex(block=>block.label===label)??-1;
+  if(index<0||!gamePublishStory(state,section.scene,index))return;
+  if(title)state.publishedStory.find(entry=>entry.scene===section.scene).title=title;
+  gameAddStoryDialogue(state,speaker,title?gameMaskStoryText(section,section.blocks[index].text):section.blocks[index].text);
+}
+function gamePrepareStoryOpening(state,run,reference,settings){
+  const title=storyStageTitles[run.index];
+  const opening=storyOpenings[reference];
+  const previousIds=new Set((state.dialogue||[]).map(entry=>entry.id));
+  if(!run.index){
+    const train=gameStorySection('3.1.1');
+    gameStartPublishedScene(state,'3.1.1');
+    gameReadStoryBlock(state,train,'불이 꺼지기 전');
+    gameReadStoryBlock(state,train,'읽어 줄 장면');
+    gameReadStoryBlock(state,train,'페이퍼 마스크 · 안내방송','안내방송');
+  }
+  const section=gameStorySection(reference);
+  gameStartPublishedScene(state,reference);
+  gameReadStoryBlock(state,section,'읽어 줄 장면','나레이션',title);
+  if(opening.voice)gameReadStoryBlock(state,section,opening.voice[0],'???',title);
+  state.storyOpening={id:gameId(),index:run.index,reference,title,route:run.route,
+    solo:settings.solo===true,bots:settings.bots,
+    lines:state.dialogue.filter(entry=>!previousIds.has(entry.id)).map(({name,message})=>({name,message}))};
+}
+const gameStoryStageName=battle=>battle?.mode==='story'?storyStageTitles[battle.storyIndex]:undefined;
 function gameStartPublishedScene(state,reference){
   const scene=gameStorySections.findIndex(section=>section.heading.split(' ')[0]===reference);
   if(scene<0)return;
@@ -6693,7 +6750,7 @@ function gameView(state,revision,actor,manager,members) {
       return card&&!unit.enemy?[{id:'ally:'+id+':'+index,attacker:id,card:gameRevealCard(card,3),
         targets:action.targets||[],target:action.targets?.[0],targetTile:action.targetTile,clash:action.clash,actionLink:action.actionLink,foeIntent:action.foeIntent}]:[];
     })),
-    ...(b.encounter?{encounter:{id:b.encounter.id,name:b.encounter.name,peace:b.encounter.peace,peaceOpen:b.encounter.peaceOpen,
+    ...(b.encounter?{encounter:{id:b.encounter.id,name:gameStoryStageName(b)||b.encounter.name,peace:b.encounter.peace,peaceOpen:b.encounter.peaceOpen,
       deckSize:b.foeDeck.cards.length,
       ...(gameNewConcept(b)?{mechanic:{proof:b.encounter.proof,elevator:b.encounter.elevator,entry:b.encounter.entry,
         recorded:b.encounter.names?.length,monuments:b.encounter.monuments,coreHits:b.encounter.coreHits,coreExposed:b.encounter.coreRound===b.round,
@@ -6750,6 +6807,7 @@ function gameLoadSnapshot(state,snapshot,members){
   gamePaperRebase(state.battle);
   state.campaign=saved;
   if(Object.hasOwn(snapshot,'storyRun'))state.storyRun=snapshot.storyRun;
+  delete state.storyOpening;
   if(live&&saved){
     saved.memory??={intel:{}};
     saved.memory.intel??={};
@@ -6806,7 +6864,7 @@ function journeyCheckLines(check){
   return lines;
 }
 const journeyDialogueLine=entry=>'[대화] '+entry.name+' · '+entry.message;
-const journeyBattleName=battle=>battle.encounter?.name||'객차 전투';
+const journeyBattleName=battle=>gameStoryStageName(battle)||battle.encounter?.name||'객차 전투';
 function journeyEarlierLines(state){
   const lines=[];
   for(const point of state.campaign?.checkpoints||[])lines.push('[책갈피] '+point.label+' · 정류장 '+point.station);
@@ -6987,8 +7045,14 @@ async function gameApi(db,room,actor,input,artQuery,account=null,collectionId=nu
       data.trainShop=gameTrainShopView(state,actor,manager);
       const run=state.storyRun;
       const index=run?.index??0;
-      const names=Object.fromEntries(Object.entries(storyStops[index]||{}).map(([route,[id]])=>[route,encounterPresets[id].foe]));
-      data.storyMode={index,route:run?.route||null,length:storyStops.length,names};
+      data.storyMode={index,route:run?.route||null,length:storyStops.length,title:storyStageTitles[index]};
+      const opening=state.storyOpening;
+      if(opening){
+        data.storyOpening={id:opening.id,title:opening.title,choice:opening.choice,lines:opening.lines,
+          canChoose:canManageStory||self.seat>0,
+          options:[...storyOpenings[opening.reference].choices.map(([label],index)=>({id:String(index),label})),
+            {id:'defy',label:'운명을 거스른다'}]};
+      }
       data.storyPublished=state.publishedStory||[];
       data.storyInventory=state.trainWallets?.[actor]?.items||[];
       if(canGrantRewards)data.rewardOptions={
@@ -7060,6 +7124,7 @@ async function gameApi(db,room,actor,input,artQuery,account=null,collectionId=nu
   const previousResult=b?.result;
   const previousCheckpoint=state.campaign?.checkpoints.at(-1)?.id;
   const previousOpen=new Set((state.dialogueChecks||[]).filter(check=>check.status==='open').map(check=>check.id));
+  const lastDialogueId=state.dialogue?.at(-1)?.id;
   const profile=state.profiles[actor]??={cards:[],deck:[]};
   try{
     switch(input.action){
@@ -7210,6 +7275,24 @@ async function gameApi(db,room,actor,input,artQuery,account=null,collectionId=nu
         if(!canManageStory)return error('세션 GM만 장면을 시작할 수 있어요.',403);
         if(!gameInt(input.scene,0,gameStorySections.length-1))gameFail('장면을 선택하세요.');
         gameOpenStoryScene(state,input.scene);
+        break;
+      }
+      case 'storyChoice': {
+        if(studio||!canManageStory&&!(self.seat>0))return error('승객 또는 GM만 선택할 수 있어요.',403);
+        const opening=state.storyOpening;
+        if(!opening||opening.id!==input.id||opening.choice)gameFail('이미 선택했거나 다음 장면으로 넘어갔어요.');
+        const choices=storyOpenings[opening.reference].choices;
+        const option=choices.find((_,index)=>String(index)===input.choice);
+        const defy=input.choice==='defy';
+        if(!option&&!defy)gameFail('선택지를 확인하세요.');
+        const action=defy?gameText(input.message,500):option[0];
+        if(!action)gameFail('어떤 행동을 시도할지 적어 주세요.');
+        const speaker=profile.name||self.name;
+        opening.choice={name:speaker,label:defy?'운명을 거스른다':option[0],action,defy};
+        gameAddStoryDialogue(state,speaker,action,actor);
+        if(option?.[1])gameReadStoryBlock(state,gameStorySection(opening.reference),option[1],
+          option[2]?'???':'나레이션',opening.title);
+        else if(option?.[2])gameAddStoryDialogue(state,'나레이션',option[2]);
         break;
       }
       case 'storyPublish': {
@@ -7545,41 +7628,64 @@ async function gameApi(db,room,actor,input,artQuery,account=null,collectionId=nu
       case 'loopRevert':
         if(!manager||gameActive(b))gameFail('GM만 열차에서 회귀할 수 있어요.');
         gameLoopRevert(state,input);
+        delete state.storyOpening;
         break;
       case 'loopRefill':
         if(gameActive(b))gameFail('열차에서만 빈 카드 자리를 작성할 수 있어요.');
         gameLoopRefill(state,actor,input);
         break;
+      case 'storyContinue':
       case 'start': {
         if(!manager)return error('GM 또는 방장만 시작할 수 있어요.',403);
         if(gameActive(b))gameFail('이미 전투 중이에요.');
-        const players=members.filter(member=>member.seat>0&&member.id!==actor);
-        const collections=new Map(await Promise.all(players.map(async member=>{
-          const row=await query(db,'SELECT cards, deck, stack_names, revision FROM player_collections WHERE id = ?',member.account_collection_id||member.collection_id).first();
-          return [member.id,gameCollection(state.profiles[member.id],row)];
-        })));
-        collections.set(actor,ownCollection);
-        if(input.mode!=null&&!['story','custom'].includes(input.mode))gameFail('전투 모드를 선택하세요.');
-        const settings={...input};
-        if(input.mode==='story'){
+        const continuation=input.action==='storyContinue';
+        const opening=state.storyOpening;
+        if(continuation){
+          if(!canManageStory)return error('GM석에서만 스토리 모드를 진행할 수 있어요.',403);
+          if(!opening?.choice||opening.id!==input.id||opening.index!==state.storyRun?.index)
+            gameFail('현재 장면의 선택을 마친 뒤 전투를 시작하세요.');
+        }else if(opening)gameFail('대화창에서 진행 중인 스토리 장면을 먼저 마쳐 주세요.');
+        const settings=continuation?{mode:'story',solo:opening.solo,bots:opening.bots}:{...input};
+        if(settings.mode!=null&&!['story','custom'].includes(settings.mode))gameFail('전투 모드를 선택하세요.');
+        if(settings.mode==='story'){
           if(!canManageStory)return error('GM석에서만 스토리 모드를 진행할 수 있어요.',403);
           const run=state.storyRun??={index:0,route:null};
           if(run.index===1&&!run.route){
-            if(!['obedience','pioneer'].includes(input.route))gameFail('순응 또는 개척 노선을 선택하세요.');
-            run.route=input.route;
+            if(!['obedience','pioneer'].includes(settings.route))gameFail('순응 또는 개척 노선을 선택하세요.');
+            run.route=settings.route;
           }
           const stop=gameStoryStop(run.index,run.route);
           if(!stop)gameFail('스토리 모드의 모든 전투를 마쳤어요.');
           const [encounter,reference]=stop;
           settings.encounter=encounter;
           delete settings.paperOrigin;
-          if(run.index===0)gameStartPublishedScene(state,'3.1.1');
-          gameStartPublishedScene(state,reference);
+          if(!continuation){
+            const players=members.filter(member=>member.seat>0).length;
+            const slots=players+Number(settings.solo===true);
+            if(slots>4||players&&settings.solo===true||!gameInt(Number(settings.bots),0,4-slots)||!slots&&!Number(settings.bots))
+              gameFail('승객과 봇 인원을 확인하세요.');
+            gamePrepareStoryOpening(state,run,reference,settings);
+            if(input.opening===true)break;
+          }
         }
-        const source=input.mode==='custom'?{...state,campaign:null,profiles:structuredClone(state.profiles)}:state;
+        const players=members.filter(member=>member.seat>0&&member.id!==actor);
+        const collections=new Map(await Promise.all(players.map(async member=>{
+          const row=await query(db,'SELECT cards, deck, stack_names, revision FROM player_collections WHERE id = ?',member.account_collection_id||member.collection_id).first();
+          return [member.id,gameCollection(state.profiles[member.id],row)];
+        })));
+        collections.set(actor,ownCollection);
+        const source=settings.mode==='custom'?{...state,campaign:null,profiles:structuredClone(state.profiles)}:state;
         state.battle=gameBegin(source,members,settings,self,collections);
-        if(input.mode)state.battle.mode=input.mode;
-        if(input.mode==='story')state.battle.storyIndex=state.storyRun.index;
+        if(settings.mode)state.battle.mode=settings.mode;
+        if(settings.mode==='story'){
+          state.battle.storyIndex=state.storyRun.index;
+          if(gameIsFirstStop(state.battle)&&opening?.choice?.label===storyOpenings['3.1.3'].choices[1][0]){
+            state.battle.encounter.peaceOpen=true;
+            state.battle.encounter.peace=1;
+          }
+          if(state.battle.log[0]===state.battle.encounter.name)state.battle.log[0]=gameStoryStageName(state.battle);
+          delete state.storyOpening;
+        }
         break;
       }
       case 'requestEdit': {
@@ -7744,7 +7850,10 @@ async function gameApi(db,room,actor,input,artQuery,account=null,collectionId=nu
     }
   }
   const check=state.dialogueChecks?.find(entry=>entry.id===input.id);
-  if(input.action==='dialogue')journey.push(journeyDialogueLine(state.dialogue.at(-1)));
+  if(['dialogue','start','storyChoice'].includes(input.action)&&state.dialogue?.at(-1)?.id!==lastDialogueId){
+    const start=(state.dialogue||[]).findIndex(entry=>entry.id===lastDialogueId)+1;
+    journey.push(...state.dialogue.slice(start).map(journeyDialogueLine));
+  }
   if(input.action==='dialogueCheckCreate'&&input.scene==null)journey.push(...journeyCheckLines(state.dialogueChecks.at(-1)));
   if(input.action==='dialogueCheckAttempt'){
     const result=journeyCheckLines(check).at(-1);
@@ -7755,7 +7864,8 @@ async function gameApi(db,room,actor,input,artQuery,account=null,collectionId=nu
     for(const opened of state.dialogueChecks||[])
       if(opened.status==='open'&&!previousOpen.has(opened.id))journey.push(...journeyCheckLines(opened));
   }
-  if(input.action==='start')journey.push('[전투 시작] '+journeyBattleName(state.battle),...gameVisibleLog(state.battle.log,false));
+  if(['start','storyContinue'].includes(input.action)&&state.battle&&state.battle!==b)
+    journey.push('[전투 시작] '+journeyBattleName(state.battle),...gameVisibleLog(state.battle.log,false));
   else if(journeyLogs.length)journey.push(...gameVisibleLog(journeyLogs,false));
   if(b?.result&&b.result!==previousResult)journey.push('[전투 결과] '+journeyBattleName(b)+' · '+b.result);
   const point=state.campaign?.checkpoints.at(-1);

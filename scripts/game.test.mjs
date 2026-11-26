@@ -4773,3 +4773,38 @@ test('story mode enforces its route and custom encounters do not advance it',asy
   assert.equal(f.state.battle.encounter.id,'guest01');
   assert.equal(f.state.storyMode.route,'pioneer');
 });
+
+test('story opening hides the encounter, reads dialogue, and records an open-ended action before combat',async()=>{
+  const f=await fixture();
+  const settings={solo:true,bots:0,mode:'story',opening:true};
+  assert.equal(f.state.storyMode.title,'첫 정류장');
+  assert.equal(Object.hasOwn(f.state.storyMode,'names'),false);
+  await f.act('start',settings);
+  assert.equal(f.state.battle,null);
+  const first=f.state.storyOpening;
+  assert.deepEqual(first.lines.map(line=>line.name),['나레이션','나레이션','안내방송','나레이션']);
+  assert.ok(first.options.some(option=>option.label==='운명을 거스른다'));
+  const invalid=await f.send(f.endpoint,{action:'storyContinue',id:first.id,revision:f.state.revision},f.host.cookie);
+  assert.equal(invalid.status,400);
+  await f.act('storyChoice',{id:first.id,choice:'1'});
+  await f.act('storyContinue',{id:first.id});
+  assert.equal(f.state.battle.encounter.name,'첫 정류장');
+  assert.equal(f.state.battle.encounter.peaceOpen,true);
+  assert.equal(f.state.battle.encounter.peace,1);
+  configureBattle(f,(b,self)=>{self.pos=21;});
+  await f.act('plan',{pos:21});
+  await f.act('round');
+  assert.equal(f.state.storyMode.index,1);
+  await f.act('start',{...settings,route:'pioneer'});
+  const second=f.state.storyOpening;
+  assert.equal(second.lines.at(-1).name,'???');
+  assert.ok(!JSON.stringify(second).includes('언제나 초대받는 사람'));
+  const message='의자를 옮기지 않고 식탁 아래 놓인 신발을 살펴본다.';
+  await f.act('storyChoice',{id:second.id,choice:'defy',message});
+  assert.equal(f.state.storyOpening.choice.defy,true);
+  assert.equal(f.state.dialogue.at(-1).message,message);
+  await f.act('storyContinue',{id:second.id});
+  assert.equal(f.state.battle.encounter.name,'갈라지는 길');
+  assert.equal(f.state.battle.encounter.id,'guest01');
+  assert.equal(f.state.storyOpening,undefined);
+});

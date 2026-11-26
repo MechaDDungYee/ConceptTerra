@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {effects, newEffects} from '../public/rules.js';
-import {cardKeywordPattern,encounterKeywordTraits,explainCardEffect} from '../public/effect-help.js';
+import {cardBodyKeywordTraits,cardKeywordPattern,encounterKeywordTraits,explainCardEffect} from '../public/effect-help.js';
 
 test('each selectable card effect has its own rules explanation',()=>{
   const descriptions=new Set();
@@ -47,4 +47,37 @@ test('published custom effect labels share the standard unique effect explanatio
   for(const [effect,cardId] of descriptions){
     assert.equal(explainCardEffect(effect),'이 효과는 고유한 효과입니다.',effect.kind??cardId);
   }
+});
+
+test('encounter card body links use encounter-specific rules',()=>{
+  const worker=readFileSync(new URL('../worker/game.js',import.meta.url),'utf8');
+  const expected={
+    commuteAsk:['지연','합','합','근무 증명'],
+    commuteWatch:['지연'],
+    commuteLedger:['지연','속박'],
+    clapStanding:['박수','정신력 환급 표식'],
+    clapScorn:['박수','박수','고정 피해','해방의 틈'],
+    mazeLamp:['입구 각인','백색 미궁'],
+    mazeSill:['미궁','고정 피해'],
+    fleshFrenzy:['소양감','역화'],
+    scribeOver:['녹음','테이프 엉킴'],
+    censusBlank:['빈칸','이름 봉인'],
+    pitTwotone:['마젠타','고정 피해','시안','출혈'],
+    pitDrag:['부식 지대','용해'],
+    pitReflux:['용해','경직'],
+    railPierce:['대상 변경 불가','방어막 관통','조준선'],
+    judgeNail:['대상 변경 불가','표식','보호막'],
+    collectOverdue:['미수금','봉인'],
+    blissWhisper:['세뇌','황홀한 빛'],
+  };
+  const bodies=new Map([...worker.matchAll(/^\s*\['(\w+)'[^\r\n]*,'([^']+)'\]/gm)]
+    .map(([,id,body])=>[id,body]));
+  for(const [id,names] of Object.entries(expected)){
+    assert.ok(bodies.has(id),id);
+    const traits={...encounterKeywordTraits,...cardBodyKeywordTraits(id)};
+    assert.deepEqual([...bodies.get(id).matchAll(cardKeywordPattern(Object.keys(traits)))]
+      .map(([name])=>name),names,id);
+    for(const name of names)assert.ok(traits[name].description,name);
+  }
+  assert.equal(cardBodyKeywordTraits('otherCard')['지연'],undefined);
 });

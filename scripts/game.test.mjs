@@ -109,6 +109,36 @@ test('passive and character files round-trip artwork and remap referenced cards'
   assert.equal(f.state.profile.passives[0].enabled,true);
 });
 
+test('individual and full concept tool files carry reference cards and import unequipped',async()=>{
+  const f=await fixture();
+  await f.act('card',{card:{name:'지급할 표지',power:'0',role:'normal',range:'0',target:'self',effects:[]}});
+  const id=f.state.profile.cards[0].id;
+  await f.act('conceptTool',{tool:{name:'휴대 표지기',enabled:true,effects:[
+    {kind:'giveCard',when:'turnStart',to:'self',amount:1,givenCardId:id}
+  ]}});
+  const tool=f.state.profile.conceptTools[0];
+  await f.act('conceptTool',{tool:{name:'보호 도구',effects:[{kind:'shield',when:'battleStart',to:'self',amount:2}]}});
+  const exportFile=async payload=>{
+    const result=await f.send(f.endpoint,{action:'conceptToolExport',...payload},f.host.cookie);
+    assert.equal(result.status,200);
+    return result.body;
+  };
+  const bundle=await exportFile({});
+  const single=await exportFile({id:tool.id});
+  assert.equal(bundle.conceptTools.length,2);
+  assert.equal(single.conceptTools.length,1);
+  assert.equal(single.cards[0].id,id);
+  await f.act('conceptToolImport',{file:single});
+  const duplicate=f.state.profile.conceptTools.at(-1);
+  assert.notEqual(duplicate.id,tool.id);
+  assert.equal(duplicate.enabled,false);
+  assert.equal(duplicate.effects[0].givenCardId,f.state.profile.passiveCards[0].id);
+  await f.act('conceptToolDelete',{id:duplicate.id});
+  assert.equal(f.state.profile.passiveCards.length,0);
+  await f.act('conceptToolImport',{file:bundle});
+  assert.equal(f.state.profile.conceptTools.length,4);
+});
+
 test('local accounts make characters and cards in a private studio for use in another room',async()=>{
   const f=await fixture();
   const account='/api/account/characters',password='test-only-password';
@@ -3018,6 +3048,106 @@ test('built-in stack keywords grant next-round movement and heal from card or sh
   assert.equal(livingForm(f).hp,22);
   assert.equal(livingForm(f).stacks.흡혈,0);
   assert.equal(livingForm(f).stackTraits.흡혈,undefined);
+});
+
+test('editable innate blocks round-trip custom values and honor disabled blocks',async()=>{
+  const f=await fixture();
+  await f.act('passive',{passive:{name:'갈망',innate:'igyeolCraving',enabled:true,effects:[]}});
+  const passive=f.state.profile.passives.at(-1);
+  const effects=passive.effects.map(row=>row.block==='opening'?{...row,enabled:false}:
+    row.block==='recovery'?{...row,params:{...row.params,frenzy:1,bleedCount:6}}:row);
+  await f.act('passive',{passive:{...passive,effects}});
+  const data=(await f.send(f.endpoint,{action:'passiveExport',id:passive.id},f.host.cookie)).body;
+  assert.deepEqual(data.passives[0].effects,effects);
+  await f.act('start',{solo:true,bots:0});
+  assert.equal(livingForm(f).stacks['탐닉'],1);
+  assert.equal(livingForm(f).stacks['출혈'],6);
+});
+
+test('craving adds opening stacks and grants instinct when nonlethal bleeding hurts',async()=>{
+  const f=await fixture();
+  await f.act('passive',{passive:{name:'갈망',innate:'igyeolCraving',enabled:true,effects:[]}});
+  await f.act('card',{card:{name:'출혈 자극',role:'normal',power:'0',range:'0',target:'self',effects:[
+    {kind:'stack',when:'use',tag:'출혈',to:'self',amount:1,stackAxes:true,axisPower:5,axisCount:2}
+  ]}});
+  const id=f.state.profile.cards.find(c=>c.name==='출혈 자극').id;
+  await f.act('start',{solo:true,bots:0});
+  assert.equal(livingForm(f).stacks['탐닉'],3);
+  assert.equal(livingForm(f).stacks['출혈'],3);
+  assert.ok(f.state.battle.passiveVisuals.some(event=>event.unit===f.state.me&&event.name==='갈망'&&event.tone==='craving'));
+  configureBattle(f,(b,self)=>{Object.assign(self,{hand:[id],hp:3});b.units.enemy.blockedRounds=4;});
+  await f.act('plan',{card:id,targets:[]});
+  await f.act('round');
+  assert.equal(livingForm(f).hp,1);
+  assert.equal(livingForm(f).stacks['본능'],2);
+});
+
+test('indulgence nullifies once, holds at one and recovers with remaining bleed power',async()=>{
+  const f=await fixture();
+  await f.act('passive',{passive:{name:'탐닉',innate:'igyeolIndulgence',enabled:true,effects:[]}});
+  await f.act('card',{card:{name:'치명 피해 검증',role:'normal',power:'0',range:'0',target:'self',effects:[
+    {kind:'stack',when:'use',tag:'출혈',to:'self',amount:1,stackAxes:true,axisPower:10,axisCount:2},
+    {kind:'fixedDamage',when:'use',to:'self',amount:100},
+    {kind:'heal',when:'use',to:'self',amount:20}
+  ]}});
+  const id=f.state.profile.cards.find(c=>c.name==='치명 피해 검증').id;
+  await f.act('start',{solo:true,bots:0});
+  configureBattle(f,(b,self)=>{
+    Object.assign(self,{hand:[id],hp:60,maxHp:100});
+    b.units.enemy.blockedRounds=4;
+  });
+  await f.act('plan',{card:id,targets:[]});
+  await f.act('round');
+  assert.equal(livingForm(f).hp,31);
+  assert.equal(livingForm(f).indulgenceUsed,true);
+  assert.equal(livingForm(f).stacks['출혈'],0);
+  assert.deepEqual(f.state.battle.passiveVisuals.filter(event=>event.unit===f.state.me).map(({name,tone,detail})=>[name,tone,detail]),[
+    ['죽음 유예','guard','치명 피해 무효'],
+    ['죽음 유예','recovery','체력 +30 · 출혈 제거']
+  ]);
+});
+
+test('bleeding keeps its full power until its last turn-end tick',async()=>{
+  const f=await fixture();
+  await f.act('card',{card:{name:'출혈 검증',role:'normal',power:'0',range:'0',target:'self',effects:[
+    {kind:'stack',when:'use',tag:'출혈',to:'self',amount:1,stackAxes:true,axisPower:5,axisCount:2},
+    {kind:'stack',when:'use',tag:'심상 출혈',to:'self',amount:1,stackAxes:true,axisPower:4,axisCount:2}
+  ]}});
+  const id=f.state.profile.cards.find(c=>c.name==='출혈 검증').id;
+  await f.act('start',{solo:true,bots:0});
+  configureBattle(f,(b,self)=>{Object.assign(self,{hand:[id],hp:90,mind:50,shield:20});b.units.enemy.blockedRounds=4;});
+  await f.act('plan',{card:id,targets:[]});
+  await f.act('round');
+  assert.equal(livingForm(f).hp,85);
+  assert.equal(livingForm(f).mind,46);
+  assert.equal(livingForm(f).stacks.출혈,1);
+  assert.equal(livingForm(f).stacks['심상 출혈'],1);
+  await f.act('plan',{});
+  await f.act('round');
+  assert.equal(livingForm(f).hp,80);
+  assert.equal(livingForm(f).mind,42);
+  assert.equal(livingForm(f).stacks.출혈,0);
+  assert.equal(livingForm(f).stacks['심상 출혈'],0);
+});
+
+test('a finisher checks a personal stack threshold without spending it',async()=>{
+  for(const count of [3,4]){
+    const f=await fixture();
+    await f.act('card',{card:{name:'처분 통지서 찢기',role:'normal',power:'10',range:'1~4',target:1,effects:[
+      {kind:'power',when:'use',to:'self',amount:8,condition:'stack',conditionStackTag:'핏빛 충동',threshold:4}
+    ]}});
+    const id=f.state.profile.cards.find(c=>c.name==='처분 통지서 찢기').id;
+    await f.act('start',{solo:true,bots:0});
+    configureBattle(f,(b,self)=>{
+      Object.assign(self,{hand:[id],pos:16,mind:50});
+      self.stacks['핏빛 충동']=count;
+      Object.assign(b.units.enemy,{pos:18,hp:100,blockedRounds:4});
+    });
+    await f.act('plan',{card:id,targets:['enemy']});
+    await f.act('round');
+    assert.equal(livingForm(f,'enemy').hp,count===4?82:90);
+    assert.equal(livingForm(f).stacks['핏빛 충동'],count);
+  }
 });
 
 test('binding stacks prevent movement for one following round per stack',async()=>{

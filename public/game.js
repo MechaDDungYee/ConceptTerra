@@ -2,6 +2,8 @@ import {battleMusicSettings,closeBattleMusicSettings,syncBattleMusic} from './ba
 import {blockWorkspace,describeFlow,describeValue,damageRecordEditor,combatScanEditor,describeCombatScan,describeDamageRecord} from './blocks.js';
 import {bindBattleBoardControls} from './battle-camera.js';
 import {accountPanel} from './account.js';
+import {conceptToolFileFormat} from './rules.js';
+import {innatePassiveBlocks,innatePassiveDefaults} from './rules.js';
 import {cardBodyKeywordTraits,cardKeywordPattern,encounterKeywordTraits,explainCardEffect} from './effect-help.js';
 import {battleVisualLimits,displacementOrigins,stackClassification} from './rules.js';
 import {gridCanAimTile,gridSize,gridValid,gridTileGroups,gridPoint,gridPaths,gridTravelCost,gridLineOfSight,gridCardInRange,gridCardHasReach,gridCardRangeLabel,gridTargetLimit,gridSplashTargets,gridShapeAt,rangeShapes,maxRangeX,maxRangeY,customRangeRadius,maxRangeRadius,gridRangeAt,collapseTargets} from './grid.js';
@@ -48,7 +50,7 @@ function formFor(action,read){
 }
 function submit(text){return el('button',text,{class:'primary'});}
 async function request(body){
-  const large=['art','dialogueEnemyArt','cardImport','stackImport','passiveImport','characterImport','importSave'].includes(body?.action)||
+  const large=['art','dialogueEnemyArt','cardImport','stackImport','passiveImport','conceptToolImport','characterImport','importSave'].includes(body?.action)||
     (body?.action==='start'&&body.mode==='custom'&&body.visuals);
   const r=await fetch(endpoint+(large?'?import=1':''),body===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
   const data=await r.json().catch(()=>({}));
@@ -335,12 +337,14 @@ function characterPassives(profile){
   if(locked)root.append(note('저장한 패시브는 GM에게 적용을 요청할 수 있어요.'));
   if(list.length>=maxPassives&&!existing)return root;
   const save=submit(existing?'패시브 변경 저장':'패시브 만들기');
-  const workspace=effectWorkspace(existing?.effects||[],{passive:true,onChange:()=>{
-    save.disabled=!workspace.rows().length;
+  const workspace=effectWorkspace(existing?.effects.filter(effect=>effect.when!=='innate')||[],{passive:true,onChange:()=>{
+    save.disabled=!existing?.innate&&!workspace.rows().length;
     draftDirty=true;
   }});
+  const innateBlocks=existing?.innate?innatePassiveWorkspace(existing):null;
   const form=formFor('passive',(_,data)=>({passive:{
-    id:existing?.id,name:data.get('name'),notes:data.get('notes'),flavor:data.get('flavor'),enabled:data.has('enabled'),effects:workspace.rows()
+    id:existing?.id,innate:existing?.innate,name:data.get('name'),notes:data.get('notes'),flavor:data.get('flavor'),enabled:data.has('enabled'),
+    effects:[...(innateBlocks?.rows()||[]),...workspace.rows()]
   }}));
   form.append(el('h3',existing?'패시브 편집':'새 패시브',{class:'full'}),
     field('패시브 이름',input('name',existing?.name||'','text',{required:true,maxlength:36})),
@@ -348,10 +352,33 @@ function characterPassives(profile){
     field('패시브 설명',area('notes',existing?.notes||'',300),'full'),
     field('패시브 플레이버 텍스트',area('flavor',existing?.flavor||'',300),'full'),
     note('이벤트 아래에 실행할 블록을 연결하세요. 모바일에서는 연결 칸을 먼저 누른 뒤 도구함에서 블록을 누르면 돼요.'),workspace.node,save);
+  if(innateBlocks)form.insertBefore(innateBlocks.node,workspace.node);
   if(existing)form.append(button('편집 취소',()=>open(null)));
-  save.disabled=!workspace.rows().length;
+  save.disabled=!existing?.innate&&!workspace.rows().length;
   root.append(stackManager(),form);
   return root;
+}
+function innatePassiveWorkspace(passive){
+  const kind=passive.innate;
+  const root=section('전투 효과 블록');
+  root.classList.add('full','innate-blocks');
+  const read=Object.entries(innatePassiveBlocks[kind]).map(([block,[publicLabel,fields]])=>{
+    const saved=passive.effects.find(effect=>effect.when==='innate'&&effect.block===block);
+    const values={...innatePassiveDefaults(kind,block),...saved?.params};
+    const node=el('fieldset',undefined,{class:'innate-effect-block'});
+    const enabled=input('innate-'+block+'-enabled','1','checkbox',{checked:saved?.enabled!==false});
+    node.append(el('legend',publicLabel),field('블록 사용',enabled,'inline'));
+    const controls=Object.entries(fields).map(([key,[label,,min,max]])=>{
+      const control=input('innate-'+block+'-'+key,values[key],'number',{min,max,step:1,required:true});
+      node.append(field(label,control));
+      return [key,control];
+    });
+    node.addEventListener('input',()=>{draftDirty=true;});
+    root.append(node);
+    return ()=>({kind,block,when:'innate',to:'self',publicLabel,enabled:enabled.checked,
+      params:Object.fromEntries(controls.map(([key,control])=>[key,control.valueAsNumber]))});
+  });
+  return {node:root,rows:()=>read.map(block=>block())};
 }
 
 let conceptToolEdit=null;
@@ -360,6 +387,8 @@ function characterConceptTools(profile){
   const existing=list.find(tool=>tool.id===conceptToolEdit);
   const open=id=>{conceptToolEdit=id;draftDirty=false;render();};
   const root=section('개념 도구',note('아이템과 장신구의 효과를 블록으로 만들고 장착하세요. 장착한 도구는 전투 중 해당 이벤트에서 자동으로 발동합니다.'));
+  const locked=state.battle?.phase==='planning'&&state.battle.units.some(unit=>unit.id===state.me);
+  root.append(characterFileControls('conceptTool',locked||list.length>=maxConceptTools,!list.length));
   root.classList.add('full','character-passives');
   if(state.battle?.phase==='planning'&&state.battle.units.some(unit=>unit.id===state.me))
     root.append(note('전투 중 장착이나 해제를 적용하려면 GM에게 변경을 요청하세요.'));
@@ -374,6 +403,7 @@ function characterConceptTools(profile){
     for(const effect of tool.effects)card.append(note(effectConditionText(effect)+effectTiming(effect)+' · '+effectSentence(effect)));
     const actions=el('div',undefined,{class:'row'});
     actions.append(button('편집',()=>open(tool.id)),button(tool.enabled?'해제':'장착',()=>send('conceptToolToggle',{id:tool.id})),
+      button('이 도구 다운로드',()=>downloadCharacterFile('conceptTool',tool.id)),
       button('삭제',()=>{if(confirm('「'+tool.name+'」 도구를 삭제할까요?'))send('conceptToolDelete',{id:tool.id});}));
     card.append(actions);
     root.append(card);
@@ -714,6 +744,7 @@ function readEffect(row){
   return effect;
 }
 function effectTiming(effect){
+  if(effect.when==='innate')return '내장 효과';
   const cap=effect.numberExprs?.durationCap?describeValue(effect.numberExprs.durationCap):effect.durationCap;
   return (effect.hitIndex?effect.hitIndex+'타 · ':'')+timings[effect.when]+
     (effect.reactionRounds?' · 사용 라운드부터 '+effect.reactionRounds+'라운드':'')+
@@ -1448,14 +1479,19 @@ async function downloadCharacterFile(kind,id){
   try{
     const data=await request({action:kind+'Export',...(kind==='stack'?{name:id}:{id})});
     const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));
-    const name=data.character?.name||data.passives?.[0]?.name||(data.stacks?.length===1?data.stacks[0].name:null)||'콘셉트테라';
+    const name=data.character?.name||data.passives?.[0]?.name||data.conceptTools?.[0]?.name||(data.stacks?.length===1?data.stacks[0].name:null)||'콘셉트테라';
     const anchor=el('a',undefined,{href:url,download:name.replace(/[<>:"/\\|?*]/g,'_')+'-'+kind+'.json'});
     document.body.append(anchor);anchor.click();anchor.remove();
     setTimeout(()=>URL.revokeObjectURL(url),1000);
   }catch(err){errors.textContent=err.message;}
 }
 function characterFileControls(kind,locked,empty=false){
-  const label=kind==='character'?'캐릭터 전체':kind==='stack'?'중첩':'패시브';
+  const {label,format}={
+    character:{label:'캐릭터 전체',format:characterFileFormat},
+    stack:{label:'중첩',format:stackFileFormat},
+    passive:{label:'패시브',format:passiveFileFormat},
+    conceptTool:{label:'개념 도구',format:conceptToolFileFormat}
+  }[kind];
   const actions=el('div',undefined,{class:'row library-file-actions'});
   const download=button((kind==='stack'?'전체 중첩':label)+' 다운로드',()=>downloadCharacterFile(kind));
   download.disabled=empty;
@@ -1470,7 +1506,7 @@ function characterFileControls(kind,locked,empty=false){
     try{
       if(selected.size>maxCardFileBytes)throw new Error('파일 크기가 너무 커요.');
       const data=JSON.parse(await selected.text());
-      if(data?.format!==(kind==='character'?characterFileFormat:kind==='stack'?stackFileFormat:passiveFileFormat)||data.version!==1)
+      if(data?.format!==format||data.version!==1)
         throw new Error('콘셉트테라 '+label+' JSON 파일을 선택하세요.');
       if(kind==='character'&&!confirm('이 방의 캐릭터 시트, 일러스트, 패시브를 파일 내용으로 교체할까요?'))return;
       await send(kind+'Import',{file:data});
@@ -3488,6 +3524,28 @@ let battleDialogue;
 const battleSpeech=new Map();
 let battleSpeechLastId;
 let battleSpeechTimer;
+let passiveVisualTimer;
+function syncPassiveVisuals(){
+  clearTimeout(passiveVisualTimer);
+  if(tab!=='battle')return;
+  const now=Date.now();
+  const events=(state.battle?.passiveVisuals||[]).filter(event=>event.at+5000>now);
+  for(const token of panel.querySelectorAll('.battle-token[data-unit-id]')){
+    const latest=events.filter(event=>event.unit===token.dataset.unitId);
+    const show=[...new Map(latest.map(event=>[event.name+event.tone,event])).values()].slice(-3);
+    const key=show.map(event=>event.id).join(',');
+    const current=token.querySelector('.battle-passive-popups');
+    if(current?.dataset.events===key)continue;
+    current?.remove();
+    if(!key)continue;
+    const popups=el('div',undefined,{class:'battle-passive-popups','aria-live':'polite'});
+    popups.dataset.events=key;
+    for(const event of show)popups.append(el('small',event.name+(event.detail?' · '+event.detail:''),
+      {class:'battle-passive-popup '+event.tone}));
+    token.append(popups);
+  }
+  if(events.length)passiveVisualTimer=setTimeout(syncPassiveVisuals,Math.min(...events.map(event=>event.at+5000))-now);
+}
 function syncBattleSpeech(){
   const entries=state.dialogue||[];
   const last=entries.findIndex(entry=>entry.id===battleSpeechLastId);
@@ -3924,7 +3982,7 @@ function render(){
     return;
   }
   panel.replaceChildren(tab==='battle'?battlePanel():tab==='character'?character():cards());
-  if(tab==='battle')syncBattleSpeech();
+  if(tab==='battle'){syncBattleSpeech();syncPassiveVisuals();}
   if(tab==='battle'&&state.storyOpening&&state.battle)
     panel.prepend(button('대화창에서 장면 진행',openDialogue,true));
   paperVisuals();

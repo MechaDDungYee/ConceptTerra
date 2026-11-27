@@ -370,6 +370,10 @@ export function characterCombatStats(stats=[]){
 
 export const maxStatusStacks = 999;
 const basicStackDefinitions = {
+  '본능':{cap:20,endDecay:0,description:'수치 1당 가하는 피해가 1% 증가합니다. 턴 종료에 10회당 다음 턴 이동력 1을 얻습니다.'},
+  '탐닉':{cap:3,description:'보유 중 기본 공격으로 적에게 부여하는 출혈 위력과 횟수가 1 증가합니다. 적을 행동 불가로 만들거나 처치하면 턴당 3회까지 정신력 5를 회복합니다. 이미 정신력이 최대라면 다음 턴 위력과 이동력이 각각 3 증가합니다.'},
+  '출혈':{when:'turnEnd',damage:'piercingFixed',durationDamage:true,description:'턴 종료에 출혈 위력만큼 보호막을 관통하는 고정 피해를 받고, 횟수가 1 줄어듭니다. 위력은 횟수가 모두 사라질 때까지 유지됩니다.'},
+  '심상 출혈':{when:'turnEnd',damage:'mental',durationDamage:true,description:'턴 종료에 심상 출혈 위력만큼 정신 피해를 받고, 횟수가 1 줄어듭니다. 위력은 횟수가 모두 사라질 때까지 유지됩니다.'},
   '침식':{when:'turnEnd',damage:'physical',description:'턴 종료마다 총 중첩 위력만큼 물리 피해를 받습니다.'},
   '심상 균열':{when:'turnEnd',damage:'mental',description:'턴 종료마다 총 중첩 위력만큼 정신 피해를 받습니다.'},
   '골절':{when:'struck',damage:'physical',description:'적의 타격에 맞을 때마다 총 중첩 위력만큼 추가 물리 피해를 받습니다.'},
@@ -412,7 +416,7 @@ const basicStackDefinitions = {
   }]}]))
 };
 export const basicStacks=Object.fromEntries(Object.entries(basicStackDefinitions).map(([name,trait])=>
-  [name,{...trait,endDecay:1}]));
+  [name,{endDecay:1,...trait}]));
 export const legacyCriticalStackEffects=['critStacks','critSpend','critRemove','critPerSpent'];
 export const maxStackPotency = 999;
 export function stackPotency(unit,tag){
@@ -648,6 +652,22 @@ export const deckCopyLimit = 3;
 export const cardFileFormat='conceptterra-card-library';
 export const stackFileFormat='conceptterra-stacks';
 export const passiveFileFormat='conceptterra-passives';
+export const innatePassiveBlocks={
+  igyeolCraving:{
+    opening:["전투 시작 · 잃은 체력에 따른 위력",{"lostStep":["잃은 체력 간격 (%)",20,1,100],"power":["간격당 위력",3,0,99],"max":["최대 위력",12,0,999]}],
+    instinct:["본능 획득",{"clash":["합 시작",3,0,20],"hit":["기본 공격 적중",1,0,20],"bleed":["출혈 피해",1,0,20],"bonus":["낮은 체력의 추가 획득",1,0,20],"hp":["낮은 체력 기준 (%)",50,0,100],"kill":["적 처치",5,0,20],"turnCap":["턴당 최대 획득",10,1,20]}],
+    recovery:["출혈 생존 · 첫 턴과 행동 불가 해제",{"floor":["출혈 피해 후 최소 체력",1,1,999],"frenzy":["탐닉 획득",3,0,3],"bleedCount":["출혈 횟수 획득",3,0,99]}]
+  },
+  igyeolIndulgence:{
+    guard:["치명 피해 방지 · 다음 턴 회복",{"recover":["기본 회복률 (%)",20,0,100],"perPower":["출혈 위력당 추가 회복률 (%p)",1,0,100]}],
+    bleed:["탐닉 보유 · 기본 공격 출혈 강화",{"power":["추가 출혈 위력",1,0,99],"count":["추가 출혈 횟수",1,0,99]}],
+    reward:["탐닉 보유 · 행동 불가 부여 또는 처치",{"mind":["정신력 회복",5,0,100],"power":["최대 정신력일 때 다음 턴 위력",3,0,99],"move":["최대 정신력일 때 다음 턴 이동력",3,0,7],"turnCap":["턴당 최대 발동 횟수",3,1,20]}]
+  }
+};
+export function innatePassiveDefaults(kind,block){
+  return Object.fromEntries(Object.entries(innatePassiveBlocks[kind][block][1]).map(([key,[,value]])=>[key,value]));
+}
+export const conceptToolFileFormat='conceptterra-concept-tools';
 export const characterFileFormat='conceptterra-character';
 export const maxCardFileBytes=1_200_000;
 

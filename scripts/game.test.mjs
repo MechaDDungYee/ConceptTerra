@@ -3082,11 +3082,15 @@ test('craving adds opening stacks and grants instinct when nonlethal bleeding hu
   assert.equal(livingForm(f).stacks['탐닉'],3);
   assert.equal(livingForm(f).stacks['출혈'],3);
   assert.ok(f.state.battle.passiveVisuals.some(event=>event.unit===f.state.me&&event.name==='갈망'));
-  configureBattle(f,(b,self)=>{Object.assign(self,{hand:[id],hp:3});b.units.enemy.blockedRounds=4;});
+  configureBattle(f,(b,self)=>{Object.assign(self,{hand:[id],hp:7});b.units.enemy.blockedRounds=4;});
   await f.act('plan',{card:id,targets:[]});
   await f.act('round');
-  assert.equal(livingForm(f).hp,1);
+  assert.equal(livingForm(f).hp,5);
   assert.equal(livingForm(f).stacks['본능'],2);
+  configureBattle(f,(b,self)=>{self.hp=3;});
+  await f.act('plan',{});
+  await f.act('round');
+  assert.equal(livingForm(f).hp,3);
 });
 
 test('indulgence nullifies once, holds at one and recovers with remaining bleed power',async()=>{

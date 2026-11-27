@@ -677,7 +677,7 @@ const innatePassiveBlocks={
   igyeolCraving:{
     opening:["전투 시작 · 잃은 체력에 따른 위력",{"lostStep":["잃은 체력 간격 (%)",20,1,100],"power":["간격당 위력",3,0,99],"max":["최대 위력",12,0,999]}],
     instinct:["본능 획득",{"clash":["합 시작",3,0,20],"hit":["기본 공격 적중",1,0,20],"bleed":["출혈 피해",1,0,20],"bonus":["낮은 체력의 추가 획득",1,0,20],"hp":["낮은 체력 기준 (%)",50,0,100],"kill":["적 처치",5,0,20],"turnCap":["턴당 최대 획득",10,1,20]}],
-    recovery:["출혈 생존 · 첫 턴과 행동 불가 해제",{"floor":["출혈 피해 후 최소 체력",1,1,999],"frenzy":["탐닉 획득",3,0,3],"bleedCount":["출혈 횟수 획득",3,0,99]}]
+    recovery:["출혈 생존 · 첫 턴과 행동 불가 해제",{"floor":["출혈 피해 후 최소 체력",5,1,999],"frenzy":["탐닉 획득",3,0,3],"bleedCount":["출혈 횟수 획득",3,0,99]}]
   },
   igyeolIndulgence:{
     guard:["치명 피해 방지 · 다음 턴 회복",{"recover":["기본 회복률 (%)",20,0,100],"perPower":["출혈 위력당 추가 회복률 (%p)",1,0,100]}],
@@ -703,12 +703,26 @@ function migrateIndulgenceRecovery(passive){
     ...passive,effects,notes:passive.notes?.replace(oldIndulgenceText,newIndulgenceText)
   };
 }
+function migrateCravingBleedFloor(passive){
+  const oldText='출혈로 체력이 1 아래로 내려가지 않으며';
+  const oldDescription=passive.notes?.includes(oldText);
+  if(passive.name!=='갈망'||(!oldDescription&&!passive.effects.some(effect=>
+    effect?.kind==='stack'&&effect.tag==='본능'&&effect.when==='clash')))return passive;
+  const effects=passive.effects.map(effect=>effect?.kind==='damageFloor'&&effect.when==='beforeBleedHealthDamage'&&
+    effect.to==='self'&&!effect.condition&&!effect.flow?.length&&
+    effect.amountExpr?.type==='number'&&effect.amountExpr.value===1?
+    {...effect,amountExpr:{type:'number',value:5}}:effect);
+  if(!oldDescription&&effects.every((effect,index)=>effect===passive.effects[index]))return passive;
+  return {...passive,effects,...(oldDescription?{
+    notes:passive.notes.replace(oldText,'출혈 피해로 체력이 5 미만으로 내려가지 않으며')
+  }:{})};
+}
 export function migrateHanPassives(passive){
   const types=Object.entries(innatePassiveBlocks);
   const legacy=types.find(([kind])=>kind===passive.innate||
     passive.effects.some(effect=>effect?.kind===kind||Object.keys(innatePassiveBlocks[kind]).some(
       block=>effect?.kind===kind+block[0].toUpperCase()+block.slice(1))));
-  if(!legacy)return migrateIndulgenceRecovery(passive);
+  if(!legacy)return migrateIndulgenceRecovery(migrateCravingBleedFloor(passive));
   const [kind,blocks]=legacy;
   const isLegacy=effect=>effect?.kind===kind||Object.keys(blocks).some(
     block=>effect?.kind===kind+block[0].toUpperCase()+block.slice(1));
@@ -778,7 +792,8 @@ export function migrateHanPassives(passive){
     }
   }
   const {innate,...rest}=passive;
-  return {...rest,effects,...(kind==='igyeolIndulgence'&&rest.notes?{notes:rest.notes.replace(oldIndulgenceText,newIndulgenceText)}:{})};
+  return migrateCravingBleedFloor({...rest,effects,...
+    (kind==='igyeolIndulgence'&&rest.notes?{notes:rest.notes.replace(oldIndulgenceText,newIndulgenceText)}:{})});
 }
 export const conceptToolFileFormat='conceptterra-concept-tools';
 export const characterFileFormat='conceptterra-character';

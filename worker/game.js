@@ -592,6 +592,7 @@ function gameStackTrait(input,owned){
   }
   const normalized=effects.length?gamePassive({name:input.name,effects},'stack',owned,true).effects:[];
   const flavor=gameText(input.flavor,300);
+  const description=gameText(input.description,300);
   const holdLimits={};
   for(const [key,max] of [['holdCount',maxStatusStacks],['holdPower',maxStatusStacks*maxStackPotency]]){
     if(input[key]==null)continue;
@@ -601,12 +602,12 @@ function gameStackTrait(input,owned){
   const stackAxesMode=['both','power','count'].includes(input.stackAxesMode)?input.stackAxesMode:'both';
   const classification=input.classification??'neutral';
   if(!Object.hasOwn(stackClasses,classification))gameFail('중첩 분류를 선택하세요.');
-  return {name:input.name,stackAxesMode,classification,...gameVisibility(input),...(flavor?{flavor}:{}),...holdLimits,gainLimits:gameStackGainLimits(input.gainLimits),effects:normalized.map((effect,index)=>({...effect,
+  return {name:input.name,stackAxesMode,classification,...gameVisibility(input),...(flavor?{flavor}:{}),...(description?{description}:{}),...holdLimits,gainLimits:gameStackGainLimits(input.gainLimits),effects:normalized.map((effect,index)=>({...effect,
     ...(effects[index].scaleStack==='count'?{scaleStack:'count'}:{})
   }))};
 }
-function gameUpgradeStackTrait({name,effects,critical,flavor,gainLimits,holdCount,holdPower,stackAxesMode,classification,...visibility}){
-  const entry={name,effects,...(classification?{classification}:{}),...(stackAxesMode?{stackAxesMode}:{}),...gameVisibility(visibility),...(flavor?{flavor}:{}),...(gainLimits?{gainLimits}:{}),
+function gameUpgradeStackTrait({name,effects,critical,flavor,description,gainLimits,holdCount,holdPower,stackAxesMode,classification,...visibility}){
+  const entry={name,effects,...(classification?{classification}:{}),...(stackAxesMode?{stackAxesMode}:{}),...gameVisibility(visibility),...(flavor?{flavor}:{}),...(description?{description}:{}),...(gainLimits?{gainLimits}:{}),
     ...(holdCount?{holdCount}:{}),...(holdPower?{holdPower}:{})};
   if(!critical)return entry;
   return {...entry,effects:[...effects,{when:'held',kind:'critChance',amount:critical,to:'self',scaleStack:'count'}]};

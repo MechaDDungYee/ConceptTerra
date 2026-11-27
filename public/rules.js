@@ -379,7 +379,7 @@ export function characterCombatStats(stats=[]){
 export const maxStatusStacks = 999;
 const basicStackDefinitions = {
   '본능':{cap:20,endDecay:0,description:'수치 1당 가하는 피해가 1% 증가합니다. 턴 종료에 10회당 다음 턴 이동력 1을 얻습니다.'},
-  '탐닉':{cap:3,description:'보유 중 기본 공격으로 적에게 부여하는 출혈 위력과 횟수가 1 증가합니다. 적을 행동 불가로 만들거나 처치하면 턴당 3회까지 정신력 5를 회복합니다. 이미 정신력이 최대라면 다음 턴 위력과 이동력이 각각 3 증가합니다.'},
+  '탐닉':{cap:3,description:'보유 중 기본 공격으로 적에게 부여하는 출혈 위력과 횟수가 1 증가합니다. 적을 행동 불가로 만들거나 처치하면 턴당 3회까지 정신력 5를 회복합니다. 발동 직전 정신력이 100 이상이면 추가로 다음 턴 위력과 이동력이 각각 3 증가합니다.'},
   '출혈':{when:'turnEnd',damage:'piercingFixed',durationDamage:true,description:'턴 종료에 출혈 위력만큼 보호막을 관통하는 고정 피해를 받고, 횟수가 1 줄어듭니다. 위력은 횟수가 모두 사라질 때까지 유지됩니다.'},
   '심상 출혈':{when:'turnEnd',damage:'mental',durationDamage:true,description:'턴 종료에 심상 출혈 위력만큼 정신 피해를 받고, 횟수가 1 줄어듭니다. 위력은 횟수가 모두 사라질 때까지 유지됩니다.'},
   '침식':{when:'turnEnd',damage:'physical',description:'턴 종료마다 총 중첩 위력만큼 물리 피해를 받습니다.'},
@@ -688,12 +688,27 @@ const innatePassiveBlocks={
 export function innatePassiveDefaults(kind,block){
   return Object.fromEntries(Object.entries(innatePassiveBlocks[kind][block][1]).map(([key,[,value]])=>[key,value]));
 }
+const oldIndulgenceText='이미 최대 정신력이면 다음 턴 위력과 이동력을 3씩 얻습니다.';
+const newIndulgenceText='발동 직전 정신력이 100 이상이면 추가로 다음 턴 위력과 이동력을 3씩 얻습니다.';
+function migrateIndulgenceRecovery(passive){
+  const effects=passive.effects.map(effect=>{
+    const gate=effect?.flow?.at(-1);
+    if(effect?.kind!=='mind'||effect.when!=='enemyStopped'||effect.limitGroup!=='행동 불가·처치 보상'||
+      gate?.kind!=='if'||gate.branch!=='else'||gate.test?.type!=='compare'||gate.test.op!=='gte'||
+      gate.test.left?.type!=='stat'||gate.test.left.stat!=='selfMind'||
+      gate.test.right?.type!=='number'||gate.test.right.value!==100)return effect;
+    return {...effect,flow:effect.flow.slice(0,-1)};
+  });
+  return effects.every((effect,index)=>effect===passive.effects[index])?passive:{
+    ...passive,effects,notes:passive.notes?.replace(oldIndulgenceText,newIndulgenceText)
+  };
+}
 export function migrateHanPassives(passive){
   const types=Object.entries(innatePassiveBlocks);
   const legacy=types.find(([kind])=>kind===passive.innate||
     passive.effects.some(effect=>effect?.kind===kind||Object.keys(innatePassiveBlocks[kind]).some(
       block=>effect?.kind===kind+block[0].toUpperCase()+block.slice(1))));
-  if(!legacy)return passive;
+  if(!legacy)return migrateIndulgenceRecovery(passive);
   const [kind,blocks]=legacy;
   const isLegacy=effect=>effect?.kind===kind||Object.keys(blocks).some(
     block=>effect?.kind===kind+block[0].toUpperCase()+block.slice(1));
@@ -759,11 +774,11 @@ export function migrateHanPassives(passive){
       const options=side=>({flow:[...branch(1,indulgent),...branch(2,full,side)],limit,limitGroup:'행동 불가·처치 보상'});
       add('enemyStopped','focus',reward.power,{...options('then'),focusDelay:1});
       add('enemyStopped','nextMove',reward.move,options('then'));
-      add('enemyStopped','mind',reward.mind,options('else'));
+      add('enemyStopped','mind',reward.mind,{flow:branch(1,indulgent),limit,limitGroup:'행동 불가·처치 보상'});
     }
   }
   const {innate,...rest}=passive;
-  return {...rest,effects};
+  return {...rest,effects,...(kind==='igyeolIndulgence'&&rest.notes?{notes:rest.notes.replace(oldIndulgenceText,newIndulgenceText)}:{})};
 }
 export const conceptToolFileFormat='conceptterra-concept-tools';
 export const characterFileFormat='conceptterra-character';

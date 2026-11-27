@@ -180,17 +180,19 @@ function stackManager(){
     const classification=select('stackClassification',Object.entries(stackClasses),trait?.classification||'neutral');
     const holdCount=input('holdCount',trait?.holdCount??'','number',{min:1,max:maxStatusStacks,placeholder:'기본 한도'});
     const holdPower=input('holdPower',trait?.holdPower??'','number',{min:1,max:maxStatusStacks*maxStackPotency,placeholder:'제한 없음'});
+    const description=area('stackDescription',trait?.description||'',300);
     const flavor=area('stackFlavor',trait?.flavor||'',300);
+    description.oninput=()=>{draftDirty=true;};
     flavor.oninput=()=>{draftDirty=true;};
     traitForm.append(
       note('‘보유 시’ 효과는 중첩이 있는 동안 적용되고, 중첩이 사라지면 해제돼요. 설정은 다음 전투부터 반영돼요.'),
-      field('중첩 플레이버 텍스트',flavor),
+      field('중첩 설명',description),field('중첩 플레이버 텍스트',flavor),
       field('중첩 분류',classification),field('사용할 중첩 수치',axesMode),field('최대 보유 위력 합계',holdPower),field('최대 보유 횟수',holdCount),
       note('보유 중인 중첩의 위력 합계와 횟수를 제한해요. 소모하면 보유 한도에 다시 여유가 생겨요.'),
       limits,workspace.node,submit('중첩 저장'));
     traitForm.onsubmit=async event=>{
       event.preventDefault();
-      if(await send('stackEdit',{name:chosen,flavor:flavor.value,
+      if(await send('stackEdit',{name:chosen,description:description.value,flavor:flavor.value,
         classification:classification.value,stackAxesMode:axesMode.value,holdCount:holdCount.value===''?null:Number(holdCount.value),holdPower:holdPower.value===''?null:Number(holdPower.value),
         gainLimits:Object.fromEntries(
         [...limits.querySelectorAll('input')].filter(control=>control.value!=='').map(control=>[control.name,Number(control.value)])),effects:workspace.rows()}))draftDirty=false;
@@ -201,7 +203,7 @@ function stackManager(){
   catalogue.append(el('summary','기본 키워드와 부 키워드'));
   for(const [name,trait] of Object.entries(basicStacks)){
     const entry=el('details');
-    entry.append(el('summary',name+(trait.sub?' · 부 키워드':'')),...basicStackInfo(trait).map(note));
+    entry.append(el('summary',name+(trait.sub?' · 부 키워드':'')),...stackDescription(trait));
     catalogue.append(entry);
   }
   root.append(el('summary','중첩 관리'),form,characterFileControls('stack',false,!names.length),list,picker,editor,catalogue);
@@ -293,12 +295,7 @@ function characterPassives(profile){
     const title=el('div',undefined,{class:'row'});
     title.append(el('strong',passive.name),el('span',passive.enabled?'장착 중':'해제됨',{class:'tag'}));
     card.append(title);
-    if(passive.notes)card.append(note(passive.notes));
-    if(passive.flavor)card.append(flavorText(passive.flavor));
-    for(const effect of passive.effects){
-      card.append(note(effectConditionText(effect)+effectTiming(effect)+' · '+effectSentence(effect)));
-      if(effect.flavor)card.append(flavorText(effect.flavor));
-    }
+    card.append(...authoredEffects(passive));
     const actions=el('div',undefined,{class:'row'});
     actions.append(button('편집',()=>open(passive.id)),button(passive.enabled?'해제':'장착',()=>send('passiveToggle',{id:passive.id})),
       button('복제',()=>send('passiveClone',{id:passive.id})),
@@ -319,13 +316,8 @@ function characterPassives(profile){
   for(const entry of shared){
     const item=el('article',undefined,{class:'passive-entry stack'});
     item.append(el('strong',entry.passive.name),note(entry.author+' 공유'));
-    if(entry.passive.notes)item.append(note(entry.passive.notes));
-    if(entry.passive.flavor)item.append(flavorText(entry.passive.flavor));
+    item.append(...authoredEffects(entry.passive,entry.included));
     if(entry.included.length)item.append(note('참조 카드 · '+entry.included.map(card=>card.name).join(', ')));
-    for(const effect of entry.passive.effects){
-      item.append(note(effectConditionText(effect,entry.included)+effectTiming(effect)+' · '+effectSentence(effect,entry.included)));
-      if(effect.flavor)item.append(flavorText(effect.flavor));
-    }
     const imported=list.some(passive=>passive.sharedFrom===entry.id);
     const action=entry.owner===state.me
       ?button('공유 해제',()=>send('passiveUnshare',{id:entry.id}))
@@ -373,9 +365,7 @@ function characterConceptTools(profile){
     const title=el('div',undefined,{class:'row'});
     title.append(el('strong',tool.name),el('span',tool.enabled?'장착 중':'미장착',{class:'tag'}));
     card.append(title);
-    if(tool.notes)card.append(note(tool.notes));
-    if(tool.flavor)card.append(flavorText(tool.flavor));
-    for(const effect of tool.effects)card.append(note(effectConditionText(effect)+effectTiming(effect)+' · '+effectSentence(effect)));
+    card.append(...authoredEffects(tool));
     const actions=el('div',undefined,{class:'row'});
     actions.append(button('편집',()=>open(tool.id)),button(tool.enabled?'해제':'장착',()=>send('conceptToolToggle',{id:tool.id})),
       button('이 도구 다운로드',()=>downloadCharacterFile('conceptTool',tool.id)),
@@ -520,19 +510,33 @@ function basicStackInfo(trait){
   if(trait.descriptionOnly)return [trait.description];
   return [
     ...(trait.description?[trait.description]:[]),
-    ...(trait.effects||[]).map(stackEffectText),
+    ...(trait.effects||[]).map(effect=>effectTiming(effect)+' · '+stackEffectText(effect)),
     ...(trait.cap&&!trait.description?.includes('최대')?['최대 '+trait.cap+'회 보유']:[]),
     ...(trait.endDecay?['턴 종료 효과 처리 후 · 보유 횟수 '+trait.endDecay+' 감소']:[])
   ];
 }
+function stackDescription(trait){
+  const limits=trait.descriptionOnly?[]:[
+    ...(trait.cap&&!trait.description?.includes('최대')?['최대 '+trait.cap+'회 보유']:[]),
+    ...(trait.endDecay?['턴 종료 효과 처리 후 · 보유 횟수 '+trait.endDecay+' 감소']:[])
+  ];
+  return [
+    ...(trait.description?[el('p',trait.description,{class:'authored-description'})]:[]),
+    ...(trait.flavor?[flavorText(trait.flavor)]:[]),
+    ...effectDetails(trait.descriptionOnly?[]:trait.effects||[],{
+      render:effect=>el('li',stackEffectText(effect)),
+      extra:limits
+    })
+  ];
+}
 function stackEffectText(effect){
   if(effect.when==='held'&&effect.kind==='shieldConversion'){
-    return '보유 시 · 자신의 방어막이 막은 피해의 중첩당 '+effect.amount+'%를 '+shieldConversionOutputs[effect.leechRecovery]+'으로 변환';
+    return '자신의 방어막이 막은 피해의 중첩당 '+effect.amount+'%를 '+shieldConversionOutputs[effect.leechRecovery]+'으로 변환';
   }
   if(effect.when==='held'&&effect.kind==='lifeSteal'){
-    return '보유 시 · 자신이 입힌 '+lifeStealDamageTypes[effect.leechDamage]+'의 중첩당 '+effect.amount+'%만큼 '+lifeStealRecoveryResources[effect.leechRecovery]+' 회복';
+    return '자신이 입힌 '+lifeStealDamageTypes[effect.leechDamage]+'의 중첩당 '+effect.amount+'%만큼 '+lifeStealRecoveryResources[effect.leechRecovery]+' 회복';
   }
-  return effectTiming(effect)+' · '+effectSentence(effect)+(effect.scaleStack==='count'?' · 보유 중첩 수를 곱함':'');
+  return effectSentence(effect)+(effect.scaleStack==='count'?' · 보유 중첩 수를 곱함':'');
 }
 function effectSentence(e,extra=[]){
   if(e.publicLabel)return e.publicLabel;
@@ -642,7 +646,7 @@ function effectSentence(e,extra=[]){
   const resource=e.scaleDiscard?'손패':e.scaleResource==='mind'?'정신력':'체력';
   const paymentText=payment?' · '+(payment.mode==='percent'?paymentBase+'의 '+payment.amount+'%':resource+' '+payment.amount+(e.scaleDiscard?'장':''))+' 소비':'';
   const tuning=Object.entries(effectSettings[e.kind]||{})
-    .map(([key,[label,defaultValue]])=>label+' '+(e[key]??defaultValue)).join(' · ');
+    .map(([key,[label,defaultValue]])=>label+' '+(e.numberExprs?.[key]?describeValue(e.numberExprs[key]):e[key]??defaultValue)).join(' · ');
   let summary=(tuning?text+' · '+tuning:text)+paymentText;
   if(stackGrantEffects.includes(e.kind)){
     if(!e.stackAxes&&(e.stackPower||e.kind==='stack'))summary+=' · 1회당 위력 '+(e.stackPower||1);
@@ -674,6 +678,58 @@ function effectConditionText(e,extra=[]){
   const condition=e.condition==='stack'?(e.conditionStackTag||e.tag||'중첩')+' '+e.threshold+' 이상':effectConditions[e.condition];
   const threshold=e.condition==='stack'||flagConditions.includes(e.condition)?'':' '+e.threshold;
   return flow+'['+condition+threshold+'] ';
+}
+function effectConditionKey(effect){
+  const canonical=value=>Array.isArray(value)?value.map(canonical):
+    value&&typeof value==='object'?Object.fromEntries(Object.keys(value).sort().map(key=>[key,canonical(value[key])])):value;
+  const timing=['when','hitIndex','reactionRounds','durationPolicy','durationCap'];
+  const condition=['condition','threshold','thresholdExpr','conditionCardId','conditionStackTag','conditionScan',
+    'zoneCard','zoneOwner','zoneCardId','zoneCardName','zoneOwnerName'];
+  const fields=Object.fromEntries([...timing,...condition].map(key=>[key,effect[key]])
+    .filter(([key,value])=>value!=null&&value!==''&&!(key==='threshold'&&!effect.condition)&&
+      !(value===0&&['hitIndex','reactionRounds','durationCap'].includes(key))&&!(key==='durationPolicy'&&value==='default')));
+  return JSON.stringify(canonical({...fields,
+    stackCondition:effect.condition==='stack'?effect.conditionStackTag||effect.tag:null,
+    numericTiming:Object.fromEntries(['threshold','durationCap','reactionRounds'].filter(key=>effect.numberExprs?.[key])
+      .map(key=>[key,effect.numberExprs[key]])),
+    flow:(effect.flow||[]).map(({id,...step})=>step)
+  }));
+}
+function effectDetails(rows,{cards=[],render,renderHeading,extra=[]}={}){
+  if(!rows.length&&!extra.length)return [];
+  const disclosure=el('details',undefined,{class:'effect-details'});
+  disclosure.append(el('summary','상세 효과'));
+  const groups=new Map();
+  for(const effect of rows){
+    const key=effectConditionKey(effect);
+    if(!groups.has(key))groups.set(key,[]);
+    groups.get(key).push(effect);
+  }
+  for(const entries of groups.values()){
+    const first=entries[0];
+    const label=effectConditionText(first,cards)+effectTiming(first);
+    const heading=renderHeading?renderHeading(label):el('strong',label);
+    const list=el('ul',undefined,{class:'effect-detail-list'});
+    for(const effect of entries){
+      const line=render?render(effect):el('li',effectSentence(effect,cards));
+      if(!render&&effect.flavor)line.append(flavorText(effect.flavor));
+      list.append(line);
+    }
+    disclosure.append(heading,list);
+  }
+  if(extra.length){
+    const list=el('ul',undefined,{class:'effect-detail-list'});
+    list.append(...extra.map(line=>el('li',line)));
+    disclosure.append(list);
+  }
+  return [disclosure];
+}
+function authoredEffects(item,cards=[]){
+  return [
+    ...(item.notes?[el('p',item.notes,{class:'authored-description'})]:[]),
+    ...(item.flavor?[flavorText(item.flavor)]:[]),
+    ...effectDetails(item.effects||[],{cards})
+  ];
 }
 function readEffect(row){
   const controls=[...row.querySelectorAll('[name]'),...(row.amountPart?.querySelectorAll('[name]')||[])];
@@ -1282,7 +1338,7 @@ function cardKeywordHelp(preview){
   popup.addEventListener('toggle',()=>{
     if(!popup.matches(':popover-open'))active?.setAttribute('aria-expanded','false');
   });
-  const keyword=(name,lines,kind='effect',flavor='')=>{
+  const keyword=(name,content,kind='effect')=>{
     const trigger=button(name,()=>{
       if(active===trigger&&popup.matches(':popover-open')){
         popup.hidePopover();
@@ -1291,7 +1347,7 @@ function cardKeywordHelp(preview){
       active?.setAttribute('aria-expanded','false');
       active=trigger;
       title.textContent=name;
-      description.replaceChildren(...(flavor?[flavorText(flavor)]:[]),...lines.map(line=>el('p',line)));
+      description.replaceChildren(...content().map(line=>typeof line==='string'?el('p',line):line));
       description.scrollTop=0;
       if(!popup.matches(':popover-open'))popup.showPopover({source:trigger});
       trigger.setAttribute('aria-expanded','true');
@@ -1352,31 +1408,31 @@ function renderCardFace(preview,card,ownerStacks){
     for(const match of text.matchAll(matches)){
       const [name]=match;
       const trait=definitions.get(name);
-      const lines=trait?basicStackInfo(trait):[];
-      const details=lines.length||trait?.flavor?[...new Set(lines)]:['등록된 중첩 효과 설명이 없습니다.'];
-      node.append(text.slice(start,match.index),keyword(name,details,'stack-tag',trait?.flavor));
+      node.append(text.slice(start,match.index),keyword(name,
+        ()=>trait?stackDescription(trait):['등록된 중첩 효과 설명이 없습니다.'],'stack-tag'));
       start=match.index+name.length;
     }
     node.append(text.slice(start));
     return node;
   };
-  for(const hint of card.publicHints||[])description.append(inline(note(''),hint));
-  if(card.revealHidden?.includes('effects'))description.append(note('효과는 관찰이 쌓이면 열립니다.'));
-  for(const effect of rows){
-    const line=el('p',undefined,{class:'forge-effect'});
-    const phase=effectConditionText(effect)+effectTiming(effect);
-    const name=effects[effect.kind]||(effect.publicLabel?'고유 효과':effect.kind);
-    const text=effectSentence(effect);
-    const help=explainCardEffect(effect);
-    line.append(inline(el('b'),phase),help?keyword(name,[help]):el('span',name),inline(el('span'),text));
-    if(effect.flavor)line.append(inline(flavorText(''),effect.flavor));
-    description.append(line);
-  }
-  if(card.flavor)description.prepend(inline(flavorText(''),card.flavor));
+  if(notes)description.append(inline(el('p',undefined,{class:'authored-description'}),notes));
+  if(card.flavor)description.append(inline(flavorText(''),card.flavor));
   for(const [index,text] of (card.hitFlavors||[]).entries()){
     if(text)description.append(inline(flavorText(''),(index+1)+'타 · '+text));
   }
-  if(notes)description.append(inline(el('p',undefined,{class:'notice minor forge-notes'}),notes));
+  for(const hint of card.publicHints||[])description.append(inline(note(''),hint));
+  if(card.revealHidden?.includes('effects'))description.append(note('효과는 관찰이 쌓이면 열립니다.'));
+  description.append(...effectDetails(rows,{
+    renderHeading:label=>inline(el('strong'),label),
+    render:effect=>{
+      const line=el('li',undefined,{class:'forge-effect'});
+      const name=effects[effect.kind]||(effect.publicLabel?'고유 효과':effect.kind);
+      const help=explainCardEffect(effect);
+      line.append(help?keyword(name,()=>[help]):el('span',name),inline(el('span'),effectSentence(effect)));
+      if(effect.flavor)line.append(inline(flavorText(''),effect.flavor));
+      return line;
+    }
+  }));
   if(description.childElementCount)body.append(description);
   preview.replaceChildren(art,body,popup);
 }
@@ -1779,7 +1835,7 @@ function cards(){
     field('저지불가',input('unstoppable','1','checkbox',{checked:!!c.unstoppable,'aria-describedby':'unstoppable-guide'}),'inline'),
     el('p','합에서 패배해도 전투를 계속할 수 있으면 최소 위력으로 공격해요.',{id:'unstoppable-guide',class:'notice minor full'}),
     field('카드 이미지',input('image','','file',{accept:'image/png,image/jpeg,image/webp'})),
-    field('카드 플레이버 텍스트',area('flavor',c.flavor||'',300),'full'),field('GM 판정 메모',area('notes',c.notes||'',300),'full'));
+    field('카드 플레이버 텍스트',area('flavor',c.flavor||'',300),'full'),field('카드 설명',area('notes',c.notes||'',300),'full'));
   if(state.manager){
     const secret=input('gmOnly','1','checkbox');
     secret.checked=c.gmOnly===true;
@@ -2473,9 +2529,8 @@ function unitIntelInspection(unit){
     const {popup,keyword}=cardKeywordHelp(area);
     for(const item of keywords){
       const {name,trait}=item;
-      const lines=trait?basicStackInfo(trait):[];
-      const rules=lines.length||trait?.flavor?[...new Set(lines)]:['등록된 키워드 효과 설명이 없어요.'];
-      const trigger=formatKeywordBadge(keyword(name,rules,'stack-tag',trait?.flavor),item);
+      const trigger=formatKeywordBadge(keyword(name,
+        ()=>trait?stackDescription(trait):['등록된 키워드 효과 설명이 없어요.'],'stack-tag'),item);
       trigger.dataset.activeKeyword=name;
       trigger.append(el('span',name,{class:'active-keyword-name'}));
       list.append(trigger);
@@ -2497,9 +2552,7 @@ function unitIntelInspection(unit){
     for(const passive of info.passives){
       const detail=el('div',undefined,{class:'stack'});
       detail.append(el('strong',passive.name));
-      if(passive.flavor)detail.append(flavorText(passive.flavor));
-      if(passive.notes)detail.append(note(passive.notes));
-      for(const effect of passive.effects||[])detail.append(note(effectConditionText(effect)+effectTiming(effect)+' · '+effectSentence(effect)));
+      detail.append(...authoredEffects(passive));
       passives.append(detail);
     }
     if(!info.passives.length)passives.append(note('공개된 패시브가 없어요.'));
@@ -2513,8 +2566,7 @@ function unitIntelInspection(unit){
       '한 번에 최대 체력의 25% 이상 체력 피해를 받으면 −10',
       '카드의 정신력 소모, 정신 피해, 지속 정신 피해 적용'
     ]:[info.mind?.managed===false?'이 적은 정신 피해나 정신력 감소 효과를 받아도 정신력이 줄지 않습니다. 정신력 0으로 인한 붕괴도 발생하지 않습니다.':'공개된 조건이 없어요.'];
-    const mindConditions=kind=>(info.mind?.rules||[]).filter(effect=>effect.kind===kind)
-      .map(effect=>note(effectConditionText(effect)+effectTiming(effect)+' · '+effectSentence(effect)));
+    const mindConditions=kind=>effectDetails((info.mind?.rules||[]).filter(effect=>effect.kind===kind));
     content.append(passives,section('정신력 회복 조건',...recover.map(note),...mindConditions('mind')),
       section('정신력 감소 조건',...loss.map(note),...mindConditions('drain')));
   }else content.append(group('패시브',100),group('정신력 회복 조건',100),group('정신력 감소 조건',100));

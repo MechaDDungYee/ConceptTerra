@@ -3118,6 +3118,26 @@ test('indulgence nullifies once, holds at one and recovers with remaining bleed 
   assert.equal(livingForm(f).hp,0);
 });
 
+test('indulgence always attempts mind recovery and grants the bonus only when already at full mind',async()=>{
+  for(const mind of [90,99,100]){
+    const f=await fixture();
+    await f.act('passive',{passive:{name:'죽음 유예',innate:'igyeolIndulgence',enabled:true,effects:[]}});
+    const passive=f.state.profile.passives.at(-1);
+    const reward=passive.effects.find(effect=>effect.when==='enemyStopped'&&effect.kind==='mind');
+    assert.equal(reward.flow.length,1);
+    await f.act('card',{card:{name:'행동 불가 검증',role:'normal',power:'0',range:'0',target:'self',effects:[
+      {kind:'blockAction',when:'use',to:'allEnemies',amount:2}
+    ]}});
+    const id=f.state.profile.cards.find(card=>card.name==='행동 불가 검증').id;
+    await f.act('start',{solo:true,bots:0});
+    configureBattle(f,(b,self)=>Object.assign(self,{hand:[id],mind,stacks:{탐닉:1}}));
+    await f.act('plan',{card:id,targets:[]});
+    await f.act('round');
+    assert.equal(livingForm(f).mind,Math.min(100,mind+5));
+    assert.equal(livingForm(f).nextPower||0,mind===100?3:0);
+  }
+});
+
 test('bleeding keeps its full power until its last turn-end tick',async()=>{
   const f=await fixture();
   await f.act('card',{card:{name:'출혈 검증',role:'normal',power:'0',range:'0',target:'self',effects:[

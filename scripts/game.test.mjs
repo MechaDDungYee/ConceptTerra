@@ -3127,8 +3127,7 @@ test('indulgence always attempts mind recovery and grants the bonus only when al
     const f=await fixture();
     await f.act('passive',{passive:{name:'죽음 유예',innate:'igyeolIndulgence',enabled:true,effects:[]}});
     const passive=f.state.profile.passives.at(-1);
-    const reward=passive.effects.find(effect=>effect.when==='enemyStopped'&&effect.kind==='mind');
-    assert.equal(reward.flow.length,1);
+    assert.ok(!passive.effects.some(effect=>effect.when==='enemyStopped'));
     await f.act('card',{card:{name:'행동 불가 검증',role:'normal',power:'0',range:'0',target:'self',effects:[
       {kind:'blockAction',when:'use',to:'allEnemies',amount:2}
     ]}});
@@ -4448,7 +4447,7 @@ test('stack files preserve effects and limits, carry card dependencies, and reje
   assert.equal(all.status,200);
   await destination.act('stackImport',{file:all.body});
   const profile=destination.state.profile;
-  assert.deepEqual(profile.customStacks,['내보낼 표식','설정 없는 표식']);
+  assert.deepEqual(profile.customStacks,['내보낼 표식','설정 없는 표식','본능','탐닉','출혈','심상 출혈']);
   const trait=profile.stackTraits.find(item=>item.name==='내보낼 표식');
   assert.equal(trait.flavor,'기록');
   assert.equal(trait.stackAxesMode,'power');

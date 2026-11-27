@@ -3,7 +3,7 @@ import {blockWorkspace,describeFlow,describeValue,damageRecordEditor,combatScanE
 import {bindBattleBoardControls} from './battle-camera.js';
 import {accountPanel} from './account.js';
 import {conceptToolFileFormat} from './rules.js';
-import {passiveCombatEvents} from './rules.js';
+import {blockStackDefaults,passiveCombatEvents} from './rules.js';
 import {cardBodyKeywordTraits,cardKeywordPattern,encounterKeywordTraits,explainCardEffect} from './effect-help.js';
 import {battleVisualLimits,displacementOrigins,stackClassification} from './rules.js';
 import {gridCanAimTile,gridSize,gridValid,gridTileGroups,gridPoint,gridPaths,gridTravelCost,gridLineOfSight,gridCardInRange,gridCardHasReach,gridCardRangeLabel,gridTargetLimit,gridSplashTargets,gridShapeAt,rangeShapes,maxRangeX,maxRangeY,customRangeRadius,maxRangeRadius,gridRangeAt,collapseTargets} from './grid.js';
@@ -136,12 +136,12 @@ function updateStackControls(){
     list.replaceChildren(...(names.length?names.map(name=>el('span',name)):[el('small','등록한 중첩이 없어요.')]));
   }
   for(const control of panel.querySelectorAll('[data-stack-trait-select]'))fillStackTraitSelect(control);
-  for(const control of panel.querySelectorAll('[data-download-stacks]'))control.disabled=!state.profile.customStacks?.length;
+  for(const control of panel.querySelectorAll('[data-download-stacks]'))control.disabled=false;
 }
 function fillStackTraitSelect(control){
   const value=control.value;
   control.replaceChildren(el('option','효과를 편집할 중첩 선택',{value:''}),
-    ...(state.profile.customStacks||[]).map(name=>el('option',name,{value:name})));
+    ...[...new Set([...Object.keys(blockStackDefaults),...(state.profile.customStacks||[])])].map(name=>el('option',name,{value:name})));
   control.value=value;
 }
 function stackGainFields(values={}){
@@ -172,7 +172,7 @@ function stackManager(){
     editor.replaceChildren();
     const chosen=picker.value;
     if(!chosen)return;
-    const trait=state.profile.stackTraits?.find(item=>item.name===chosen);
+    const trait=state.profile.stackTraits?.find(item=>item.name===chosen)||blockStackDefaults[chosen];
     const workspace=effectWorkspace(trait?.effects||[],{passive:true,stack:true,onChange:()=>{draftDirty=true;}});
     const traitForm=el('form',undefined,{class:'stack'});
     const limits=stackGainFields(trait?.gainLimits);
@@ -203,10 +203,10 @@ function stackManager(){
   catalogue.append(el('summary','기본 키워드와 부 키워드'));
   for(const [name,trait] of Object.entries(basicStacks)){
     const entry=el('details');
-    entry.append(el('summary',name+(trait.sub?' · 부 키워드':'')),...stackDescription(trait));
+    entry.append(el('summary',name+(trait.sub?' · 부 키워드':'')),...stackDescription(blockStackDefaults[name]||trait));
     catalogue.append(entry);
   }
-  root.append(el('summary','중첩 관리'),form,characterFileControls('stack',false,!names.length),list,picker,editor,catalogue);
+  root.append(el('summary','중첩 관리'),form,characterFileControls('stack',false,false),list,picker,editor,catalogue);
   return root;
 }
 function character(){
@@ -782,7 +782,7 @@ function effectTiming(effect){
     (effect.durationPolicy?' · '+durationPolicies[effect.durationPolicy]:'')+(cap?' · 유지 상한 '+cap+'라운드':'');
 }
 function effectTimingAllowed(kind,when,scoped,passive,role){
-  if(!passive&&(Object.hasOwn(passiveCombatEvents,when)||['damageFloor','damageStasis','adjustStackGrant'].includes(kind)))return false;
+  if(!passive&&(Object.hasOwn(passiveCombatEvents,when)||['allDamageBonus','damageFloor','damageStasis','adjustStackGrant'].includes(kind)))return false;
   if(kind==='replaceCard')return when==='replace'&&!scoped;
   if(kind==='power'&&(planningTimings.includes(when)||cardZoneTimings.includes(when)))return false;
   if(passive)return passiveEffectKinds.includes(kind)&&passiveTimingsFor(kind).includes(when);
@@ -794,7 +794,7 @@ function effectTimingAllowed(kind,when,scoped,passive,role){
 }
 function effectWorkspace(initial,{scoped=false,passive=false,stack=false,role,mindKind,onChange}){
   const kinds=mindKind?[mindKind]:stack?passiveEffectKinds.filter(kind=>!['replaceCard','giveCard'].includes(kind)):passiveEffectKinds;
-  const allows=(kind,when)=>(!mindKind||kind===mindKind)&&(!stack||!Object.hasOwn(passiveCombatEvents,when))&&(when==='held'?stack&&heldStackEffectKinds.includes(kind):
+  const allows=(kind,when)=>(!mindKind||kind===mindKind)&&(when==='held'?stack&&heldStackEffectKinds.includes(kind):
     (!stack||kinds.includes(kind))&&effectTimingAllowed(kind,when,scoped,passive,role?.value));
   const events=Object.fromEntries(Object.entries(timings).filter(([when])=>(passive?
     kinds.some(kind=>allows(kind,when)):
@@ -1399,7 +1399,7 @@ function renderCardFace(preview,card,ownerStacks){
   const {popup,keyword}=cardKeywordHelp(preview);
   const description=el('div',undefined,{class:'forge-description',tabindex:0,role:'region','aria-label':'카드 설명'});
   const custom=ownerStacks??Object.fromEntries((state.profile?.stackTraits||[]).map(trait=>[trait.name,trait]));
-  const definitions=new Map(Object.entries({...encounterKeywordTraits,...basicStacks,...conceptStacks,...cardBodyKeywordTraits(card.id),...custom,...card.keywordDefinitions,
+  const definitions=new Map(Object.entries({...encounterKeywordTraits,...basicStacks,...conceptStacks,...blockStackDefaults,...cardBodyKeywordTraits(card.id),...custom,...card.keywordDefinitions,
     ...(card.concept?conceptStacks:{})}));
   const references=new Set(rows.flatMap(effectStackNames));
   const matches=cardKeywordPattern([...definitions.keys(),...references]);

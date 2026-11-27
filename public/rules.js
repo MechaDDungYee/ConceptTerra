@@ -667,6 +667,23 @@ export const innatePassiveBlocks={
 export function innatePassiveDefaults(kind,block){
   return Object.fromEntries(Object.entries(innatePassiveBlocks[kind][block][1]).map(([key,[,value]])=>[key,value]));
 }
+export const passiveReactionEvents={
+  battleStart:'전투 시작',
+  instinctEvents:'합 시작 · 기본 공격 적중 · 출혈 피해 · 적 처치',
+  bleedSurvivalEvents:'출혈 피해 · 첫 턴 시작 · 행동 불가 해제',
+  lethalDamage:'치명 피해 직전',
+  basicAttackBleed:'기본 공격으로 출혈 부여',
+  disableOrKill:'적 행동 불가 부여 · 적 처치'
+};
+const reactionEvents={
+  opening:'battleStart',instinct:'instinctEvents',recovery:'bleedSurvivalEvents',
+  guard:'lethalDamage',bleed:'basicAttackBleed',reward:'disableOrKill'
+};
+export const passiveReactions=Object.fromEntries(Object.entries(innatePassiveBlocks).flatMap(([legacyKind,blocks])=>
+  Object.entries(blocks).map(([block,[label,fields]])=>[
+    legacyKind+block[0].toUpperCase()+block.slice(1),
+    {legacyKind,block,label,fields,when:reactionEvents[block]}
+  ])));
 export const conceptToolFileFormat='conceptterra-concept-tools';
 export const characterFileFormat='conceptterra-character';
 export const maxCardFileBytes=1_200_000;

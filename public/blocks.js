@@ -153,7 +153,7 @@ function newTest(type,current){
 }
 
 export function blockWorkspace(config){
-  const {events,effects,families,initial,makeEffect,readEffect,available,defaultEffect,cardChoices,stackSelect,onChange}=config;
+  const {events,effects,families,initial,makeEffect,readEffect,available,defaultEffect,cardChoices,stackSelect,onChange,rootOnly=()=>false}=config;
   const root=create('section',null,'block-workspace');
   const tools=create('aside',null,'block-toolbox');
   const canvas=create('div',null,'block-canvas');
@@ -287,6 +287,10 @@ export function blockWorkspace(config){
       if(actionsFor([node]).some(child=>!available(readEffect(child.widget).kind,hat.when,readEffect(child.widget)))){
         status.textContent=messages.compatible;return;
       }
+    }
+    if(depth&&actionsFor([node]).some(child=>rootOnly(readEffect(child.widget).kind))){
+      status.textContent='이 효과는 이벤트 바로 아래에 연결하세요.';
+      return;
     }
     if(hat.when!=='hit'&&hasHitBranch(node)){
       status.textContent='적중 결과 조건은 적중 시 이벤트 안에 연결하세요.';

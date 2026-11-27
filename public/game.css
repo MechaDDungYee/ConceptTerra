@@ -387,9 +387,6 @@ body:has(.battle-dummy) > main > :is(#error,#feedback):not(:empty){
 .battle-passive-popup.recovery{border-color:#87e0b1;background:#143b2c;color:#d8ffe8;box-shadow:0 0 12px #72e1aa99}
 @keyframes passive-pop{from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:translateY(0)}}
 @media(prefers-reduced-motion:reduce){.battle-passive-popup{animation:none}}
-.innate-blocks{display:grid;gap:8px}
-.innate-effect-block{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr));gap:8px;padding:10px;border:1px solid #8a576b;border-radius:8px;background:#261e26}
-.innate-effect-block legend{padding:0 5px;color:#ffd3df;font-weight:700}
 .battle-unit-vitals{display:flex;align-items:center;gap:3px;width:82%;min-width:0}
 .battle-unit-vitals progress{flex:1;width:0;min-width:0}
 .battle-unit-shield{display:block;flex:none;padding:1px 2px;border:1px solid #7ebee5;border-radius:3px;background:#133046;color:#c7edff;font-size:clamp(.52rem,1.35vw,.72rem);font-variant-numeric:tabular-nums;white-space:nowrap}

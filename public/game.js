@@ -3,7 +3,7 @@ import {blockWorkspace,describeFlow,describeValue,damageRecordEditor,combatScanE
 import {bindBattleBoardControls} from './battle-camera.js';
 import {accountPanel} from './account.js';
 import {conceptToolFileFormat} from './rules.js';
-import {innatePassiveBlocks,innatePassiveDefaults} from './rules.js';
+import {passiveReactionEvents,passiveReactions} from './rules.js';
 import {cardBodyKeywordTraits,cardKeywordPattern,encounterKeywordTraits,explainCardEffect} from './effect-help.js';
 import {battleVisualLimits,displacementOrigins,stackClassification} from './rules.js';
 import {gridCanAimTile,gridSize,gridValid,gridTileGroups,gridPoint,gridPaths,gridTravelCost,gridLineOfSight,gridCardInRange,gridCardHasReach,gridCardRangeLabel,gridTargetLimit,gridSplashTargets,gridShapeAt,rangeShapes,maxRangeX,maxRangeY,customRangeRadius,maxRangeRadius,gridRangeAt,collapseTargets} from './grid.js';
@@ -337,14 +337,13 @@ function characterPassives(profile){
   if(locked)root.append(note('저장한 패시브는 GM에게 적용을 요청할 수 있어요.'));
   if(list.length>=maxPassives&&!existing)return root;
   const save=submit(existing?'패시브 변경 저장':'패시브 만들기');
-  const workspace=effectWorkspace(existing?.effects.filter(effect=>effect.when!=='innate')||[],{passive:true,onChange:()=>{
-    save.disabled=!existing?.innate&&!workspace.rows().length;
+  const workspace=effectWorkspace(existing?.effects||[],{passive:true,reactions:true,onChange:()=>{
+    save.disabled=!workspace.rows().length;
     draftDirty=true;
   }});
-  const innateBlocks=existing?.innate?innatePassiveWorkspace(existing):null;
   const form=formFor('passive',(_,data)=>({passive:{
-    id:existing?.id,innate:existing?.innate,name:data.get('name'),notes:data.get('notes'),flavor:data.get('flavor'),enabled:data.has('enabled'),
-    effects:[...(innateBlocks?.rows()||[]),...workspace.rows()]
+    id:existing?.id,name:data.get('name'),notes:data.get('notes'),flavor:data.get('flavor'),enabled:data.has('enabled'),
+    effects:workspace.rows()
   }}));
   form.append(el('h3',existing?'패시브 편집':'새 패시브',{class:'full'}),
     field('패시브 이름',input('name',existing?.name||'','text',{required:true,maxlength:36})),
@@ -352,35 +351,11 @@ function characterPassives(profile){
     field('패시브 설명',area('notes',existing?.notes||'',300),'full'),
     field('패시브 플레이버 텍스트',area('flavor',existing?.flavor||'',300),'full'),
     note('이벤트 아래에 실행할 블록을 연결하세요. 모바일에서는 연결 칸을 먼저 누른 뒤 도구함에서 블록을 누르면 돼요.'),workspace.node,save);
-  if(innateBlocks)form.insertBefore(innateBlocks.node,workspace.node);
   if(existing)form.append(button('편집 취소',()=>open(null)));
-  save.disabled=!existing?.innate&&!workspace.rows().length;
+  save.disabled=!workspace.rows().length;
   root.append(stackManager(),form);
   return root;
 }
-function innatePassiveWorkspace(passive){
-  const kind=passive.innate;
-  const root=section('전투 효과 블록');
-  root.classList.add('full','innate-blocks');
-  const read=Object.entries(innatePassiveBlocks[kind]).map(([block,[publicLabel,fields]])=>{
-    const saved=passive.effects.find(effect=>effect.when==='innate'&&effect.block===block);
-    const values={...innatePassiveDefaults(kind,block),...saved?.params};
-    const node=el('fieldset',undefined,{class:'innate-effect-block'});
-    const enabled=input('innate-'+block+'-enabled','1','checkbox',{checked:saved?.enabled!==false});
-    node.append(el('legend',publicLabel),field('블록 사용',enabled,'inline'));
-    const controls=Object.entries(fields).map(([key,[label,,min,max]])=>{
-      const control=input('innate-'+block+'-'+key,values[key],'number',{min,max,step:1,required:true});
-      node.append(field(label,control));
-      return [key,control];
-    });
-    node.addEventListener('input',()=>{draftDirty=true;});
-    root.append(node);
-    return ()=>({kind,block,when:'innate',to:'self',publicLabel,enabled:enabled.checked,
-      params:Object.fromEntries(controls.map(([key,control])=>[key,control.valueAsNumber]))});
-  });
-  return {node:root,rows:()=>read.map(block=>block())};
-}
-
 let conceptToolEdit=null;
 function characterConceptTools(profile){
   const list=profile.conceptTools||[];
@@ -560,6 +535,7 @@ function stackEffectText(effect){
   return effectTiming(effect)+' · '+effectSentence(effect)+(effect.scaleStack==='count'?' · 보유 중첩 수를 곱함':'');
 }
 function effectSentence(e,extra=[]){
+  if(Object.hasOwn(passiveReactions,e.kind))return passiveReactions[e.kind].label;
   if(e.publicLabel)return e.publicLabel;
   if(e.kind==='replaceCard'){
     const cards=effectCards(extra);
@@ -701,6 +677,7 @@ function effectConditionText(e,extra=[]){
   return flow+'['+condition+threshold+'] ';
 }
 function readEffect(row){
+  if(row.readReaction)return row.readReaction();
   const controls=[...row.querySelectorAll('[name]'),...(row.amountPart?.querySelectorAll('[name]')||[])];
   const {scaleBy,scaleCostMode,scaleCostAmount,scaleHealthBasis,limitPeriod,limitCount,...effect}=Object.fromEntries(controls.map(x=>[x.name,x.type==='number'?Number(x.value):x.value]));
   if(row.conditionScans?.[effect.condition]){
@@ -746,7 +723,7 @@ function readEffect(row){
 function effectTiming(effect){
   if(effect.when==='innate')return '내장 효과';
   const cap=effect.numberExprs?.durationCap?describeValue(effect.numberExprs.durationCap):effect.durationCap;
-  return (effect.hitIndex?effect.hitIndex+'타 · ':'')+timings[effect.when]+
+  return (effect.hitIndex?effect.hitIndex+'타 · ':'')+(timings[effect.when]||passiveReactionEvents[effect.when])+
     (effect.reactionRounds?' · 사용 라운드부터 '+effect.reactionRounds+'라운드':'')+
     (effect.durationPolicy?' · '+durationPolicies[effect.durationPolicy]:'')+(cap?' · 유지 상한 '+cap+'라운드':'');
 }
@@ -760,24 +737,33 @@ function effectTimingAllowed(kind,when,scoped,passive,role){
     (when!=='roll'||!['amplifyHit','replayHit'].includes(kind));
   return !['amplifyHit','replayHit'].includes(kind)&&(!stagedPowerEffects.includes(kind)||stagedPowerTimings.includes(when));
 }
-function effectWorkspace(initial,{scoped=false,passive=false,stack=false,role,mindKind,onChange}){
+function effectWorkspace(initial,{scoped=false,passive=false,stack=false,reactions=false,role,mindKind,onChange}){
   const kinds=mindKind?[mindKind]:stack?passiveEffectKinds.filter(kind=>!['replaceCard','giveCard'].includes(kind)):passiveEffectKinds;
-  const allows=(kind,when)=>(!mindKind||kind===mindKind)&&(when==='held'?stack&&heldStackEffectKinds.includes(kind):
+  const reactionKinds=reactions?Object.keys(passiveReactions):[];
+  const allows=(kind,when)=>reactionKinds.includes(kind)?passiveReactions[kind].when===when:(!mindKind||kind===mindKind)&&(when==='held'?stack&&heldStackEffectKinds.includes(kind):
     (!stack||kinds.includes(kind))&&effectTimingAllowed(kind,when,scoped,passive,role?.value));
   const events=Object.fromEntries(Object.entries(timings).filter(([when])=>(passive?
     kinds.some(kind=>allows(kind,when)):
     when!=='held'&&(!scoped||hitEffectTimings.includes(when)))));
+  const labels={...effects};
   const families={...effectFamilies};
+  if(reactions){
+    Object.assign(events,passiveReactionEvents);
+    families['갈망 · 죽음 유예']=reactionKinds;
+    for(const kind of reactionKinds)labels[kind]=passiveReactions[kind].label;
+  }
   const listed=new Set(Object.values(families).flat());
   families['기타 효과']=Object.keys(effects).filter(kind=>!listed.has(kind)&&!legacyCriticalStackEffects.includes(kind));
   const available=(kind,when,row)=>allows(kind,when)&&
     (!Object.hasOwn(diceConditions,row?.condition)||diceConditionTimings.includes(when))&&
     (row?.condition!=='cardUsed'||when!=='held'&&!passiveRoundTimings.includes(when));
   return blockWorkspace({
-    events,effects,families,initial,available,readEffect,
+    events,effects:labels,families,initial,available,readEffect,
+    rootOnly:kind=>reactionKinds.includes(kind),
     stackSelect:(value,onChange)=>searchableSelect('조건 중첩',stackSelect(value,onChange)),
     cardChoices:Object.fromEntries((passive?effectCards():[...state.defaults,...state.profile.cards]).map(card=>[card.id,card.name])),
     defaultEffect(kind,when){
+      if(reactionKinds.includes(kind))return {kind,when:passiveReactions[kind].when,to:'self'};
       const config=newEffects[kind];
       const preferred=config?.[1]||suggestedTiming[kind]||'hit';
       return {kind,when:when||(legacyHitEvents.includes(preferred)?'hit':preferred),
@@ -785,8 +771,26 @@ function effectWorkspace(initial,{scoped=false,passive=false,stack=false,role,mi
         amount:['amplifyHit','healCut','hitLeech','lifeSteal','shieldConversion'].includes(kind)?50:1,...(kind==='poison'?{dotRounds:2}:{}),
         ...(kind==='amplifyHit'?{amountMode:'percent'}:{})};
     },
-    makeEffect:(row,when)=>effectRow({...row,when},onChange,scoped,passive,stack,mindKind),onChange
+    makeEffect:(row,when)=>reactionKinds.includes(row.kind)?reactionRow({...row,when},onChange):effectRow({...row,when},onChange,scoped,passive,stack,mindKind),onChange
   });
+}
+function reactionRow(row,onChange){
+  const {label,fields}=passiveReactions[row.kind];
+  const node=el('details',undefined,{class:'effect-tile'});
+  const enabled=input('reactionEnabled','1','checkbox',{checked:row.enabled!==false});
+  const body=el('div',undefined,{class:'effect'});
+  body.append(field('블록 사용',enabled,'inline'));
+  const controls=Object.entries(fields).map(([key,[title,fallback,min,max]])=>{
+    const control=input('',row.params?.[key]??fallback,'number',{min,max,step:1,required:true});
+    control.removeAttribute("name");
+    body.append(field(title,control));
+    return [key,control];
+  });
+  node.append(el('summary',label),body);
+  node.addEventListener('input',onChange);
+  node.readReaction=()=>({kind:row.kind,when:row.when,to:'self',enabled:enabled.checked,
+    params:Object.fromEntries(controls.map(([key,control])=>[key,control.valueAsNumber]))});
+  return node;
 }
 function effectRow(row,refresh,scoped,passive,stack,mindKind){
   const x=el('details',undefined,{class:'effect-tile'});

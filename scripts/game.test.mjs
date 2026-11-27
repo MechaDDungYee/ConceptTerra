@@ -3050,12 +3050,14 @@ test('built-in stack keywords grant next-round movement and heal from card or sh
   assert.equal(livingForm(f).stackTraits.흡혈,undefined);
 });
 
-test('editable innate blocks round-trip custom values and honor disabled blocks',async()=>{
+test('legacy passives migrate to editable reaction blocks and preserve settings on export',async()=>{
   const f=await fixture();
   await f.act('passive',{passive:{name:'갈망',innate:'igyeolCraving',enabled:true,effects:[]}});
   const passive=f.state.profile.passives.at(-1);
-  const effects=passive.effects.map(row=>row.block==='opening'?{...row,enabled:false}:
-    row.block==='recovery'?{...row,params:{...row.params,frenzy:1,bleedCount:6}}:row);
+  assert.equal(passive.innate,undefined);
+  assert.deepEqual(passive.effects.map(row=>row.when),['battleStart','instinctEvents','bleedSurvivalEvents']);
+  const effects=passive.effects.map(row=>row.kind==='igyeolCravingOpening'?{...row,enabled:false}:
+    row.kind==='igyeolCravingRecovery'?{...row,params:{...row.params,frenzy:1,bleedCount:6}}:row);
   await f.act('passive',{passive:{...passive,effects}});
   const data=(await f.send(f.endpoint,{action:'passiveExport',id:passive.id},f.host.cookie)).body;
   assert.deepEqual(data.passives[0].effects,effects);

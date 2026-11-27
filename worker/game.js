@@ -2,7 +2,7 @@ import {gridCanAimTile,gridIndex,gridValid, gridSize, gridTileGroups, gridDistan
 import {displacementOrigins} from '../public/rules.js';
 import {battleVisualLimits} from '../public/rules.js';
 import {conceptToolFileFormat} from '../public/rules.js';
-import {innatePassiveBlocks,innatePassiveDefaults} from '../public/rules.js';
+import {innatePassiveBlocks,innatePassiveDefaults,passiveReactions} from '../public/rules.js';
 import {enemyCardNotes,enemyPassiveNotes,enemyPassiveLists} from './enemy-intel.js';
 import {statNames,statCheckValue,stackClasses,stackClassScanMetrics,combatScanConditions,combatScanResults,damageRecordDirections,damageRecordResources,damageRecordPeriods,damageMemoryModes,maxDamageRecord,maxDamageMemoryName,stackClassification,battleMusicTracks,battleMusicForEncounter,instantMoveModes,instantMoveDirections,instantMoveOffsets,instantMoveAnchors,instantMoveOrders,instantMoveStackTests,instantMoveStackMetrics,maxInstantMove,maxPortraitDataLength,maxConceptTools,keywordOwnedZones,keywordScanModes,keywordScanPeriods,stackScanScopes,stackScanMetrics,stackGainLimits,stackGainLimitMax,durationPolicies,durationPolicyKinds,maxDurationCap,shieldGrantEffects,shieldStackModes,locationTags,locationTagAliases,revealThresholds,trainReturnMind,baseHp,characterCombatStats,lifeStealDamageTypes,lifeStealVictims,lifeStealHealers,lifeStealDamageResources,lifeStealBases,lifeStealShieldModes,lifeStealRecoveryResources,shieldConversionOutputs,damageConversionFormulaModes,damageConversionUnits,stackRatioBases,stackRatioEffects,effectNumberBounds,conceptStacks,basicStacks,planningTimings,cardZoneTimings,zoneCardFilters,zoneOwnerFilters,heldStackEffectKinds,hitTargetModes, hitResultTests, flowGates, maxGateInputs, maxGateTests, maxCustomStacks, maxStackNameLength, effectStackNames, effectCardReferences, mapEffectCardReferences, maxFlowDepth, maxFlowRepeat, maxFlowActivations, maxExpressionDepth, maxMathTerms, maxMathParts, flowMathTerms, flowArithmetic, flowComparisons, flowStats, flagConditions, replacementConditions, maxPassives, maxPassiveEffects, passiveRoundTimings, passiveEffectKinds, passiveTimingsFor, baseActions, maxActions, statuses, effects, effectSettings, temptationLimit, temptationStrain, mentalCrisisThreshold, awakeningPower, crisisRecovery, signedEffects, percentageDefaults, ratioEffects, effectRatioBases, configurableRatioEffects, ratioBasisAvailable, maxStatusRounds, healthBases, healthRatioEffects, maxDeferralRounds, applyPowerRatio, effectRecipients, diceConditions, diceConditionTimings, maxDiceTotal, effectConditions, maxStatusStacks, maxStackPotency, stackPotency, maxCollectiveStackConsume, bossDamageModifiers, stackGrantEffects, stackConsumeAmounts, stackConsumeScopes, stackConsumePriorities, taggedEffects, discardCosts, resourceCosts, resourceScales, teamEffects, copyEffects, unnumberedEffects, stagedPowerEffects, stagedPowerTimings, amplifyHitTargets, effectLimitPeriods, maxEffectActivations, timings, maxCardHits, maxCardEffects, hitEffectTimings, cardHitPowers, maxOverloadCost, defaultOverloadCost, roles, cardStates, cardState, crisisRounds, crisisVows, artForms, artPoses, effectiveCardCost, applauseAttack, cardUsable, deckSize, deckCopyLimit, cardFileFormat, passiveFileFormat, characterFileFormat, parsePower, mentalPower} from '../public/rules.js';
 
@@ -453,32 +453,46 @@ function gameCard(input,id=gameId(),owned=[],passive=false,stack=false) {
   const flavor=gameText(input.flavor,300);
   return {id,name,...gameVisibility(input,true),unredirectable:input.unredirectable===true,power:hitPowers[0],...(flavor?{flavor}:{}),...(hitFlavors.some(Boolean)?{hitFlavors}:{}),...(hitPowers.length>1?{hitPowers}:{}),...(hitTargets?{hitTargets}:{}),range,...(rangeShape?{rangeShape}:{}),target,...(splash?{splash}:{}),requiredState,clash:!counter&&target!=='tile'&&input.clash===true,unstoppable:!counter&&target!=='tile'&&input.unstoppable===true&&!['guard','assist'].includes(input.role)&&target!=='self',role:input.role,cost,notes:gameText(input.notes,300),effects:entries,image};
 }
-function gamePassiveWithInnateRows(passive){
+function gameReactionRow(kind,raw){
+  const {when,fields}=passiveReactions[kind];
+  const params=Object.fromEntries(Object.entries(fields).map(([key,[,fallback,min,max]])=>{
+    const value=raw?.params?.[key];
+    return [key,gameInt(value,min,max)?value:fallback];
+  }));
+  return {kind,when,to:'self',enabled:raw?.enabled!==false,params};
+}
+function gameMigratePassive(passive){
   if(!Object.hasOwn(innatePassiveBlocks,passive.innate))return passive;
-  const {innate}=passive;
-  const builtIn=passive.effects.filter(effect=>effect.kind===innate&&effect.when==='innate');
-  const effects=passive.effects.filter(effect=>!builtIn.includes(effect));
-  const blocks=Object.entries(innatePassiveBlocks[innate]);
-  return {...passive,effects:[
-    ...blocks.map(([block,[publicLabel,fields]],index)=>{
-      const raw=builtIn.find(effect=>effect.block===block)||(builtIn[index]?.block?null:builtIn[index]);
-      const params=Object.fromEntries(Object.entries(fields).map(([key,[,fallback,min,max]])=>{
-        const n=raw?.params?.[key];
-        return [key,gameInt(n,min,max)?n:fallback];
-      }));
-      return {kind:innate,when:'innate',to:'self',block,publicLabel,enabled:raw?.enabled!==false,params};
-    }),
-    ...effects
+  const {innate,...rest}=passive;
+  const legacy=passive.effects.filter(effect=>effect.kind===innate&&effect.when==='innate');
+  const reactions=Object.entries(passiveReactions).filter(([,reaction])=>reaction.legacyKind===innate);
+  return {...rest,effects:[
+    ...reactions.map(([kind,{block}],index)=>gameReactionRow(kind,
+      legacy.find(effect=>effect.block===block)||(legacy[index]?.block?null:legacy[index]))),
+    ...passive.effects.filter(effect=>!legacy.includes(effect))
   ]};
 }
 function gamePassive(input,id=gameId(),owned=[],stack=false){
   const limit=maxPassiveEffects+Number(stack);
-  const innate=!stack&&Object.hasOwn(innatePassiveBlocks,input?.innate)?input.innate:undefined;
-  const rows=Array.isArray(input?.effects)?input.effects.filter(effect=>!(innate&&effect?.kind===innate&&effect.when==='innate')):null;
-  if(!rows||!gameInt(rows.length,innate?0:1,limit)){
+  if(!Array.isArray(input?.effects)){
+    gameFail('패시브 효과를 확인하세요.');
+  }
+  input=stack?input:gameMigratePassive(input);
+  if(!gameInt(input.effects.length,1,limit)){
     gameFail('패시브에는 효과를 1~'+maxPassiveEffects+'개 넣어 주세요.');
   }
-  for(const effect of rows){
+  const reactionKinds=new Set();
+  const rows=[];
+  for(const effect of input.effects){
+    if(effect&&Object.hasOwn(passiveReactions,effect.kind)){
+      if(stack||effect.when!==passiveReactions[effect.kind].when||effect.flow?.length||
+        effect.to!=='self'||reactionKinds.has(effect.kind)){
+        gameFail('반응 블록은 해당 이벤트 바로 아래에 하나씩 연결하세요.');
+      }
+      reactionKinds.add(effect.kind);
+      continue;
+    }
+    rows.push(effect);
     if(!effect||!passiveEffectKinds.includes(effect.kind)||!(stack&&effect.when==='held'||passiveTimingsFor(effect.kind).includes(effect.when))||
       effect.hitIndex||effect.scaleCost||effect.scaleDiscard||effect.scaleResource){
       gameFail('패시브에서 사용할 수 있는 효과와 발동 시점을 확인하세요.');
@@ -488,16 +502,17 @@ function gamePassive(input,id=gameId(),owned=[],stack=false){
     }
   }
   const card=gameCard({name:input.name,role:'normal',target:'self',range:'0',power:'0',effects:rows},'passive:'+id,owned,true,stack);
-  const blocks=innate?input.effects.filter(effect=>effect?.kind===innate&&effect.when==='innate'):[];
-  return gamePassiveWithInnateRows({id,name:card.name,notes:gameText(input.notes,300),
+  let normal=0;
+  return {id,name:card.name,notes:gameText(input.notes,300),
     ...(gameText(input.flavor,300)?{flavor:gameText(input.flavor,300)}:{}),enabled:input.enabled!==false,
-    effects:[...blocks,...card.effects],...(innate?{innate}:{})});
+    effects:input.effects.map(effect=>reactionKinds.has(effect.kind)?
+      gameReactionRow(effect.kind,effect):card.effects[normal++])};
 }
 function gameInnateBlock(unit,kind,block){
+  const reaction=kind+block[0].toUpperCase()+block.slice(1);
   for(const passive of unit.passives||[]){
-    if(passive.innate!==kind)continue;
-    const row=passive.effects.find(effect=>effect.kind===kind&&effect.when==='innate'&&effect.block===block);
-    if(row?.enabled!==false)return row?.params||innatePassiveDefaults(kind,block);
+    const row=gameMigratePassive(passive).effects.find(effect=>effect.kind===reaction);
+    if(row&&row.enabled!==false)return row.params;
   }
 }
 function gameInstinct(b,unit,event){
@@ -575,7 +590,7 @@ const gameEquippedEffects=profile=>[
   ...[...(profile?.passives||[]),...(profile?.conceptTools||[])].filter(entry=>entry.enabled),
   ...gameMindSources(profile?.mindRules)
 ];
-const gamePassiveSource=passive=>({id:'passive:'+passive.id,name:passive.name,effects:passive.effects,passive:true});
+const gamePassiveSource=passive=>({id:'passive:'+passive.id,name:passive.name,effects:passive.effects.filter(effect=>!Object.hasOwn(passiveReactions,effect.kind)),passive:true});
 function gamePassives(b,actor,when,target,source){
   if(!gameAlive(actor))return;
   const sources=[...(actor.passives||[]).map(gamePassiveSource),...gameHeldStackSources(actor)];
@@ -4065,7 +4080,7 @@ function gameExportPassives(passives,owned){
   for(const passive of passives){
     for(const card of gameShareBundle(passive,owned).slice(1))cards.set(card.id,card);
   }
-  return {passives:passives.map(gamePassiveWithInnateRows),cards:[...cards.values()]};
+  return {passives:passives.map(gameMigratePassive),cards:[...cards.values()]};
 }
 function gameImportPassives(file,existing,cards,enabled,includeTools=false){
   const tools=includeTools?(file.conceptTools===undefined?[]:file.conceptTools):[];
@@ -7057,7 +7072,7 @@ function gameView(state,revision,actor,manager,members) {
         lifeStealThrough:Math.max(...Object.values(lifeSteal).map(rule=>rule.through??0))}:{}),
       passiveNames:!unit.enemy||manager||b.intel?.[unit.id]?.tier===3?(passives||[]).filter(passive=>!passive.mindRule).map(passive=>passive.name):[],actionLimit:gameActionLimit(unit),coverCount:cover?.length||0,handCount:hand.length,deckCount:deck.length,graveCount:grave.length,exileCount:exile.length+(unit.paperExiled?.length||0),ready:!!b.plans?.[unit.id],artVersion:state.profiles[unit.id]?.artVersion||0,artSlots:Object.keys(state.profiles[unit.id]?.art||{}),...(unit.id===actor?{cardMarks,sealedHighest,combatRound:b.round,hand:[...hand.map(id=>({...library[id],requiredState:cardState(library[id].requiredState)})),...(unit.collapsed?[gameCollapseCard]:unit.zero==='crisis'?gameCrisisCards:[])],plan:b.plans?.[actor]}:{})}))
   }:null;
-  return {revision,manager,me:actor,roster:members.filter(m=>m.seat>0),profile:{name:'',country:'제4국',status:'하위층 시민',wall:'',job:'',goal:'',concept:'',stats:[50,50,50,50,50,50],mind:50,cards:[],deck:[],...state.profiles[actor]},defaults:gameCatalogue,battle};
+  return {revision,manager,me:actor,roster:members.filter(m=>m.seat>0),profile:{name:'',country:'제4국',status:'하위층 시민',wall:'',job:'',goal:'',concept:'',stats:[50,50,50,50,50,50],mind:50,cards:[],deck:[],...state.profiles[actor],passives:(state.profiles[actor]?.passives||[]).map(gameMigratePassive)},defaults:gameCatalogue,battle};
 }
 const gameSaveFormat='conceptterra-campaign-save';
 const gameSaveVersion=2;
@@ -7232,7 +7247,7 @@ async function gameApi(db,room,actor,input,artQuery,account=null,collectionId=nu
     const {cards}=gameExportPassives([...passives,...conceptTools,...gameMindSources(mindRules)],
       [...gameUnlockedCards(saved),...ownCollection.cards,...(saved.passiveCards||[])]);
     return {character:{...gameProfileFields({...saved,name:saved.name||self.name},saved.mind),art:saved.art||{}},
-      passives:passives.map(gamePassiveWithInnateRows),conceptTools,mindRules,cards};
+      passives:passives.map(gameMigratePassive),conceptTools,mindRules,cards};
   };
   if(input?.action==='stackExport'){
     try{

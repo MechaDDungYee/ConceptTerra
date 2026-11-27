@@ -103,6 +103,7 @@ export function describeValue(node){
   if(node.type==='number')return String(node.value);
   if(node.type==='percent')return node.value+'%';
   if(node.type==='stat')return flowStats[node.stat];
+  if(node.type==='stackValue')return (node.subject==='self'?'자신':'대상')+'의 '+node.tag+(node.metric==='power'?' 위력':' 횟수');
   if(node.type==='damageRecord')return (node.subject==='self'?'자신의 ':'대상의 ')+describeDamageRecord(node.damage);
   const terms=flowMathTerms(node).map(describeValue);
   const op=flowArithmetic[node.op];
@@ -131,7 +132,7 @@ export function describeFlow(flow=[]){
     '['+(step.branch==='then'?'만약 ':'아니면 · ')+describeTest(step.test)+'] ').join('');
 }
 
-const valueTypes={number:'고정값',percent:'비율값 (%)',stat:'전투 값',damageRecord:'피해 기록 값',math:'연산'};
+const valueTypes={number:'고정값',percent:'비율값 (%)',stat:'전투 값',damageRecord:'피해 기록 값',stackValue:'중첩 수치',math:'연산'};
 const unitValue=(unit,current)=>({type:unit==='percent'?'percent':'number',value:['number','percent'].includes(current?.type)?current.value:unit==='percent'?50:1});
 const testTypes={compare:'두 값 비교',condition:'전투 조건',gate:'논리 게이트',not:'NOT · 조건 뒤집기'};
 const newGate=(gate='and',first=compare())=>({type:'gate',gate,inputs:[first,compare()]});
@@ -142,6 +143,7 @@ function upgradeTest(node){
   return structuredClone(node);
 }
 const newValue=(type,current)=>type==='math'?math(current?.type==='math'?flowMathTerms(current)[0]:current):type==='stat'?stat('selfHp'):
+  type==='stackValue'?{type,subject:'self',metric:'count',tag:'출혈'}:
   type==='damageRecord'?{type,subject:'self',damage:{direction:'taken',resource:'hp',period:'round'}}:unitValue(type,current);
 function newTest(type,current){
   switch(type){
@@ -153,7 +155,7 @@ function newTest(type,current){
 }
 
 export function blockWorkspace(config){
-  const {events,effects,families,initial,makeEffect,readEffect,available,defaultEffect,cardChoices,stackSelect,onChange,rootOnly=()=>false}=config;
+  const {events,effects,families,initial,makeEffect,readEffect,available,defaultEffect,cardChoices,stackSelect,onChange}=config;
   const root=create('section',null,'block-workspace');
   const tools=create('aside',null,'block-toolbox');
   const canvas=create('div',null,'block-canvas');
@@ -288,10 +290,6 @@ export function blockWorkspace(config){
         status.textContent=messages.compatible;return;
       }
     }
-    if(depth&&actionsFor([node]).some(child=>rootOnly(readEffect(child.widget).kind))){
-      status.textContent='이 효과는 이벤트 바로 아래에 연결하세요.';
-      return;
-    }
     if(hat.when!=='hit'&&hasHitBranch(node)){
       status.textContent='적중 결과 조건은 적중 시 이벤트 안에 연결하세요.';
       return;
@@ -366,10 +364,14 @@ export function blockWorkspace(config){
       onChange();
       return next;
     };
-    field.append(choose('수치 블록 종류',depth<maxExpressionDepth?valueTypes:{number:'고정값',percent:'비율값 (%)',stat:'전투 값',damageRecord:'피해 기록 값'},node.type,type=>replace(newValue(type,node))));
+    field.append(choose('수치 블록 종류',depth<maxExpressionDepth?valueTypes:{number:'고정값',percent:'비율값 (%)',stat:'전투 값',damageRecord:'피해 기록 값',stackValue:'중첩 수치'},node.type,type=>replace(newValue(type,node))));
     if(node.type==='number'||node.type==='percent'){
       field.append(number(node.type==='percent'?'비율값 (%)':'숫자 블록 값',node.value,-10000,10000,value=>{node.value=value;onChange();}));
       if(node.type==='percent')field.append(create('small','연산식에서 50%는 0.5로 계산해요.'));
+    }else if(node.type==='stackValue'){
+      field.append(choose('중첩을 읽을 유닛',{self:'자신',target:'대상'},node.subject,value=>{node.subject=value;onChange();}),
+        choose('중첩 수치 기준',{count:'횟수',power:'위력'},node.metric,value=>{node.metric=value;onChange();}),
+        stackSelect(node.tag,value=>{node.tag=value;onChange();}));
     }else if(node.type==='damageRecord'){
       const editor=damageRecordEditor(node.damage,()=>{node.damage=editor.value();onChange();});
       field.append(choose('피해를 읽을 유닛',{self:'자신',target:'대상'},node.subject,value=>{node.subject=value;onChange();}),editor);

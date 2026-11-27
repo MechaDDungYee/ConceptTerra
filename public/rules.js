@@ -34,6 +34,10 @@ export const maxActions = 10;
 export const hitTargetModes={all:'전부',primary:'주 대상',secondary:'부 대상',random:'무작위 1명',randomDistinct:'무작위 1명 · 연속 중복 금지'};
 export const cardReferenceFields=['copyId','replacementId','givenCardId','conditionCardId','zoneCardId'];
 export const newEffects = {
+  damageFloor:['피해 후 최소 체력','beforeHealthDamage','self','이번 피해로 체력이 {n} 아래로 내려가지 않음'],
+  damageStasis:['치명 피해 무효화 및 체력 고정','lethalHealthDamage','self','치명 피해를 무효화하고 체력을 {n}로 고정'],
+  adjustStackGrant:['이번 중첩 부여량 보정','beforeStackGrant','self','이번 중첩 부여 위력 {n} 보정'],
+
   conceptIncomingCut:['개념물 피해 감소','held','self','개념물에게 받는 피해 {n}% 감소'],
   transferDebuff:['상태 이상 대신 떠안기','hit','target','대상의 상태 이상 하나를 해제하고 시전자가 수치와 남은 시간의 절반을 떠안음'],
   giveCard:['지정 카드 지급','use','self','지정 카드를 손패에 {n}장 지급'],
@@ -204,7 +208,7 @@ export const shieldStackModes={add:'누적',max:'높은 값 유지',replace:'새
 export const durationPolicyKinds=['lifeSteal','shieldConversion','healCut','collapseImmune','mindGuard','mindRecoveryCut','mindRegen','mindBurn','poison','blockAction'];
 export const maxDurationCap=999;
 export function effectNumberBounds(kind,key,hitIndex=0,hitCount=8,dice=false){
-  if(['stack','consume','remove'].includes(kind)&&key==='axisPower')return [1,maxStackPotency];
+  if(['stack','consume','remove'].includes(kind)&&key==='axisPower')return [kind==='stack'?0:1,maxStackPotency];
   if(['stack','consume','remove'].includes(kind)&&key==='axisCount')return [1,maxStatusStacks];
   const limits={threshold:[dice?1:0,dice?maxDiceTotal:100],stackCap:[1,maxStatusStacks],stackPower:[1,maxStackPotency],
     stackPowerCap:[1,maxStackPotency],dotRounds:[1,maxStatusRounds],reactionRounds:[0,maxStatusRounds],
@@ -218,7 +222,7 @@ export const ratioBasisAvailable = (basis,when) =>
   basis==='damageDealt'?['hit','damage','critical','noncritical','attackEnd','struck','hurt'].includes(when):
   basis==='cardTotal'?['roll','hit','damage','critical','noncritical','attackEnd','struck','hurt'].includes(when):true;
 
-export const signedEffects = ['critChance','critMultiplier','moveMod'];
+export const signedEffects = ['adjustStackGrant','critChance','critMultiplier','moveMod'];
 export const temptationLimit = 6;
 export const temptationStrain = 15;
 export const mentalCrisisThreshold = 25;
@@ -234,6 +238,10 @@ export const instantMoveStackTests={any:'중첩 필터 없음',present:'보유 �
 export const instantMoveStackMetrics={count:'횟수',power:'위력 합계'};
 export const maxInstantMove=12;
 export const effectSettings = {
+  damageStasis:{guardRounds:['피해 무효화 라운드 수',1,1,20]},
+  adjustStackGrant:{countDelta:['부여 횟수 보정',1,-999,999]},
+  focus:{focusDelay:['적용까지 기다릴 라운드 수',0,0,20]},
+
   ...Object.fromEntries(['lifeSteal','shieldConversion'].map(kind=>[kind,{
     duration:['유지 라운드 (0은 전투 종료까지)',1,0,10],
     healCap:['피해 1회당 최대 변환량 (0은 제한 없음)',0,0,999],
@@ -325,7 +333,7 @@ export const replacementConditions = [
 ];
 export const effectConditions = {
   diceEqual:'주사위 눈의 합 · 같음',diceAtLeast:'주사위 눈의 합 · 이상',diceAtMost:'주사위 눈의 합 · 이하',
-  '':'없음',primaryTarget:'대상이 주 대상',secondaryTarget:'대상이 부 대상',cardUsed:'지정 카드 사용 시',bossTarget:'대상이 강적',bossPresent:'전장에 살아 있는 적 강적이 있음',stack:'지정 중첩 이상',lowHp:'체력 % 이하',moved:'이번 행동 이동 칸 이상',allyHit:'아군 적중 이후',
+  '':'없음',basicAttack:'기본 공격 카드 사용 중',primaryTarget:'대상이 주 대상',secondaryTarget:'대상이 부 대상',cardUsed:'지정 카드 사용 시',bossTarget:'대상이 강적',bossPresent:'전장에 살아 있는 적 강적이 있음',stack:'지정 중첩 이상',lowHp:'체력 % 이하',moved:'이번 행동 이동 칸 이상',allyHit:'아군 적중 이후',
   highHp:'체력 % 이상',lowMind:'정신력 이하',highMind:'정신력 이상',round:'라운드 이상',
   handLow:'손패 장수 이하',graveHigh:'묘지 장수 이상',near:'상대와의 거리 이하',far:'상대와의 거리 이상',
   healthPaid:'체력 지불 성공',mindPaid:'정신력 지불 성공',bothPaid:'체력과 정신력 모두 지불 성공',
@@ -340,7 +348,7 @@ export const effectConditions = {
   foeDown:'현재 대상 전투 불능',graveLow:'묘지 장수 이하',poisoned:'지속 피해 보유',
   shielded:'보호막 보유',unshielded:'보호막 없음',noMove:'이동하지 않음'
 };
-export const flagConditions = ['primaryTarget','secondaryTarget','cardUsed','bossTarget','bossPresent','allyHit','criticalHit','healthPaid','mindPaid','bothPaid','discardPaid','targeted','notTargeted','priorOverload','priorGuard','awakeningAtLeast','collapseCrisis','queuedStrike','foeDown','poisoned','brokeShield','hasDebt','shielded','unshielded','noMove'];
+export const flagConditions = ['basicAttack','primaryTarget','secondaryTarget','cardUsed','bossTarget','bossPresent','allyHit','criticalHit','healthPaid','mindPaid','bothPaid','discardPaid','targeted','notTargeted','priorOverload','priorGuard','awakeningAtLeast','collapseCrisis','queuedStrike','foeDown','poisoned','brokeShield','hasDebt','shielded','unshielded','noMove'];
 export const locationTagGroups={
   중앙:['중앙국'],
   국가:['화란','아람','마카노스','아이젠베르크','가푸라','루스','카예트','작선','미요라'].map((name,i)=>'제'+(i+1)+'국 '+name),
@@ -432,7 +440,7 @@ export const stackConsumePriorities = {
   mostStacks:'해당 중첩이 가장 많은 적',leastStacks:'해당 중첩이 가장 적은 적',
   nearest:'가장 가까운 적',farthest:'가장 먼 적'
 };
-export const taggedEffects = ['stackWard','stack','consume','remove','doubleStack','stealStack','stackDamage','cleanseStacks'];
+export const taggedEffects = ['adjustStackGrant','stackWard','stack','consume','remove','doubleStack','stealStack','stackDamage','cleanseStacks'];
 export const discardCosts = ['discardAllCost','discardExactCost'];
 export const resourceCosts = ['healthCost','mindCost'];
 export const resourceScales = {health:'지불한 체력',mind:'지불한 정신력'};
@@ -485,7 +493,7 @@ export function stackClassification(name,definition){
     basicStacks[name]?.sub||positiveStackNames.includes(name)?'positive':'neutral';
 }
 export const stackScanMetrics={count:'중첩 횟수',power:'중첩 총 위력'};
-export const maxPassiveEffects = 8;
+export const maxPassiveEffects = 20;
 export const heldStackEffectKinds = ['conceptIncomingCut','critChance','critMultiplier','outgoingDamage','incomingDamage','moveMod','forcedMoveImmune','leaveTrail'];
 // Concept cards grant these traits to their holder for the current battle.
 export const conceptStacks = {
@@ -574,8 +582,18 @@ export const planningTimings=['decide','confirm'];
 export const cardZoneTimings=['cardDrawn','toGrave','toDeck','toExile','toHand','handEntered','zoneEntered'];
 export const zoneCardFilters={same:'이 카드',other:'이 카드 이외의 카드',any:'아무 카드',specific:'목록에서 지정한 카드',named:'이름으로 지정한 카드'};
 export const zoneOwnerFilters={self:'자신',ally:'아군 (자신 제외)',party:'자신 또는 아군',enemy:'적',other:'자신을 제외한 전원',any:'누구든',named:'이름으로 지정한 캐릭터'};
-export const passiveTimings = [...passiveRoundTimings,...planningTimings,...cardZoneTimings,'replace','use','unopposed','counter','end','clash','win','lose','tie','hit','damage','critical','noncritical','attackEnd','struck','hurt'];
+export const passiveCombatEvents={
+  firstTurn:'전투 첫 턴 시작 시',actionRestored:'행동 불가 해제 시',
+  basicAttackHit:'기본 공격 적중 시',bleedHealthDamage:'출혈로 체력 피해를 받은 후',
+  enemyDefeated:'적 처치 시',enemyStopped:'적을 처치하거나 행동 불가로 만들었을 때',
+  beforeHealthDamage:'체력 피해 적용 직전',beforeBleedHealthDamage:'출혈 체력 피해 적용 직전',
+  lethalHealthDamage:'치명 체력 피해 적용 직전',stasisEnded:'체력 고정 종료 시',
+  beforeStackGrant:'카드로 상대에게 중첩을 부여하기 직전'
+};
+Object.assign(timings,passiveCombatEvents);
+export const passiveTimings = [...Object.keys(passiveCombatEvents),...passiveRoundTimings,...planningTimings,...cardZoneTimings,'replace','use','unopposed','counter','end','clash','win','lose','tie','hit','damage','critical','noncritical','attackEnd','struck','hurt'];
 export const passiveEffectKinds = [
+  'damageFloor','damageStasis','adjustStackGrant',
   'saveDamageRecord',
   'replaceCard','giveCard','markCard','clearCardMark',
   'clearActionPenalty','clearActionBonus','clearRoot','collapseResist','collapseImmune','clearCollapse','clearAwakening','clearTemptation',
@@ -588,6 +606,9 @@ export const passiveEffectKinds = [
   'critChance','critCharges','critStacks','critRemove','critMultiplier','draw','recover','lateDraw','extraAction','blockAction','unblockAction','reduceActions','move','nextMove','nextSlow'
 ];
 export function passiveTimingsFor(kind){
+  if(kind==='damageFloor')return ['beforeHealthDamage','beforeBleedHealthDamage'];
+  if(kind==='damageStasis')return ['lethalHealthDamage'];
+  if(kind==='adjustStackGrant')return ['beforeStackGrant'];
   if(kind==='replaceCard')return ['replace'];
   if(['power',...stagedPowerEffects].includes(kind))return passiveRoundTimings;
   return passiveTimings;
@@ -652,7 +673,7 @@ export const deckCopyLimit = 3;
 export const cardFileFormat='conceptterra-card-library';
 export const stackFileFormat='conceptterra-stacks';
 export const passiveFileFormat='conceptterra-passives';
-export const innatePassiveBlocks={
+const innatePassiveBlocks={
   igyeolCraving:{
     opening:["전투 시작 · 잃은 체력에 따른 위력",{"lostStep":["잃은 체력 간격 (%)",20,1,100],"power":["간격당 위력",3,0,99],"max":["최대 위력",12,0,999]}],
     instinct:["본능 획득",{"clash":["합 시작",3,0,20],"hit":["기본 공격 적중",1,0,20],"bleed":["출혈 피해",1,0,20],"bonus":["낮은 체력의 추가 획득",1,0,20],"hp":["낮은 체력 기준 (%)",50,0,100],"kill":["적 처치",5,0,20],"turnCap":["턴당 최대 획득",10,1,20]}],
@@ -667,23 +688,83 @@ export const innatePassiveBlocks={
 export function innatePassiveDefaults(kind,block){
   return Object.fromEntries(Object.entries(innatePassiveBlocks[kind][block][1]).map(([key,[,value]])=>[key,value]));
 }
-export const passiveReactionEvents={
-  battleStart:'전투 시작',
-  instinctEvents:'합 시작 · 기본 공격 적중 · 출혈 피해 · 적 처치',
-  bleedSurvivalEvents:'출혈 피해 · 첫 턴 시작 · 행동 불가 해제',
-  lethalDamage:'치명 피해 직전',
-  basicAttackBleed:'기본 공격으로 출혈 부여',
-  disableOrKill:'적 행동 불가 부여 · 적 처치'
-};
-const reactionEvents={
-  opening:'battleStart',instinct:'instinctEvents',recovery:'bleedSurvivalEvents',
-  guard:'lethalDamage',bleed:'basicAttackBleed',reward:'disableOrKill'
-};
-export const passiveReactions=Object.fromEntries(Object.entries(innatePassiveBlocks).flatMap(([legacyKind,blocks])=>
-  Object.entries(blocks).map(([block,[label,fields]])=>[
-    legacyKind+block[0].toUpperCase()+block.slice(1),
-    {legacyKind,block,label,fields,when:reactionEvents[block]}
-  ])));
+export function migrateHanPassives(passive){
+  const types=Object.entries(innatePassiveBlocks);
+  const legacy=types.find(([kind])=>kind===passive.innate||
+    passive.effects.some(effect=>effect?.kind===kind||Object.keys(innatePassiveBlocks[kind]).some(
+      block=>effect?.kind===kind+block[0].toUpperCase()+block.slice(1))));
+  if(!legacy)return passive;
+  const [kind,blocks]=legacy;
+  const isLegacy=effect=>effect?.kind===kind||Object.keys(blocks).some(
+    block=>effect?.kind===kind+block[0].toUpperCase()+block.slice(1));
+  const effects=passive.effects.filter(effect=>!isLegacy(effect));
+  const legacyRows=passive.effects.filter(isLegacy);
+  const settings=block=>{
+    const raw=legacyRows.find(effect=>effect.block===block||effect.kind===kind+block[0].toUpperCase()+block.slice(1));
+    if(raw?.enabled===false)return null;
+    return Object.fromEntries(Object.entries(blocks[block][1]).map(([key,[,fallback,min,max]])=>{
+      const value=raw?.params?.[key];
+      return [key,Number.isInteger(value)&&value>=min&&value<=max?value:fallback];
+    }));
+  };
+  const number=value=>({type:'number',value});
+  const stat=stat=>({type:'stat',stat});
+  const math=(op,...terms)=>({type:'math',op,terms});
+  const compare=(op,left,right)=>({type:'compare',op,left,right});
+  const value=(tag,metric='count')=>({type:'stackValue',subject:'self',tag,metric});
+  const previousFlowId=Math.max(0,...effects.flatMap(effect=>(effect?.flow||[]).map(step=>step.id||0)));
+  const branch=(id,test,side='then')=>[{kind:'if',id:previousFlowId+id,test,branch:side}];
+  const add=(when,kind,amount=1,options={})=>{
+    if(amount>0)effects.push({when,kind,to:'self',amount,...options});
+  };
+  if(kind==='igyeolCraving'){
+    const opening=settings('opening');
+    if(opening)add('battleStart','power',1,{amountExpr:math('min',number(opening.max),
+      math('multiply',number(opening.power),math('floorDivide',
+        math('multiply',stat('selfLostHp'),number(100)),math('multiply',stat('selfMaxHp'),number(opening.lostStep)))))});
+    const instinct=settings('instinct');
+    if(instinct){
+      const gain=(when,amount,flow)=>add(when,'stack',amount,{tag:'본능',stackTurnCount:instinct.turnCap,...(flow?{flow}:{})});
+      gain('clash',instinct.clash);
+      for(const [when,amount] of [['basicAttackHit',instinct.hit],['bleedHealthDamage',instinct.bleed]]){
+        const low=compare('lt',stat('selfHp'),math('multiply',stat('selfMaxHp'),{type:'percent',value:instinct.hp}));
+        gain(when,amount+instinct.bonus,branch(1,low));
+        gain(when,amount,branch(1,low,'else'));
+      }
+      gain('enemyDefeated',instinct.kill);
+    }
+    const recovery=settings('recovery');
+    if(recovery){
+      add('beforeBleedHealthDamage','damageFloor',1,{amountExpr:number(recovery.floor)});
+      for(const when of ['firstTurn','actionRestored']){
+        add(when,'stack',recovery.frenzy,{tag:'탐닉'});
+        if(recovery.bleedCount)add(when,'stack',1,{tag:'출혈',stackAxes:true,axisCount:recovery.bleedCount,axisPower:0});
+      }
+    }
+  }else{
+    const guard=settings('guard');
+    if(guard){
+      add('lethalHealthDamage','damageStasis',1,{guardRounds:1,limit:{period:'battle',count:1}});
+      add('stasisEnded','healPercent',1,{amountExpr:math('add',number(guard.recover),math('multiply',number(guard.perPower),value('출혈','power')))});
+      add('stasisEnded','cleanseStacks',1,{tag:'출혈'});
+    }
+    const indulgent=compare('gt',value('탐닉'),number(0));
+    const boost=settings('bleed');
+    if(boost)add('beforeStackGrant','adjustStackGrant',1,{condition:'basicAttack',tag:'출혈',
+      amountExpr:number(boost.power),countDelta:boost.count,flow:branch(1,indulgent)});
+    const reward=settings('reward');
+    if(reward){
+      const limit={period:'turn',count:reward.turnCap};
+      const full=compare('gte',stat('selfMind'),number(100));
+      const options=side=>({flow:[...branch(1,indulgent),...branch(2,full,side)],limit,limitGroup:'행동 불가·처치 보상'});
+      add('enemyStopped','focus',reward.power,{...options('then'),focusDelay:1});
+      add('enemyStopped','nextMove',reward.move,options('then'));
+      add('enemyStopped','mind',reward.mind,options('else'));
+    }
+  }
+  const {innate,...rest}=passive;
+  return {...rest,effects};
+}
 export const conceptToolFileFormat='conceptterra-concept-tools';
 export const characterFileFormat='conceptterra-character';
 export const maxCardFileBytes=1_200_000;
@@ -704,9 +785,10 @@ export const flowGates={
 export const maxCustomStacks=100;
 export const maxStackNameLength=22;
 
-export const flowArithmetic={add:'+',subtract:'−',multiply:'×',divide:'÷',min:'최솟값',max:'최댓값'};
+export const flowArithmetic={add:'+',subtract:'−',multiply:'×',divide:'÷',floorDivide:'÷ 후 내림',min:'최솟값',max:'최댓값'};
 export const flowComparisons={lt:'<',lte:'≤',eq:'=',gte:'≥',gt:'>',ne:'≠'};
 export const flowStats={
+  pendingDamage:'적용 직전 체력 피해',
   selfHp:'자신의 현재 체력',selfMaxHp:'자신의 최대 체력',selfLostHp:'자신의 잃은 체력',
   selfMind:'자신의 정신력',selfShield:'자신의 보호막',selfHand:'자신의 손패 수',
   targetHp:'대상의 현재 체력',targetMaxHp:'대상의 최대 체력',targetLostHp:'대상의 잃은 체력',
@@ -742,12 +824,19 @@ export function effectCardReferences(effect){
 export function effectStackNames(effect){
   const names=new Set([effect.tag,effect.conditionStackTag,effect.recipientKeyword?.tag,
     effect.axisPowerTag,effect.axisCountTag,effect.moveTag,effect.ratioStackTag].filter(Boolean));
+  const expression=node=>{
+    if(node?.type==='stackValue')names.add(node.tag);
+    else if(node?.type==='math')flowMathTerms(node).forEach(expression);
+  };
   const read=test=>{
     if(test.type==='condition'&&['stack','stackScan','keywordScan','keywordOwned','keywordOwnedCount'].includes(test.condition)&&test.tag)names.add(test.tag);
     else if(test.type==='gate')test.inputs.forEach(read);
     else if(test.type==='and'||test.type==='or'){read(test.left);read(test.right);}
     else if(test.type==='not')read(test.test);
+    else if(test.type==='compare'){expression(test.left);expression(test.right);}
   };
+  expression(effect.amountExpr);
+  Object.values(effect.numberExprs||{}).forEach(expression);
   for(const step of effect.flow||[])if(step.kind==='if')read(step.test);
   return [...names];
 }

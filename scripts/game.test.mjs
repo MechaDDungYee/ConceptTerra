@@ -3050,20 +3050,25 @@ test('built-in stack keywords grant next-round movement and heal from card or sh
   assert.equal(livingForm(f).stackTraits.흡혈,undefined);
 });
 
-test('legacy passives migrate to editable reaction blocks and preserve settings on export',async()=>{
+test('legacy passives migrate to standard blocks and preserve editable expressions on export',async()=>{
   const f=await fixture();
-  await f.act('passive',{passive:{name:'갈망',innate:'igyeolCraving',enabled:true,effects:[]}});
+  await f.act('passive',{passive:{name:'갈망',innate:'igyeolCraving',enabled:true,effects:[
+    {kind:'igyeolCravingOpening',when:'battleStart',enabled:false},
+    {kind:'igyeolCravingRecovery',when:'bleedSurvivalEvents',params:{frenzy:1,bleedCount:6}}
+  ]}});
   const passive=f.state.profile.passives.at(-1);
   assert.equal(passive.innate,undefined);
-  assert.deepEqual(passive.effects.map(row=>row.when),['battleStart','instinctEvents','bleedSurvivalEvents']);
-  const effects=passive.effects.map(row=>row.kind==='igyeolCravingOpening'?{...row,enabled:false}:
-    row.kind==='igyeolCravingRecovery'?{...row,params:{...row.params,frenzy:1,bleedCount:6}}:row);
+  assert.ok(!passive.effects.some(row=>row.when==='battleStart'));
+  assert.equal(passive.effects.find(row=>row.when==='clash').kind,'stack');
+  assert.equal(passive.effects.find(row=>row.when==='firstTurn'&&row.tag==='출혈').axisCount,6);
+  const effects=passive.effects.map(row=>row.when==='firstTurn'&&row.tag==='출혈'?
+    {...row,numberExprs:{axisCount:{type:'math',op:'multiply',terms:[{type:'stat',stat:'round'},{type:'number',value:8}]}}}:row);
   await f.act('passive',{passive:{...passive,effects}});
   const data=(await f.send(f.endpoint,{action:'passiveExport',id:passive.id},f.host.cookie)).body;
   assert.deepEqual(data.passives[0].effects,effects);
   await f.act('start',{solo:true,bots:0});
   assert.equal(livingForm(f).stacks['탐닉'],1);
-  assert.equal(livingForm(f).stacks['출혈'],6);
+  assert.equal(livingForm(f).stacks['출혈'],8);
 });
 
 test('craving adds opening stacks and grants instinct when nonlethal bleeding hurts',async()=>{
@@ -3076,7 +3081,7 @@ test('craving adds opening stacks and grants instinct when nonlethal bleeding hu
   await f.act('start',{solo:true,bots:0});
   assert.equal(livingForm(f).stacks['탐닉'],3);
   assert.equal(livingForm(f).stacks['출혈'],3);
-  assert.ok(f.state.battle.passiveVisuals.some(event=>event.unit===f.state.me&&event.name==='갈망'&&event.tone==='craving'));
+  assert.ok(f.state.battle.passiveVisuals.some(event=>event.unit===f.state.me&&event.name==='갈망'));
   configureBattle(f,(b,self)=>{Object.assign(self,{hand:[id],hp:3});b.units.enemy.blockedRounds=4;});
   await f.act('plan',{card:id,targets:[]});
   await f.act('round');
@@ -3086,7 +3091,11 @@ test('craving adds opening stacks and grants instinct when nonlethal bleeding hu
 
 test('indulgence nullifies once, holds at one and recovers with remaining bleed power',async()=>{
   const f=await fixture();
-  await f.act('passive',{passive:{name:'탐닉',innate:'igyeolIndulgence',enabled:true,effects:[]}});
+  await f.act('passive',{passive:{name:'죽음 유예',innate:'igyeolIndulgence',enabled:true,effects:[]}});
+  const passive=f.state.profile.passives.at(-1);
+  const effects=passive.effects.map(row=>row.kind==='damageStasis'?
+    {...row,guardRounds:2,numberExprs:{guardRounds:{type:'stat',stat:'round'}}}:row);
+  await f.act('passive',{passive:{...passive,effects}});
   await f.act('card',{card:{name:'치명 피해 검증',role:'normal',power:'0',range:'0',target:'self',effects:[
     {kind:'stack',when:'use',tag:'출혈',to:'self',amount:1,stackAxes:true,axisPower:10,axisCount:2},
     {kind:'fixedDamage',when:'use',to:'self',amount:100},
@@ -3101,12 +3110,12 @@ test('indulgence nullifies once, holds at one and recovers with remaining bleed 
   await f.act('plan',{card:id,targets:[]});
   await f.act('round');
   assert.equal(livingForm(f).hp,31);
-  assert.equal(livingForm(f).indulgenceUsed,true);
-  assert.equal(livingForm(f).stacks['출혈'],0);
-  assert.deepEqual(f.state.battle.passiveVisuals.filter(event=>event.unit===f.state.me).map(({name,tone,detail})=>[name,tone,detail]),[
-    ['죽음 유예','guard','치명 피해 무효'],
-    ['죽음 유예','recovery','체력 +30 · 출혈 제거']
-  ]);
+  assert.equal(livingForm(f).stacks['출혈']||0,0);
+  assert.ok(f.state.battle.passiveVisuals.some(event=>event.unit===f.state.me&&event.name==='죽음 유예'&&event.tone==='guard'));
+  configureBattle(f,(b,self)=>{self.hand=[id];});
+  await f.act('plan',{card:id,targets:[]});
+  await f.act('round');
+  assert.equal(livingForm(f).hp,0);
 });
 
 test('bleeding keeps its full power until its last turn-end tick',async()=>{

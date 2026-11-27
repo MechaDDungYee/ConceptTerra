@@ -2,7 +2,7 @@ import {gridCanAimTile,gridIndex,gridValid, gridSize, gridTileGroups, gridDistan
 import {displacementOrigins} from '../public/rules.js';
 import {battleVisualLimits} from '../public/rules.js';
 import {conceptToolFileFormat} from '../public/rules.js';
-import {innatePassiveBlocks,innatePassiveDefaults,passiveReactions} from '../public/rules.js';
+import {innatePassiveDefaults,migrateHanPassives,passiveCombatEvents} from '../public/rules.js';
 import {enemyCardNotes,enemyPassiveNotes,enemyPassiveLists} from './enemy-intel.js';
 import {statNames,statCheckValue,stackClasses,stackClassScanMetrics,combatScanConditions,combatScanResults,damageRecordDirections,damageRecordResources,damageRecordPeriods,damageMemoryModes,maxDamageRecord,maxDamageMemoryName,stackClassification,battleMusicTracks,battleMusicForEncounter,instantMoveModes,instantMoveDirections,instantMoveOffsets,instantMoveAnchors,instantMoveOrders,instantMoveStackTests,instantMoveStackMetrics,maxInstantMove,maxPortraitDataLength,maxConceptTools,keywordOwnedZones,keywordScanModes,keywordScanPeriods,stackScanScopes,stackScanMetrics,stackGainLimits,stackGainLimitMax,durationPolicies,durationPolicyKinds,maxDurationCap,shieldGrantEffects,shieldStackModes,locationTags,locationTagAliases,revealThresholds,trainReturnMind,baseHp,characterCombatStats,lifeStealDamageTypes,lifeStealVictims,lifeStealHealers,lifeStealDamageResources,lifeStealBases,lifeStealShieldModes,lifeStealRecoveryResources,shieldConversionOutputs,damageConversionFormulaModes,damageConversionUnits,stackRatioBases,stackRatioEffects,effectNumberBounds,conceptStacks,basicStacks,planningTimings,cardZoneTimings,zoneCardFilters,zoneOwnerFilters,heldStackEffectKinds,hitTargetModes, hitResultTests, flowGates, maxGateInputs, maxGateTests, maxCustomStacks, maxStackNameLength, effectStackNames, effectCardReferences, mapEffectCardReferences, maxFlowDepth, maxFlowRepeat, maxFlowActivations, maxExpressionDepth, maxMathTerms, maxMathParts, flowMathTerms, flowArithmetic, flowComparisons, flowStats, flagConditions, replacementConditions, maxPassives, maxPassiveEffects, passiveRoundTimings, passiveEffectKinds, passiveTimingsFor, baseActions, maxActions, statuses, effects, effectSettings, temptationLimit, temptationStrain, mentalCrisisThreshold, awakeningPower, crisisRecovery, signedEffects, percentageDefaults, ratioEffects, effectRatioBases, configurableRatioEffects, ratioBasisAvailable, maxStatusRounds, healthBases, healthRatioEffects, maxDeferralRounds, applyPowerRatio, effectRecipients, diceConditions, diceConditionTimings, maxDiceTotal, effectConditions, maxStatusStacks, maxStackPotency, stackPotency, maxCollectiveStackConsume, bossDamageModifiers, stackGrantEffects, stackConsumeAmounts, stackConsumeScopes, stackConsumePriorities, taggedEffects, discardCosts, resourceCosts, resourceScales, teamEffects, copyEffects, unnumberedEffects, stagedPowerEffects, stagedPowerTimings, amplifyHitTargets, effectLimitPeriods, maxEffectActivations, timings, maxCardHits, maxCardEffects, hitEffectTimings, cardHitPowers, maxOverloadCost, defaultOverloadCost, roles, cardStates, cardState, crisisRounds, crisisVows, artForms, artPoses, effectiveCardCost, applauseAttack, cardUsable, deckSize, deckCopyLimit, cardFileFormat, passiveFileFormat, characterFileFormat, parsePower, mentalPower} from '../public/rules.js';
 
@@ -75,6 +75,10 @@ function gameExpression(raw,depth=0,budget={left:maxMathParts}){
   if(!raw||depth>maxExpressionDepth)gameFail('수치 블록의 연결이 너무 깊거나 비어 있어요.');
   const {type}=raw;
   if(['number','percent'].includes(type)&&gameInt(raw.value,-10000,10000))return {type,value:raw.value};
+  if(type==='stackValue'&&['self','target'].includes(raw.subject)&&['count','power'].includes(raw.metric)){
+    const tag=gameText(raw.tag,maxStackNameLength);
+    if(tag&&!Object.hasOwn(Object.prototype,tag))return {type,subject:raw.subject,metric:raw.metric,tag};
+  }
   if(type==='stat'&&Object.hasOwn(flowStats,raw.stat))return {type,stat:raw.stat};
   if(type==='damageRecord'&&['self','target'].includes(raw.subject))return {type,subject:raw.subject,damage:gameDamageRead(raw.damage)};
   if(type==='math'&&Object.hasOwn(flowArithmetic,raw.op)){
@@ -211,6 +215,10 @@ function gameCard(input,id=gameId(),owned=[],passive=false,stack=false) {
   }
   const entries=rows.map(row=>{
     if (!row || !Object.hasOwn(effects,row.kind) || !Object.hasOwn(timings,row.when) || !Object.hasOwn(effectRecipients,row.to)) gameFail('효과 항목을 확인하세요.');
+    if((!passive||stack)&&Object.hasOwn(passiveCombatEvents,row.when)||
+      ['damageFloor','damageStasis','adjustStackGrant'].includes(row.kind)&&
+      (!passive||row.to!=='self'||!passiveTimingsFor(row.kind).includes(row.when)))
+      gameFail('해당 패시브 이벤트와 효과 대상을 확인하세요.');
     if(row?.when==='held'&&(!stack||!heldStackEffectKinds.includes(row.kind)||row.to!=='self'||
       row.limit||row.ratioBasis||row.condition==='cardUsed'))gameFail('보유 시 효과는 중첩 보유자에게 지속되는 보정만 설정할 수 있어요.');
     if((planningTimings.includes(row?.when)||cardZoneTimings.includes(row?.when))&&(row.kind==='power'||row.scaleDiscard||row.scaleResource||row.scaleCost||
@@ -312,11 +320,11 @@ function gameCard(input,id=gameId(),owned=[],passive=false,stack=false) {
       axisOptions[key+'Tag']=gameText(row[key+'Tag'],maxStackNameLength);
     }
     const axisPower=independent?row.axisPower:undefined,axisCount=independent?row.axisCount:undefined;
-    if(independent&&([axisPower,axisCount].every(value=>value==null)&&!row.numberExprs?.axisPower&&!row.numberExprs?.axisCount||axisPower!=null&&!gameInt(axisPower,1,maxStackPotency)||axisCount!=null&&!gameInt(axisCount,1,maxStatusStacks)))gameFail('중첩 위력 또는 횟수를 입력하세요.');
+    if(independent&&([axisPower,axisCount].every(value=>value==null)&&!row.numberExprs?.axisPower&&!row.numberExprs?.axisCount||axisPower!=null&&!gameInt(axisPower,row.kind==='stack'?0:1,maxStackPotency)||axisCount!=null&&!gameInt(axisCount,1,maxStatusStacks)))gameFail('중첩 위력 또는 횟수를 입력하세요.');
     const amount=consumeAll||independent?1:row.amount;
     const maxAmount=consuming?(consumeScope==='total'?maxCollectiveStackConsume:maxStatusStacks):
       ['awakenBody','inscribeMeaning'].includes(row.kind)?10000:row.kind==='blockAction'?maxStatusRounds:row.kind==='reduceActions'?maxActions:amplify&&ratio?300:100;
-    if(!gameInt(amount,signed?-100:1,maxAmount)||amount===0)gameFail('효과 수치를 확인하세요.');
+    if(!gameInt(amount,signed?-100:1,maxAmount)||amount===0&&row.kind!=='adjustStackGrant')gameFail('효과 수치를 확인하세요.');
     const grantsStacks=stackGrantEffects.includes(row.kind);
     const stackCap=grantsStacks?row.stackCap:undefined;
     const stackPower=grantsStacks?row.stackPower:undefined;
@@ -366,6 +374,7 @@ function gameCard(input,id=gameId(),owned=[],passive=false,stack=false) {
     if(copyEffects.includes(row.kind)&&row.to!=='self')gameFail('사본은 자신의 손패에 추가돼요.');
     if(isCost&&(scaleResource||row.scaleDiscard===true||row.to!=='self'||hitIndex))gameFail('대가는 카드 전체의 자신의 자원에 적용돼요.');
     const limit=row.limit;
+    const limitGroup=limit&&gameText(row.limitGroup,36);
     if(limit!=null&&(!Object.hasOwn(effectLimitPeriods,limit.period)||limit.period==='none'||!gameInt(limit.count,1,maxEffectActivations))){
       gameFail('발동 제한의 기간과 횟수를 확인하세요.');
     }
@@ -426,7 +435,7 @@ function gameCard(input,id=gameId(),owned=[],passive=false,stack=false) {
       !['self','target','recipient'].includes(damageFrom)))gameFail('저장할 피해 기록 이름과 방식을 확인하세요.');
     const damageRead=row.kind==='saveDamageRecord'?gameDamageRead(row.damageRead,false):null;
     const recipientKeyword=row.to==='keywordHolders'?gameFlowTest({...row.recipientKeyword,type:'condition',condition:'keywordOwned'},row,id,owned):null;
-    return {...axisOptions,...(recipientScan?{recipientScan}:{}),...(combatCondition?{conditionScan:combatCondition}:{}),...(damageRead?{damageRead,damageMode,damageName,damageFrom}:{}),...(ratioStackTag?{ratioStackTag}:{}),...(independent?{stackAxes:true,...(axisPower!=null?{axisPower}:{}),...(axisCount!=null?{axisCount}:{})}:{}),...(recipientKeyword?{recipientKeyword}:{}),...settings,...gainLimits,...gameVisibility(row),...(Object.keys(numberExprs).length?{numberExprs}:{}),...(gameText(row.flavor,180)?{flavor:gameText(row.flavor,180)}:{}),...(flow.length?{flow}:{}),...(amountExpr?{amountExpr}:{}),...(ratioBasis?{ratioBasis}:{}),...(dotRounds!=null?{dotRounds}:{}),kind:row.kind,when:row.when,amount,to:row.to,tag,condition,threshold:gameInt(row.threshold,1,diceCondition?maxDiceTotal:100)?row.threshold:1,
+    return {...axisOptions,...(recipientScan?{recipientScan}:{}),...(combatCondition?{conditionScan:combatCondition}:{}),...(damageRead?{damageRead,damageMode,damageName,damageFrom}:{}),...(ratioStackTag?{ratioStackTag}:{}),...(independent?{stackAxes:true,...(axisPower!=null?{axisPower}:{}),...(axisCount!=null?{axisCount}:{})}:{}),...(recipientKeyword?{recipientKeyword}:{}),...settings,...gainLimits,...(limitGroup?{limitGroup}:{}),...gameVisibility(row),...(Object.keys(numberExprs).length?{numberExprs}:{}),...(gameText(row.flavor,180)?{flavor:gameText(row.flavor,180)}:{}),...(flow.length?{flow}:{}),...(amountExpr?{amountExpr}:{}),...(ratioBasis?{ratioBasis}:{}),...(dotRounds!=null?{dotRounds}:{}),kind:row.kind,when:row.when,amount,to:row.to,tag,condition,threshold:gameInt(row.threshold,1,diceCondition?maxDiceTotal:100)?row.threshold:1,
       ...(grantsShield?{shieldDuration,shieldCap,stackMode,...(shieldSource?{shieldSource}:{}),
         ...(row.refreshDuration===false?{refreshDuration:false}:{})}:{}),
       ...(durationPolicy!=='default'?{durationPolicy}:{}),...(durationCap?{durationCap}:{}),
@@ -453,46 +462,17 @@ function gameCard(input,id=gameId(),owned=[],passive=false,stack=false) {
   const flavor=gameText(input.flavor,300);
   return {id,name,...gameVisibility(input,true),unredirectable:input.unredirectable===true,power:hitPowers[0],...(flavor?{flavor}:{}),...(hitFlavors.some(Boolean)?{hitFlavors}:{}),...(hitPowers.length>1?{hitPowers}:{}),...(hitTargets?{hitTargets}:{}),range,...(rangeShape?{rangeShape}:{}),target,...(splash?{splash}:{}),requiredState,clash:!counter&&target!=='tile'&&input.clash===true,unstoppable:!counter&&target!=='tile'&&input.unstoppable===true&&!['guard','assist'].includes(input.role)&&target!=='self',role:input.role,cost,notes:gameText(input.notes,300),effects:entries,image};
 }
-function gameReactionRow(kind,raw){
-  const {when,fields}=passiveReactions[kind];
-  const params=Object.fromEntries(Object.entries(fields).map(([key,[,fallback,min,max]])=>{
-    const value=raw?.params?.[key];
-    return [key,gameInt(value,min,max)?value:fallback];
-  }));
-  return {kind,when,to:'self',enabled:raw?.enabled!==false,params};
-}
-function gameMigratePassive(passive){
-  if(!Object.hasOwn(innatePassiveBlocks,passive.innate))return passive;
-  const {innate,...rest}=passive;
-  const legacy=passive.effects.filter(effect=>effect.kind===innate&&effect.when==='innate');
-  const reactions=Object.entries(passiveReactions).filter(([,reaction])=>reaction.legacyKind===innate);
-  return {...rest,effects:[
-    ...reactions.map(([kind,{block}],index)=>gameReactionRow(kind,
-      legacy.find(effect=>effect.block===block)||(legacy[index]?.block?null:legacy[index]))),
-    ...passive.effects.filter(effect=>!legacy.includes(effect))
-  ]};
-}
 function gamePassive(input,id=gameId(),owned=[],stack=false){
   const limit=maxPassiveEffects+Number(stack);
   if(!Array.isArray(input?.effects)){
     gameFail('패시브 효과를 확인하세요.');
   }
-  input=stack?input:gameMigratePassive(input);
+  input=stack?input:migrateHanPassives(input);
   if(!gameInt(input.effects.length,1,limit)){
     gameFail('패시브에는 효과를 1~'+maxPassiveEffects+'개 넣어 주세요.');
   }
-  const reactionKinds=new Set();
-  const rows=[];
-  for(const effect of input.effects){
-    if(effect&&Object.hasOwn(passiveReactions,effect.kind)){
-      if(stack||effect.when!==passiveReactions[effect.kind].when||effect.flow?.length||
-        effect.to!=='self'||reactionKinds.has(effect.kind)){
-        gameFail('반응 블록은 해당 이벤트 바로 아래에 하나씩 연결하세요.');
-      }
-      reactionKinds.add(effect.kind);
-      continue;
-    }
-    rows.push(effect);
+  const rows=input.effects;
+  for(const effect of rows){
     if(!effect||!passiveEffectKinds.includes(effect.kind)||!(stack&&effect.when==='held'||passiveTimingsFor(effect.kind).includes(effect.when))||
       effect.hitIndex||effect.scaleCost||effect.scaleDiscard||effect.scaleResource){
       gameFail('패시브에서 사용할 수 있는 효과와 발동 시점을 확인하세요.');
@@ -502,59 +482,11 @@ function gamePassive(input,id=gameId(),owned=[],stack=false){
     }
   }
   const card=gameCard({name:input.name,role:'normal',target:'self',range:'0',power:'0',effects:rows},'passive:'+id,owned,true,stack);
-  let normal=0;
   return {id,name:card.name,notes:gameText(input.notes,300),
-    ...(gameText(input.flavor,300)?{flavor:gameText(input.flavor,300)}:{}),enabled:input.enabled!==false,
-    effects:input.effects.map(effect=>reactionKinds.has(effect.kind)?
-      gameReactionRow(effect.kind,effect):card.effects[normal++])};
-}
-function gameInnateBlock(unit,kind,block){
-  const reaction=kind+block[0].toUpperCase()+block.slice(1);
-  for(const passive of unit.passives||[]){
-    const row=gameMigratePassive(passive).effects.find(effect=>effect.kind===reaction);
-    if(row&&row.enabled!==false)return row.params;
-  }
-}
-function gameInstinct(b,unit,event){
-  const config=gameInnateBlock(unit,'igyeolCraving','instinct');
-  if(!config||!gameAlive(unit))return;
-  const bonus=(event==='hit'||event==='bleed')&&unit.hp*100<config.hp*unit.maxHp?config.bonus:0;
-  const amount=config[event]+bonus;
-  if(!amount)return;
-  const gained=gameGrantStacks(b,unit,{tag:'본능',stackTurnCount:config.turnCap},amount,undefined,undefined,unit.id);
-  if(gained)gamePassiveVisual(b,unit,'갈망','craving','본능 +'+gained);
-}
-function gameCravingRecovery(b,unit){
-  const config=gameInnateBlock(unit,'igyeolCraving','recovery');
-  if(!config||!gameAlive(unit))return;
-  if(config.frenzy)gameGrantStacks(b,unit,{tag:'탐닉'},config.frenzy,undefined,undefined,unit.id);
-  if(config.bleedCount)gameGrantStacks(b,unit,{tag:'출혈',stackAxes:true,axisCount:config.bleedCount,axisPower:0},1,undefined,undefined,unit.id);
-  gamePassiveVisual(b,unit,'갈망','craving','전투 본능 각성');
-}
-function gameIndulgenceReward(b,actor,target){
-  if(actor.enemy===target.enemy||!gameAlive(actor)||!actor.stacks['탐닉'])return;
-  const config=gameInnateBlock(actor,'igyeolIndulgence','reward');
-  if(!config)return;
-  const record=actor.indulgenceReward?.round===b.round?actor.indulgenceReward:{round:b.round,count:0};
-  if(record.count>=config.turnCap)return;
-  record.count++;
-  actor.indulgenceReward=record;
-  if(actor.mind>=100){
-    actor.indulgencePower=(actor.indulgencePower||0)+config.power;
-    actor.nextMove=(actor.nextMove||0)+config.move;
-  }else gameMental(b,actor,config.mind);
+    ...(gameText(input.flavor,300)?{flavor:gameText(input.flavor,300)}:{}),enabled:input.enabled!==false,effects:card.effects};
 }
 function gameInnateRound(b,unit,when){
-  const opening=when==='battleStart'&&gameInnateBlock(unit,'igyeolCraving','opening');
-  if(opening){
-    const power=Math.min(opening.max,opening.power*Math.floor((unit.maxHp-unit.hp)*100/(opening.lostStep*unit.maxHp)));
-    if(power){
-      unit.nextPower=(unit.nextPower||0)+power;
-      gamePassiveVisual(b,unit,'갈망','craving','위력 +'+power);
-    }
-  }
   if(when==='turnStart'){
-    if(b.round===1||unit.cravingRecovered===b.round)gameCravingRecovery(b,unit);
     if(unit.indulgenceHeal===b.round){
       delete unit.indulgenceHeal;
       delete unit.indulgenceGuard;
@@ -590,7 +522,7 @@ const gameEquippedEffects=profile=>[
   ...[...(profile?.passives||[]),...(profile?.conceptTools||[])].filter(entry=>entry.enabled),
   ...gameMindSources(profile?.mindRules)
 ];
-const gamePassiveSource=passive=>({id:'passive:'+passive.id,name:passive.name,effects:passive.effects.filter(effect=>!Object.hasOwn(passiveReactions,effect.kind)),passive:true});
+const gamePassiveSource=passive=>({id:'passive:'+passive.id,name:passive.name,effects:migrateHanPassives(passive).effects,passive:true});
 function gamePassives(b,actor,when,target,source){
   if(!gameAlive(actor))return;
   const sources=[...(actor.passives||[]).map(gamePassiveSource),...gameHeldStackSources(actor)];
@@ -607,6 +539,28 @@ function gamePassives(b,actor,when,target,source){
     if(when==='hit')gameTriggerHit(b,ctx,target);
     else gameTriggers(b,ctx,when,target);
   }
+}
+function gamePassiveEvent(b,actor,when,target=null,event={},only=null){
+  if(!gameAlive(actor))return event;
+  const active=b.activePassiveEvents??=new Set();
+  const eventKey=actor.id+':'+when;
+  if(active.has(eventKey))return event;
+  active.add(eventKey);
+  try {
+    for(const passive of actor.passives||[]){
+      if(only&&passive.id!==only)continue;
+      const card=gamePassiveSource(passive);
+      if(!card.effects.some(effect=>effect.when===when))continue;
+      const ctx=gameContext(actor,card,target?[target]:[]);
+      ctx.combatEvent=event;
+      ctx.actionCard=event.actionCard;
+      gameTriggers(b,ctx,when,target);
+    }
+  } finally {
+    active.delete(eventKey);
+    if(!active.size)delete b.activePassiveEvents;
+  }
+  return event;
 }
 const gameStackActive=(unit,name)=>!!(unit.stacks[name]||unit.stackTraits?.[name]?.stackAxesMode==='power'&&stackPotency(unit,name));
 function gameHeldStackSources(unit){
@@ -2953,20 +2907,15 @@ function gameDamage(b,u,amount,actor,piercing=false,attack=false,fixedDamage=fal
     }
   }
   let actual=Math.min(u.hp,healthDamage);
-  const floor=origin.bleeding&&gameInnateBlock(u,'igyeolCraving','recovery')?.floor;
-  if(floor)actual=Math.min(actual,Math.max(0,u.hp-floor));
-  const guard=actual>=u.hp&&!u.indulgenceUsed&&gameInnateBlock(u,'igyeolIndulgence','guard');
-  if(u.indulgenceGuard===b.round)actual=0;
-  else if(guard){
-    u.indulgenceUsed=true;
-    u.indulgenceGuard=b.round;
-    u.indulgenceHeal=b.round+1;
-    u.indulgenceRecovery=guard;
-    u.hp=1;
-    actual=0;
-    gameLog(b,u.name+' · 죽음 유예 · 치명 피해 무효');
-    gamePassiveVisual(b,u,'죽음 유예','guard','치명 피해 무효');
+  if(u.damageStasis?.until>b.round)actual=0;
+  else if(actual>0){
+    const event={damage:actual};
+    gamePassiveEvent(b,u,'beforeHealthDamage',actor,event);
+    if(origin.bleeding&&event.damage>0)gamePassiveEvent(b,u,'beforeBleedHealthDamage',actor,event);
+    if(event.damage>=u.hp)gamePassiveEvent(b,u,'lethalHealthDamage',actor,event);
+    actual=event.damage;
   }
+  if(u.indulgenceGuard===b.round)actual=0;
   if(attack&&modified&&actual===u.hp&&u.lethalGuard){
     actual=u.hp-Math.min(u.hp,u.lethalGuard);
     u.lethalGuard=0;
@@ -2975,10 +2924,12 @@ function gameDamage(b,u,amount,actor,piercing=false,attack=false,fixedDamage=fal
   if(gameBrightSafe(b,u)&&u.id!=='conceptDawn'||gameIsBright(b)&&u.enemy&&b.encounter.stage<3&&b.encounter.holder&&gameAlive(b.units[b.encounter.holder]))
     actual=Math.min(actual,u.hp-1);
   u.hp-=actual;
-  if(actual&&origin.bleeding)gameInstinct(b,u,'bleed');
+  if(actual&&origin.bleeding){
+    gamePassiveEvent(b,u,'bleedHealthDamage',actor,{damage:actual});
+  }
   if(u.hp===0&&hostile){
-    gameInstinct(b,actor,'kill');
-    gameIndulgenceReward(b,actor,u);
+    gamePassiveEvent(b,actor,'enemyDefeated',u);
+    gamePassiveEvent(b,actor,'enemyStopped',u);
   }
   gameDamageLedger(b,actor,u,{hp:actual,shield:absorbed});
   if(gameNewConcept(b)&&actual){
@@ -3121,7 +3072,7 @@ function gameApplyConversion(b,receiver,output,amount){
   }
 }
 function gameHeal(b,u,n){
-  if(u.indulgenceGuard===b.round)return 0;
+  if(u.indulgenceGuard===b.round||u.damageStasis?.until>b.round)return 0;
   if(!gameAlive(u)||n<=0||u===b.units.enemy&&b.encounter?.tangleRound===b.round)return 0;
   const old=u.hp;
   if(u.inkBuff?.includes('yellow'))n=Math.floor(n*1.3);
@@ -3377,6 +3328,21 @@ function gameDeckEffects(b,when){
   for(const actor of Object.values(b.units)){
     if(!gameAlive(actor))continue;
     gameInnateRound(b,actor,when);
+    if(when==='turnStart'){
+      if(actor.scheduledPower?.[b.round]){
+        const queued=actor.scheduledPower[b.round];
+        actor.nextPower=bounded((actor.nextPower||0)+(queued.fixed||0),-999,999);
+        actor.nextPowerPercent=(actor.nextPowerPercent||0)+(queued.percent||0);
+        delete actor.scheduledPower[b.round];
+      }
+      if(actor.damageStasis?.until<=b.round){
+        const {passive}=actor.damageStasis;
+        delete actor.damageStasis;
+        gamePassiveEvent(b,actor,'stasisEnded',null,{},passive);
+      }
+      if(b.round===1)gamePassiveEvent(b,actor,'firstTurn');
+      if((actor.actionRestoredRound??actor.cravingRecovered)===b.round)gamePassiveEvent(b,actor,'actionRestored');
+    }
     const sources=(actor.startingCards||[]).map(id=>actor.library[id]);
     sources.push(...(actor.passives||[]).map(gamePassiveSource),...gameHeldStackSources(actor));
     for(const card of sources){
@@ -4080,7 +4046,7 @@ function gameExportPassives(passives,owned){
   for(const passive of passives){
     for(const card of gameShareBundle(passive,owned).slice(1))cards.set(card.id,card);
   }
-  return {passives:passives.map(gameMigratePassive),cards:[...cards.values()]};
+  return {passives:passives.map(migrateHanPassives),cards:[...cards.values()]};
 }
 function gameImportPassives(file,existing,cards,enabled,includeTools=false){
   const tools=includeTools?(file.conceptTools===undefined?[]:file.conceptTools):[];
@@ -4507,6 +4473,10 @@ function gameEffectCondition(b,ctx,u,e,target,when){
     case 'temptationAtLeast': return (u.temptation||0)>=n;
     case 'awakeningAtLeast': return !!u.awakening;
     case 'collapseCrisis': return u.zero==='crisis';
+    case 'basicAttack': {
+      const action=ctx.actionCard||ctx.card;
+      return action.role==='normal'&&!action.concept&&!action.passive;
+    }
     case 'healthPaid': return ctx.paidHealth>0;
     case 'mindPaid': return ctx.paidMind>0;
     case 'bothPaid': return ctx.paidHealth>0&&ctx.paidMind>0;
@@ -4794,6 +4764,9 @@ function gameRatioAmount(ctx,effect,unit,amount){
       ctx.powerPercent=(ctx.powerPercent||0)+amount;
       return 0;
     case 'focus':
+      if(effect.focusDelay)return amount;
+      unit.nextPowerPercent=(unit.nextPowerPercent||0)+amount;
+      return 0;
     case 'weaken':
       unit.nextPowerPercent=(unit.nextPowerPercent||0)+amount*ratioEffects[effect.kind][1];
       return 0;
@@ -4857,9 +4830,14 @@ function gameFlowValue(b,ctx,unit,node,hitIndex=ctx.hitIndex||0){
   if(node.type==='number')return node.value;
   if(node.type==='percent')return node.value/100;
   if(node.type==='damageRecord')return gameReadDamage(b,node.subject==='self'?ctx.actor:unit,node.damage);
+  if(node.type==='stackValue'){
+    const holder=node.subject==='self'?ctx.actor:unit;
+    return !holder?0:node.metric==='power'?stackPotency(holder,node.tag)+(node.tag==='출혈'?(holder.redBleed?.power||0):0):(holder.stacks[node.tag]||0)+(node.tag==='출혈'?(holder.redBleed?.count||0):0);
+  }
   if(node.type==='stat'){
     const actor=ctx.actor;
     switch(node.stat){
+      case 'pendingDamage': return ctx.combatEvent?.damage??0;
       case 'selfHp': return actor.hp;
       case 'selfMaxHp': return actor.maxHp;
       case 'selfLostHp': return actor.maxHp-actor.hp;
@@ -4891,6 +4869,7 @@ function gameFlowValue(b,ctx,unit,node,hitIndex=ctx.hitIndex||0){
       case 'subtract': return result-value;
       case 'multiply': return result*value;
       case 'divide': return value===0?0:result/value;
+      case 'floorDivide': return value===0?0:Math.floor(result/value);
       case 'min': return Math.min(result,value);
       case 'max': return Math.max(result,value);
     }
@@ -5263,6 +5242,7 @@ function gameApplyVisibleEffect(b,ctx,when,target,depth,effect,u,applied,consume
   if(effect.kind.startsWith('field:')){gameFieldEffect(b,ctx,u,effect.kind.slice(6));return;}
   if(effect.kind.startsWith('defense:')){gameDefenseEffect(b,ctx,u,effect.kind.slice(8));return;}
   if(effect.kind.startsWith('bright:')){gameBrightHit(b,ctx,u,effect.kind.slice(7));return;}
+  if(effect.kind==='adjustStackGrant'&&ctx.combatEvent?.tag!==effect.tag)return;
   if(effect.kind==='giveCard'&&(u.enemy||!gameAlive(u)||!actor.library[effect.givenCardId]||u.hand.length>=12))return;
   if(stagedPowerEffects.includes(effect.kind)&&ctx.once.has(sourceEffect))return;
   if(effect.kind==='consume'&&!(u.stacks[effect.tag]>0)&&!((effect.stackAxes||effect.consumeAmount==='all')&&stackPotency(u,effect.tag)>0))return;
@@ -5274,12 +5254,12 @@ function gameApplyVisibleEffect(b,ctx,when,target,depth,effect,u,applied,consume
   if(effect.kind==='amplifyHit'&&(!ctx.hitAmplifiers||ctx.replayingHit))return;
   if(!gameEffectCondition(b,ctx,u,effect,target,effect.when))return;
   const limit=effect.limit;
-  const key=limit?card.id+':'+card.effects.indexOf(sourceEffect.flowSource||sourceEffect):null;
+  const key=limit?card.id+':'+(effect.limitGroup?'group:'+effect.limitGroup+':'+limit.period:card.effects.indexOf(sourceEffect.flowSource||sourceEffect)):null;
   const period=limit?.period==='turn'?b.round:0;
   const usage=key?actor.effectUsage?.[key]:null;
   const count=usage?.period===period?usage.count:0;
   // A group activation spends one use while its effect is applied to each eligible recipient.
-  const charge=key&&!applied?.size;
+  const charge=key&&!applied?.size&&!(effect.limitGroup&&ctx.chargedLimitGroups?.has(key));
   if(charge&&count>=limit.count)return;
   if((['battleStart','turnStart','turnEnd','attackEnd','unopposed','roll'].includes(when)&&effect.to==='self'&&effect.kind!=='hitLeech')||effect.to==='self'&&['extraAction','dodge','trueStrike','stackWard','rerollLow',...bossDamageModifiers].includes(effect.kind)||copyEffects.includes(effect.kind)||discardCosts.includes(effect.kind)||resourceCosts.includes(effect.kind)||teamEffects.includes(effect.kind)||
     effect.to==='self'&&['hearDemon','refuseDemon','shedShell','awakenBody','inscribeMeaning'].includes(effect.kind)||effect.kind==='critSpend'&&effect.to==='self'&&when==='use'||effect.scaleResource&&effect.to==='self'||!['amplifyHit','hitLeech'].includes(effect.kind)&&effect.to==='self'&&(['hit','damage','wall'].includes(when)||when==='consume'&&!['perStack','consumeHeal','shieldPerStack'].includes(effect.kind))){
@@ -5295,23 +5275,24 @@ function gameApplyVisibleEffect(b,ctx,when,target,depth,effect,u,applied,consume
   const maximum=effect.kind==='blockAction'?maxStatusRounds:effect.kind==='reduceActions'?maxActions:
     effect.kind==='consume'?maxCollectiveStackConsume:effect.kind==='amplifyHit'?300:effect.amountExpr?999:Infinity;
   const value=bounded(raw,signed?-maximum:0,maximum);
-  if(!value)return;
+  if(!value&&effect.kind!=='adjustStackGrant')return;
   const magnitude=amplifier&&amplifiable?
     Math.sign(value)*(Math.floor(Math.abs(value)*(100+amplifier.percent)/100)+amplifier.fixed):value;
   const multiplier=effect.scaleCost?gamePayScaleCost(b,ctx,effect,sourceEffect):effect.scaleDiscard?ctx.discarded:
     effect.scaleResource==='health'?ctx.paidHealth:effect.scaleResource==='mind'?ctx.paidMind:1;
   const stackScale=effect.scaleStack==='count'?(actor.stacks[card.name]||0):1;
   const amount=magnitude*multiplier*stackScale,tag=effect.tag;
-  if(!amount)return;
+  if(!amount&&effect.kind!=='adjustStackGrant')return;
   const converted=(effect.kind==='amplifyHit'||stagedPowerEffects.includes(effect.kind)&&!effect.ratioBasis)?amount:gameRatioAmount(ctx,effect,u,amount);
   const n=effect.kind==='healthCost'&&gameHealthBase(u,effect.healthBasis)>0?Math.max(1,converted):converted;
   const ratioModifier=effect.amountMode==='percent'&&!effect.ratioBasis&&['power','focus','weaken','outgoingDamage','incomingDamage'].includes(effect.kind);
-  if(!n&&!ratioModifier)return;
+  if(!n&&!ratioModifier&&effect.kind!=='adjustStackGrant')return;
   if(charge){
     if(effect.kind==='healthCost'&&(!gameAlive(u)||u.hp<=n))return;
     if(effect.kind==='mindCost'&&(u.enemy||!gameAlive(u)||u.mind<n))return;
     if(discardCosts.includes(effect.kind)&&(!u.hand.length||effect.kind==='discardExactCost'&&u.hand.length<n))return;
     (actor.effectUsage??={})[key]={period,count:count+1};
+    if(effect.limitGroup)(ctx.chargedLimitGroups??=new Set()).add(key);
   }
   if(card.passive&&!ctx.passiveLogged){
     gameLog(b,actor.name+' · '+(card.stackCount?'중첩':'패시브')+' 「'+card.name+'」 발동');
@@ -5319,7 +5300,7 @@ function gameApplyVisibleEffect(b,ctx,when,target,depth,effect,u,applied,consume
     ctx.passiveLogged=true;
   }
   applied?.add(u.id);
-  if(!n)return;
+  if(!n&&effect.kind!=='adjustStackGrant')return;
   if(singleTotal)(ctx.totalDamageUsed??=new Set()).add(sourceEffect);
     if(stagedPowerEffects.includes(effect.kind)){
       ctx.once.add(sourceEffect);
@@ -5372,14 +5353,16 @@ function gameApplyVisibleEffect(b,ctx,when,target,depth,effect,u,applied,consume
           const through=gameRenewThrough(start,remaining?start+remaining-1:undefined,n,effect,'longest');
           if(through===undefined)break;
           u.nextBlockedRounds=through-start+1;
-          if(!remaining&&!u.blockedRounds)gameIndulgenceReward(b,actor,u);
+          if(!remaining&&!u.blockedRounds){
+                    if(actor.enemy!==u.enemy&&gameAlive(u))gamePassiveEvent(b,actor,'enemyStopped',u);
+          }
           gameLog(b,u.name+' · 다음 '+u.nextBlockedRounds+'라운드 행동 불가');
         }
         break;
       case 'unblockAction':
         if(u.blockedRounds||u.nextBlockedRounds){
           delete u.blockedRounds;delete u.nextBlockedRounds;
-          gameCravingRecovery(b,u);
+          gamePassiveEvent(b,u,'actionRestored',actor);
           gameLog(b,u.name+' · 행동 불가 해제');
         }
         break;
@@ -5691,6 +5674,20 @@ function gameApplyVisibleEffect(b,ctx,when,target,depth,effect,u,applied,consume
       case 'bossDamage':
       case 'damage': damage(n); break;
       case 'percent': damage((ctx.base||0)*n/100); break;
+      case 'damageFloor':
+        ctx.combatEvent.damage=Math.min(ctx.combatEvent.damage,Math.max(0,u.hp-n));
+        break;
+      case 'damageStasis':
+        if(ctx.combatEvent.damage<u.hp)break;
+        u.hp=Math.min(u.maxHp,n);
+        u.damageStasis={until:b.round+effect.guardRounds,passive:card.id.slice('passive:'.length)};
+        ctx.combatEvent.damage=0;
+        gamePassiveVisual(b,u,card.name,'guard','치명 피해 무효');
+        break;
+      case 'adjustStackGrant':
+        ctx.combatEvent.power+=n;
+        ctx.combatEvent.count+=effect.countDelta;
+        break;
       case 'heal': gameSupportHeal(b,ctx,u,n); break;
       case 'shield': gainShield(u,n); break;
       case 'reduce': u.reduce=Math.min(999,u.reduce+n); break;
@@ -5723,11 +5720,16 @@ function gameApplyVisibleEffect(b,ctx,when,target,depth,effect,u,applied,consume
         break;
       }
       case 'stack': {
-        const bonus=tag==='출혈'&&actor.stacks['탐닉']&&actor.enemy!==u.enemy&&card.role==='normal'&&!card.concept&&!card.passive&&
-          gameInnateBlock(actor,'igyeolIndulgence','bleed');
-        const grant=bonus?{...effect,stackAxes:true,axisPower:(effect.stackAxes?effect.axisPower??0:n*(effect.stackPower??1))+bonus.power,
-          axisCount:(effect.stackAxes?effect.axisCount??0:n)+bonus.count}:effect;
-        gameGrantStacks(b,u,grant,n,card.concept?gameConceptTraits[tag]:actor.stackDefinitions?.[tag]??gameConceptTraits[tag]??(basicStacks[tag]?.effects?{...basicStacks[tag],name:tag}:undefined),undefined,actor.id);
+        const power=effect.stackAxes?effect.axisPower??0:n*(effect.stackPower??1);
+        const count=effect.stackAxes?effect.axisCount??0:n;
+        const event={tag,power:0,count:0,actionCard:card};
+        if(actor.enemy!==u.enemy&&!card.passive)
+          gamePassiveEvent(b,actor,'beforeStackGrant',u,event);
+        const extraPower=event.power,extraCount=event.count;
+        const grant=extraPower||extraCount?{...effect,stackAxes:true,axisPower:Math.max(0,power+extraPower),
+          axisCount:Math.max(0,count+extraCount)}:effect;
+        const gained=gameGrantStacks(b,u,grant,n,card.concept?gameConceptTraits[tag]:actor.stackDefinitions?.[tag]??gameConceptTraits[tag]??(basicStacks[tag]?.effects?{...basicStacks[tag],name:tag}:undefined),undefined,actor.id);
+        if(gained&&card.passive&&!card.stackCount)gamePassiveVisual(b,actor,card.name,'passive',tag+' +'+gained);
         break;
       }
       case 'remove':
@@ -5787,13 +5789,25 @@ function gameApplyVisibleEffect(b,ctx,when,target,depth,effect,u,applied,consume
       case 'piercingFixedDamage': damage(n,effect.kind==='piercingFixedDamage',true);break;
       case 'stripShield': gameRemoveShield(u,n);break;
       case 'drainLife': if(u!==actor)gameHeal(b,actor,damage(n));break;
-      case 'healPercent': gameHeal(b,u,Math.floor(u.maxHp*n/100));break;
+      case 'healPercent': {
+        const healed=gameHeal(b,u,Math.floor(u.maxHp*n/100));
+        if(healed&&card.passive&&!card.stackCount)gamePassiveVisual(b,actor,card.name,'recovery','체력 +'+healed);
+        break;
+      }
       case 'healMissing': gameHeal(b,u,Math.floor((u.maxHp-u.hp)*n/100));break;
       case 'fortify':
         (u.queuedShields??=[]).push({amount:n,key:shieldKey,effect:{shieldDuration:effect.shieldDuration,durationCap:effect.durationCap,
           shieldSource:effect.shieldSource,shieldCap:effect.shieldCap,stackMode:effect.stackMode,durationPolicy:effect.durationPolicy,refreshDuration:effect.refreshDuration}});
         break;
-      case 'focus': u.nextPower=bounded((u.nextPower||0)+n,-999,999);break;
+      case 'focus':
+        if(effect.focusDelay){
+          const due=b.round+effect.focusDelay;
+          const queue=u.scheduledPower??={};
+          const type=effect.amountMode==='percent'&&!effect.ratioBasis?'percent':'fixed';
+          const bonus=queue[due]??={};
+          bonus[type]=bounded((bonus[type]||0)+n,-999,999);
+        }else u.nextPower=bounded((u.nextPower||0)+n,-999,999);
+        break;
       case 'weaken': u.nextPower=bounded((u.nextPower||0)-n,-999,999);break;
       case 'nextSlow': u.nextMove=Math.max(-7,u.nextMove-n);break;
       case 'retreat': {
@@ -5899,7 +5913,13 @@ function gameApplyVisibleEffect(b,ctx,when,target,depth,effect,u,applied,consume
         if(path.length){u.pos=position;gameLog(b,u.name+' · 측면 이동 '+path.length+'칸');}
         break;
       }
-      case 'cleanseStacks': gameWriteStacks(u,tag,[]);delete u.stacks[tag];break;
+      case 'cleanseStacks':
+        if((u.stacks[tag]||stackPotency(u,tag)||tag==='출혈'&&u.redBleed)&&card.passive&&!card.stackCount)
+          gamePassiveVisual(b,actor,card.name,'recovery',tag+' 제거');
+        gameWriteStacks(u,tag,[]);
+        delete u.stacks[tag];
+        if(tag==='출혈')delete u.redBleed;
+        break;
       case 'shieldPerStack': if(ctx.usedPotency)gainShield(u,ctx.usedPotency*n);break;
       case 'shuffleDeck': u.deck=gameShuffle(u.deck);break;
       case 'buryHand': gamePlaceCards(b,u,'deck',gameSpliceHand(u,0,n).reverse(),true);break;
@@ -5973,7 +5993,6 @@ function gameClashEffects(b,left,right){
   gamePose(b,left.actor,'clash');
   gamePose(b,right.actor,'clash');
   for(const [ctx,opponent] of [[left,right.actor],[right,left.actor]]){
-    gameInstinct(b,ctx.actor,'clash');
     gameTriggers(b,ctx,'clash',opponent);
     gamePassives(b,ctx.actor,'clash',opponent,ctx);
   }
@@ -6083,7 +6102,9 @@ function gameStrike(b,ctx,target,roll){
   }
   if(actor.enemy!==target.enemy||actor.collapsed&&actor!==target){
     const event={...ctx,base:dealt,brokeShield:!!origin.shieldBroken};
-    if(ctx.card.role==='normal'&&!ctx.card.concept)gameInstinct(b,actor,'hit');
+    if(ctx.card.role==='normal'&&!ctx.card.concept){
+      gamePassiveEvent(b,actor,'basicAttackHit',target,{damage:dealt});
+    }
     gameBasicStackDamage(b,target,'struck');
     gamePassives(b,actor,'hit',target,event);
     if(dealt)gamePassives(b,actor,'damage',target,event);
@@ -6878,7 +6899,7 @@ function gameResolve(b,members) {
     if(unit.sealedHighest?.round<=b.round)delete unit.sealedHighest;
     const wasBlocked=unit.blockedRounds>0;
     unit.blockedRounds=unit.nextBlockedRounds??Math.max(0,(unit.blockedRounds||0)-1);
-    if(wasBlocked&&!unit.blockedRounds)unit.cravingRecovered=b.round+1;
+    if(wasBlocked&&!unit.blockedRounds)unit.actionRestoredRound=b.round+1;
     delete unit.nextActions;
     delete unit.nextActionPenalty;
     delete unit.nextBlockedRounds;
@@ -7003,7 +7024,7 @@ function gameUnitIntelDetail(b,unit,tier,manager,passives){
       .map(card=>gameCardPreview(unit.enemy?gameEncounterCardDetail(b,card):card,tier,unit,manager));
   }
   if(tier>=3){
-    detail.passives=(passives||[]).filter(passive=>!passive.mindRule&&(manager||!passive.gmOnly));
+    detail.passives=(passives||[]).filter(passive=>!passive.mindRule&&(manager||!passive.gmOnly)).map(migrateHanPassives);
     if(unit.enemy){
       const key=unit.id==='enemy'?b.encounter?.id:unit.railRole&&unit.id;
       const names=Object.hasOwn(enemyPassiveLists,key)?enemyPassiveLists[key]:null;
@@ -7072,7 +7093,7 @@ function gameView(state,revision,actor,manager,members) {
         lifeStealThrough:Math.max(...Object.values(lifeSteal).map(rule=>rule.through??0))}:{}),
       passiveNames:!unit.enemy||manager||b.intel?.[unit.id]?.tier===3?(passives||[]).filter(passive=>!passive.mindRule).map(passive=>passive.name):[],actionLimit:gameActionLimit(unit),coverCount:cover?.length||0,handCount:hand.length,deckCount:deck.length,graveCount:grave.length,exileCount:exile.length+(unit.paperExiled?.length||0),ready:!!b.plans?.[unit.id],artVersion:state.profiles[unit.id]?.artVersion||0,artSlots:Object.keys(state.profiles[unit.id]?.art||{}),...(unit.id===actor?{cardMarks,sealedHighest,combatRound:b.round,hand:[...hand.map(id=>({...library[id],requiredState:cardState(library[id].requiredState)})),...(unit.collapsed?[gameCollapseCard]:unit.zero==='crisis'?gameCrisisCards:[])],plan:b.plans?.[actor]}:{})}))
   }:null;
-  return {revision,manager,me:actor,roster:members.filter(m=>m.seat>0),profile:{name:'',country:'제4국',status:'하위층 시민',wall:'',job:'',goal:'',concept:'',stats:[50,50,50,50,50,50],mind:50,cards:[],deck:[],...state.profiles[actor],passives:(state.profiles[actor]?.passives||[]).map(gameMigratePassive)},defaults:gameCatalogue,battle};
+  return {revision,manager,me:actor,roster:members.filter(m=>m.seat>0),profile:{name:'',country:'제4국',status:'하위층 시민',wall:'',job:'',goal:'',concept:'',stats:[50,50,50,50,50,50],mind:50,cards:[],deck:[],...state.profiles[actor],passives:(state.profiles[actor]?.passives||[]).map(migrateHanPassives)},defaults:gameCatalogue,battle};
 }
 const gameSaveFormat='conceptterra-campaign-save';
 const gameSaveVersion=2;
@@ -7247,7 +7268,7 @@ async function gameApi(db,room,actor,input,artQuery,account=null,collectionId=nu
     const {cards}=gameExportPassives([...passives,...conceptTools,...gameMindSources(mindRules)],
       [...gameUnlockedCards(saved),...ownCollection.cards,...(saved.passiveCards||[])]);
     return {character:{...gameProfileFields({...saved,name:saved.name||self.name},saved.mind),art:saved.art||{}},
-      passives:passives.map(gameMigratePassive),conceptTools,mindRules,cards};
+      passives:passives.map(migrateHanPassives),conceptTools,mindRules,cards};
   };
   if(input?.action==='stackExport'){
     try{

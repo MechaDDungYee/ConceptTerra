@@ -272,6 +272,29 @@ test('card start effects trigger once per card type and base effects spend their
   assert.equal(livingForm(f).shield,53);
 });
 
+test('evasion is self-only and compares its power against the first hostile strike',async()=>{
+  const outcomes=[];
+  for(const power of ['15','1']){
+    const f=await fixture();
+    await f.act('card',{card:{name:'회피 검증',power,role:'evade',target:1,range:'1~4',clash:true,effects:[]}});
+    const card=f.state.profile.cards[0];
+    assert.deepEqual([card.target,card.range,card.clash],['self','0',false]);
+    await f.act('start',{solo:true,bots:0});
+    configureBattle(f,(b,self)=>{
+      Object.assign(self,{hand:[card.id],pos:16,mind:50});
+      Object.assign(b.units.enemy,{pos:18,mind:50});
+      b.intent={...b.intent,target:self.id,reachable:true,card:{...b.intent.card,power:'10',hitPowers:['10','10']}};
+    });
+    await f.act('plan',{card:card.id});
+    await f.act('round');
+    const logs=f.state.battle.log.filter(line=>line.includes('대 타격'));
+    assert.equal(logs.length,1);
+    assert.ok(logs[0].endsWith(power==='15'?'성공':'실패'));
+    outcomes.push(livingForm(f).hp);
+  }
+  assert.ok(outcomes[0]>outcomes[1]);
+});
+
 test('attack end follows the replay only once, and turn end also fires on a turn without an attack',async()=>{
   const f=await fixture();
   await f.act('card',{card:{name:'공격 종료 시험',power:'4',role:'normal',target:1,range:'1~4',clash:true,effects:[

@@ -186,13 +186,14 @@ function gameCard(input,id=gameId(),owned=[],passive=false,stack=false) {
     return power.formula;
   });
   if(!name)gameFail('카드명을 입력하세요.');
-  const rangeShape=gameRangeShape(input.rangeShape);
-  const range=rangeShape?'0':gameText(input.range,36);
+  const evade=input.role==='evade';
+  const rangeShape=evade?null:gameRangeShape(input.rangeShape);
+  const range=evade||rangeShape?'0':gameText(input.range,36);
   gameRanges(range);
   const counter=input.role==='counter';
   const cost=input.role==='overload'?(input.cost??defaultOverloadCost):0;
   if(!gameInt(cost,0,maxOverloadCost))gameFail('혹사 정신력 소모는 0~'+maxOverloadCost+' 사이의 정수로 입력하세요.');
-  const target=counter?'self':input.target;
+  const target=counter||evade?'self':input.target;
   if (!['area','splash','tile','self',1,2,3,4].includes(target) || !Object.hasOwn(roles,input.role)) gameFail('대상과 카드 유형을 확인하세요.');
   let splash;
   if(['splash','tile'].includes(target)){
@@ -479,7 +480,7 @@ function gameCard(input,id=gameId(),owned=[],passive=false,stack=false) {
   gameValidateFlow(entries);
   const hitFlavors=Array.isArray(input.hitFlavors)?hitPowers.map((_,index)=>gameText(input.hitFlavors[index],180)):[];
   const flavor=gameText(input.flavor,300);
-  return {id,name,...gameVisibility(input,true),unredirectable:input.unredirectable===true,power:hitPowers[0],...(flavor?{flavor}:{}),...(hitFlavors.some(Boolean)?{hitFlavors}:{}),...(hitPowers.length>1?{hitPowers}:{}),...(hitTargets?{hitTargets}:{}),range,...(rangeShape?{rangeShape}:{}),target,...(splash?{splash}:{}),requiredState,clash:!counter&&target!=='tile'&&input.clash===true,unstoppable:!counter&&target!=='tile'&&input.unstoppable===true&&!['guard','assist'].includes(input.role)&&target!=='self',role:input.role,cost,notes:gameText(input.notes,300),effects:entries,image};
+  return {id,name,...gameVisibility(input,true),unredirectable:input.unredirectable===true,power:hitPowers[0],...(flavor?{flavor}:{}),...(hitFlavors.some(Boolean)?{hitFlavors}:{}),...(hitPowers.length>1?{hitPowers}:{}),...(hitTargets?{hitTargets}:{}),range,...(rangeShape?{rangeShape}:{}),target,...(splash?{splash}:{}),requiredState,clash:!counter&&!evade&&target!=='tile'&&input.clash===true,unstoppable:!counter&&!evade&&target!=='tile'&&input.unstoppable===true&&!['guard','assist'].includes(input.role)&&target!=='self',role:input.role,cost,notes:gameText(input.notes,300),effects:entries,image};
 }
 function gamePassive(input,id=gameId(),owned=[],stack=false){
   const limit=maxPassiveEffects+Number(stack);
@@ -1919,7 +1920,7 @@ function gameSurvivalEnd(b,contexts){
     for(const unit of party)gameDamage(b,unit,18,foe,false,true,false,{kind:'card'});
   }
   const attack=contexts.some(ctx=>ctx.card.target!=='self'&&ctx.card.targetSide!=='ally'&&
-    !['guard','assist','counter'].includes(ctx.card.role)&&cardHitPowers(ctx.card).some(power=>power!=='0'));
+    !['guard','assist','counter','evade'].includes(ctx.card.role)&&cardHitPowers(ctx.card).some(power=>power!=='0'));
   if(s.stage===3&&s.presented.length>=3&&!attack)s.talk=true;
 }
 const encounterPresets={...conceptEncounterPresets,paperMask01:paperMaskStop,survival01:survivalStop,stop01:firstStop,collector01:collectorStop,judge01:judgeStop,railguard01:railStop,blight01:brightStop};
@@ -4387,7 +4388,7 @@ function gameSelect(b,u,input,ai=false) {
   if(intercept&&(intent.target===u.id||!gameReach(b,intent.card,foe,{...u,pos:goal})))
     gameFail('양쪽 공격 사거리 안에서 아군을 향한 예고만 가로챌 수 있어요.');
   if(clash&&intent.card.unredirectable&&intent.target!==u.id)gameFail('대상 변경 불가 공격은 가로챌 수 없어요.');
-  if(clash&&(['assist','guard','counter'].includes(card?.role)||!card?.clash||intent.card.support||!intent.reachable||!gameAlive(b.units[intent.target])))gameFail('이 행동으로는 현재 합을 걸 수 없어요.');
+  if(clash&&(['assist','guard','counter','evade'].includes(card?.role)||!card?.clash||intent.card.support||!intent.reachable||!gameAlive(b.units[intent.target])))gameFail('이 행동으로는 현재 합을 걸 수 없어요.');
   const guarding=card?.role==='guard';
   const targetLimit=gridTargetLimit(card);
   const targets=(guarding||targetLimit)&&Array.isArray(input.targets)?[...new Set(input.targets)]:[];
@@ -4456,7 +4457,7 @@ function gameBotPlan(b,u,allowClash=true) {
       if(card.role==='guard'&&(!b.intent.reachable||danger===u||!gameReach(b,card,{...u,pos:goal},danger)||Object.values(b.plans).some(gameHasClash)))continue;
       if(card.role==='counter'&&(danger!==u||!gameReach(b,b.intent.card,enemy,{...u,pos:goal})||
         !gameReach(b,card,{...u,pos:goal},enemy)||Object.values(b.plans).some(gameHasClash)))continue;
-      const clash=allowClash&&b.intent.reachable&&(danger.id!==u.id||gameReach(b,b.intent.card,enemy,{...u,pos:goal}))&&!['assist','guard','counter'].includes(card.role)&&card.clash&&gameReach(b,card,{...u,pos:goal},enemy)&&!Object.values(b.plans).some(gameHasClash);
+      const clash=allowClash&&b.intent.reachable&&(danger.id!==u.id||gameReach(b,b.intent.card,enemy,{...u,pos:goal}))&&!['assist','guard','counter','evade'].includes(card.role)&&card.clash&&gameReach(b,card,{...u,pos:goal},enemy)&&!Object.values(b.plans).some(gameHasClash);
       if(crisis&&!clash)continue;
       const score=(clash?10:0)+(['guard','counter'].includes(card.role)?6:card.target==='self'?1:4)+cardHitPowers(card).reduce((sum,power)=>sum+Number(power.match(/\+(\d+)$/)?.[1]||0),0)*.4-path.length*.25;
       open.push({score,card:id,copyId,pos:goal,vow,targetTile,targets:card.role==='guard'?[]:[targets[0].id],clash});
@@ -6110,6 +6111,17 @@ function gameStrike(b,ctx,target,roll){
     actor.trueStrike--;
     gameLog(b,actor.name+' · '+target.name+'의 회피 무효화');
   }
+  const evasion=actor.enemy!==target.enemy?b.evasionPlans?.get(target.id)?.shift():null;
+  if(evasion){
+    if(actor.trueStrike){
+      actor.trueStrike--;
+      gameLog(b,target.name+' · 회피 무효화');
+    }else{
+      const dodgePower=gameActionPower(b,evasion,actor);
+      gameLog(b,target.name+' · 회피 '+dodgePower+' 대 타격 '+roll+' · '+(dodgePower>=roll?'성공':'실패'));
+      if(dodgePower>=roll)return null;
+    }
+  }
   if(b.encounter&&!gameNewConcept(b)&&b.zones.includes(actor.pos))roll=Math.max(0,roll-3);
   const held=gameHeldModifiers(b,actor,target);
   const rawChance=(actor.combat?.critChance||0)+(actor.critChance||0)+(actor.critStacks||0)*5+(held.critChance||0)+Math.min(100,stackPotency(actor,'집중'))+(ctx.applauseCrit||0);
@@ -6604,13 +6616,19 @@ function gamePrepareAction(b,u,plan,moved){
     (u.cover??=[]).push(ctx.coverCharge);
     gameLog(b,u.name+' · 원호 방어 1 획득 (보유 '+u.cover.length+') · '+(protectedId?b.units[protectedId].name+' 지정':'자동'));
   }
+  if(card.role==='evade'){
+    const evasions=b.evasionPlans.get(u.id)??[];
+    evasions.push(ctx);
+    b.evasionPlans.set(u.id,evasions);
+    gameLog(b,u.name+' · 회피 준비');
+  }
   if(card.role==='counter'){
     const planned=b.counterPlans.get(u.id)??[];
     planned.push(ctx);
     b.counterPlans.set(u.id,planned);
     gameLog(b,u.name+' · 반격 준비');
   }
-  if((!u.collapsed&&card.role!=='assist')||['guard','counter'].includes(card.role)){
+  if((!u.collapsed&&card.role!=='assist')||['guard','counter','evade'].includes(card.role)){
     if(card.role==='counter')gameTriggers(b,ctx,'use',u);
     else if(targets.length){for(const target of targets)gameTriggers(b,ctx,'use',target);}
     else gameTriggers(b,ctx,'use',null);
@@ -6717,7 +6735,7 @@ function gameResolveWave(b,contexts,countered){
   };
   const enemy=b.units.enemy,target=b.units[b.intent.target];
   const confirmed=Object.keys(b.plans);
-  const duelist=contexts.filter(ctx=>ctx.clash&&gameAlive(ctx.actor)&&!['guard','assist','counter'].includes(ctx.card.role)&&
+  const duelist=contexts.filter(ctx=>ctx.clash&&gameAlive(ctx.actor)&&!['guard','assist','counter','evade'].includes(ctx.card.role)&&
     (!ctx.intercept||!b.intent.card.unredirectable&&gameReach(b,b.intent.card,enemy,ctx.actor)))
     .sort((a,c)=>confirmed.indexOf(a.actor.id)-confirmed.indexOf(c.actor.id))[0];
   if(!countered&&duelist&&gameEnemyReady(b)){
@@ -6725,7 +6743,7 @@ function gameResolveWave(b,contexts,countered){
     countered=true;
   }
   const penalized=ctx=>Number(ctx.actor.guestPenalty?.card===ctx.card.id&&ctx.actor.guestPenalty.through>=b.round);
-  for(const ctx of contexts.filter(c=>!c.done&&!(gameIsRail(b)&&c.clash)&&!['guard','assist','counter'].includes(c.card.role)).sort((a,c)=>Number(!!c.card.firstStrike)-Number(!!a.card.firstStrike)||penalized(a)-penalized(c))){
+  for(const ctx of contexts.filter(c=>!c.done&&!(gameIsRail(b)&&c.clash)&&!['guard','assist','counter','evade'].includes(c.card.role)).sort((a,c)=>Number(!!c.card.firstStrike)-Number(!!a.card.firstStrike)||penalized(a)-penalized(c))){
     if(!gameAlive(ctx.actor))continue;
     if(ctx.actor.collapsed&&ctx.card.target!=='tile')resolveCollapseCard(ctx);
     b.shock={};gameUnopposedAttack(b,ctx);
@@ -6806,6 +6824,7 @@ function gameResolve(b,members) {
     .map(plan=>[plan,{card:u.library[plan.card]}]))]));
   const contexts=[],movedThisTurn=new Map();
   b.counterPlans=new Map();
+  b.evasionPlans=new Map();
   for(const u of party) {
     const plan=b.plans[u.id];
     if(!gameAlive(u))continue;
@@ -6865,6 +6884,7 @@ function gameResolve(b,members) {
     if(gameAlive(reaction.actor))gameLog(b,reaction.actor.name+' · 반격 조건 미충족');
   }
   delete b.counterPlans;
+  delete b.evasionPlans;
   delete b.waitingCards;
   for(const ctx of contexts){
     if(ctx.card.role==='assist'&&!ctx.triggered){if(!ctx.temporary)gamePlaceCards(b,ctx.actor,'hand',[ctx.originId||ctx.card.id]);}
@@ -6876,7 +6896,7 @@ function gameResolve(b,members) {
     ctx.actor.lastCardRole=ctx.card.role;
   }
   if(gameIsFirstStop(b)){
-    b.encounter.attackers=contexts.filter(ctx=>!ctx.actor.enemy&&!['assist','guard','counter'].includes(ctx.card.role)&&
+    b.encounter.attackers=contexts.filter(ctx=>!ctx.actor.enemy&&!['assist','guard','counter','evade'].includes(ctx.card.role)&&
       ctx.card.target!=='self'&&ctx.card.targetSide!=='ally').map(ctx=>ctx.actor.id);
     gameStopAction(b,enemy,party);
     b.encounter.lastDamage=b.encounter.damage;
@@ -6891,11 +6911,11 @@ function gameResolve(b,members) {
   if(gameIsRail(b)){
     const alive=party.filter(gameAlive);
     const inspection=alive.length>0&&alive.every(unit=>gridPoint(unit.pos).x===2)&&
-      !contexts.some(ctx=>ctx.card.target!=='self'&&ctx.card.targetSide!=='ally'&&!['assist','guard','counter'].includes(ctx.card.role));
+      !contexts.some(ctx=>ctx.card.target!=='self'&&ctx.card.targetSide!=='ally'&&!['assist','guard','counter','evade'].includes(ctx.card.role));
     b.encounter.inspection=inspection?(b.encounter.inspection||0)+1:0;
   }
   if(gameIsJudge(b))b.encounter.level=party.some(unit=>gameAlive(unit)&&unit.judgmentMark)&&
-    !contexts.some(ctx=>ctx.card.target!=='self'&&ctx.card.targetSide!=='ally'&&!['assist','guard','counter'].includes(ctx.card.role));
+    !contexts.some(ctx=>ctx.card.target!=='self'&&ctx.card.targetSide!=='ally'&&!['assist','guard','counter','evade'].includes(ctx.card.role));
   if(gameIsCollector(b))gameCollectorEndRound(b,party);
   else for(const unit of party)if(unit.stacks['미수금']>0){
     gameDamage(b,unit,unit.stacks['미수금'],unit,false,false,true,{kind:'stack',ongoing:true});

@@ -21,6 +21,7 @@ if(studio){
   document.title='개인 제작실 · 콘셉트테라 TRPG';
 }
 const countryNames=['중앙국',...Array.from({length:9},(_,i)=>'제'+(i+1)+'국')];
+const evadeHelp='이번 라운드 첫 적 타격에 회피 위력을 굴려요. 타격 위력 이상이면 그 타격을 피합니다.';
 const counterHelp='이번 라운드에 적의 공격을 맞고 살아남으면, 사거리 안의 공격자에게 1회 반격해요.';
 const coverHelp='사용 시 원호 방어 +1. 맵에서 아군 한 명을 지정하거나, 대상을 비워 자동 엄호로 확정할 수 있어요.';
 let state,tab=studio?'character':'battle', busy=false, edit=null, passiveEdit=null, draftDirty=false, battleDraft=null;
@@ -1449,7 +1450,7 @@ function renderCardFace(preview,card,ownerStacks){
   const body=el('div',undefined,{class:'forge-face'});
   const strip=el('div',undefined,{class:'forge-strip'});
   strip.append(el('span',card.concept?'개념물 · '+roles[role]:roles[role]),el('strong',powers.map(power=>power||'—').join(' + ')),
-    el('span',role==='guard'?'자동 합':role==='counter'?'자동 반격':clash?'합 가능':'합 불가'));
+    el('span',role==='guard'?'자동 합':role==='counter'?'자동 반격':role==='evade'?'자동 회피':clash?'합 가능':'합 불가'));
   const rangeLabel=role==='guard'?'원호 범위':role==='counter'?'반격 범위':target==='area'?'시전자 기준 광역':
     target==='tile'||target==='splash'?'주 사거리':target==='self'?'자신':target+'명';
   body.append(strip,el('h3',card.name||'이름 없는 카드'),note(rangeLabel+' · '+gridCardRangeLabel(card)));
@@ -1464,6 +1465,7 @@ function renderCardFace(preview,card,ownerStacks){
   if(unstoppable)body.append(note('저지불가 · 합 패배 시 최소 위력으로 공격'));
   if(role==='guard')body.append(note(coverHelp));
   if(role==='counter')body.append(note(counterHelp));
+  if(role==='evade')body.append(note(evadeHelp));
   if(!(card.revealHidden||[]).includes('cost')&&(role==='overload'||cost&&card.concept))body.append(note('정신력 −'+cost+(card.concept?' · 부족하면 사용 불가':'')));
   const {popup,keyword}=cardKeywordHelp(preview);
   const description=el('div',undefined,{class:'forge-description',tabindex:0,role:'region','aria-label':'카드 설명'});
@@ -1865,26 +1867,26 @@ function cards(){
     }
     const image=await imageData(data.get('image'));
     const splash=isSplashTarget(chosen)?{range:splashForm.range.value,rangeShape:splashForm.value()}:undefined;
-    return {card:{id:c.id,name:data.get('name'),gmOnly:data.has('gmOnly'),publicName:data.get('publicName'),publicHint:data.get('publicHint'),hitPowers,hitTargets,hitFlavors:hits.map(hit=>hit.flavor.value),flavor:data.get('flavor'),target:['guard','counter'].includes(role.value)?'self':/^\d$/.test(chosen)?Number(chosen):chosen,range:rangeForm.range.value,rangeShape:rangeForm.value(),splash,clash:data.has('clash'),unstoppable:data.has('unstoppable'),unredirectable:data.has('unredirectable'),role:data.get('role'),requiredState:data.get('requiredState'),cost:Number(data.get('cost')),notes:data.get('notes'),effects,image:image||(!data.has('clearImage')?c.image:'')}};
+    return {card:{id:c.id,name:data.get('name'),gmOnly:data.has('gmOnly'),publicName:data.get('publicName'),publicHint:data.get('publicHint'),hitPowers,hitTargets,hitFlavors:hits.map(hit=>hit.flavor.value),flavor:data.get('flavor'),target:['guard','counter','evade'].includes(role.value)?'self':/^\d$/.test(chosen)?Number(chosen):chosen,range:rangeForm.range.value,rangeShape:rangeForm.value(),splash,clash:data.has('clash'),unstoppable:data.has('unstoppable'),unredirectable:data.has('unredirectable'),role:data.get('role'),requiredState:data.get('requiredState'),cost:Number(data.get('cost')),notes:data.get('notes'),effects,image:image||(!data.has('clearImage')?c.image:'')}};
   });
   const costInput=input('cost',c.role==='overload'?(c.cost??defaultOverloadCost):defaultOverloadCost,'number',{min:0,max:maxOverloadCost,step:1,required:true});
   const cost=field('혹사 정신력 소모',costInput);
   const sync=()=>{
     cost.hidden=costInput.disabled=role.value!=='overload';
     const form=makeCard.elements;
-    form.target.disabled=['guard','counter'].includes(role.value);
+    form.target.disabled=['guard','counter','evade'].includes(role.value);
     form.clash.disabled=form.target.disabled||form.target.value==='tile';
     splashEnabled.disabled=form.target.disabled;
     splashEnabled.checked=!form.target.disabled&&isSplashTarget(form.target.value);
     splashSettings.disabled=!splashEnabled.checked;
     if(!form.target.disabled&&!splashEnabled.checked)previousTarget=form.target.value;
-    splashGuide.textContent=form.target.disabled?'원호 방어와 반격은 보조 사거리를 사용할 수 없어요.':
+    splashGuide.textContent=form.target.disabled?'원호 방어·반격·회피는 보조 사거리를 사용할 수 없어요.':
       '보조 사거리를 사용하면 주 사거리 안에서 고른 대상이나 타일을 중심으로 주변에 효과가 닿아요.';
     for(const hit of hits){
       hit.targetModeField.hidden=hit.targetModeControl.disabled=form.target.disabled||form.target.value==='self';
     }
-    for(const control of [form.target,form.clash,form.unstoppable])control.parentElement.hidden=role.value==='counter';
-    form.unstoppable.disabled=['guard','assist','counter'].includes(role.value)||form.target.value==='self'||form.target.value==='tile';
+    for(const control of [form.target,form.clash,form.unstoppable])control.parentElement.hidden=['counter','evade'].includes(role.value);
+    form.unstoppable.disabled=['guard','assist','counter','evade'].includes(role.value)||form.target.value==='self'||form.target.value==='tile';
   };
   role.onchange=()=>{
     sync();
@@ -3127,7 +3129,7 @@ function battlePanel(){
     if(art)label.append(el('img',undefined,{src:art,alt:'',class:'hand-art'}));
     label.append(el('strong',card.name,{class:'compact-card-name'}));
     if(self.cardMarks?.[card.id])label.append(el('small','피해 표식 '+self.cardMarks[card.id],{class:'tag'}));
-    if(card.power)label.append(el('strong',cardHitPowers(card).length>1?cardHitPowers(card).length+'타':card.power,{class:'compact-card-power'}),el('span','사거리 '+gridCardRangeLabel(card)+' · '+(card.role==='guard'?'자동 합':card.role==='counter'?'자동 반격':card.clash&&card.role!=='assist'?'합 가능':'합 불가'),{class:'compact-card-meta'}));
+    if(card.power)label.append(el('strong',cardHitPowers(card).length>1?cardHitPowers(card).length+'타':card.power,{class:'compact-card-power'}),el('span','사거리 '+gridCardRangeLabel(card)+' · '+(card.role==='guard'?'자동 합':card.role==='counter'?'자동 반격':card.role==='evade'?'자동 회피':card.clash&&card.role!=='assist'?'합 가능':'합 불가'),{class:'compact-card-meta'}));
     const direction=index-(selection.length-1)/2;
     label.style.setProperty('--fan-position',String(Math.max(-3,Math.min(3,direction))));
     label.style.setProperty('--fan-bend',String(Math.min(3,Math.abs(direction))));
@@ -3396,6 +3398,7 @@ function battlePanel(){
       ?'지정 엄호 · '+designated.name+(coverInRange?' · 다시 누르면 자동 엄호':' · 사거리 밖 · 이동하거나 대상을 다시 눌러 해제하세요.')
       :'자동 엄호 · 아군을 눌러 지정하거나 그대로 확정하세요.';
     else if(countering)status.textContent=counterHelp;
+    else if(card.role==='evade')status.textContent=evadeHelp;
     else if(aimOnClick&&moveMode)status.textContent='이동할 칸을 누르세요.';
     else if(targetingTile)status.textContent=
       center==null?'주 사거리 안에서 광역 중심 칸을 누르세요. 빈 칸도 지정할 수 있어요.':

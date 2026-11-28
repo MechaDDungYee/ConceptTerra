@@ -398,7 +398,7 @@ export function characterCombatStats(stats=[]){
 export const maxStatusStacks = 999;
 const basicStackDefinitions = {
   '본능':{cap:20,endDecay:0,description:'수치 1당 가하는 피해가 1% 증가합니다. 턴 종료에 10회당 다음 턴 이동력 1을 얻습니다.'},
-  '탐닉':{cap:3,description:'보유 중 기본 공격으로 적에게 부여하는 출혈 위력과 횟수가 1 증가합니다. 적을 행동 불가로 만들거나 처치하면 턴당 3회까지 정신력 5를 회복합니다. 발동 직전 정신력이 100 이상이면 추가로 다음 턴 위력과 이동력이 각각 3 증가합니다.'},
+  '탐닉':{cap:3,description:'횟수만 부여되며, 턴 종료 시 횟수가 1 감소합니다. 보유 중 기본 공격으로 적에게 부여하는 출혈 위력과 횟수가 1 증가합니다. 적을 행동 불가로 만들거나 처치하면 턴당 3회까지 정신력 5를 회복합니다. 발동 직전 정신력이 100 이상이면 추가로 다음 턴 위력과 이동력이 각각 3 증가합니다.'},
   '출혈':{when:'turnEnd',damage:'piercingFixed',durationDamage:true,description:'합에 참여하거나 타격을 사용할 때마다 출혈 위력만큼 보호막 관통 고정 피해를 받습니다. 턴 종료에 횟수가 1 줄어듭니다. 위력은 횟수가 모두 사라질 때까지 유지됩니다.'},
   '심상 출혈':{when:'turnEnd',damage:'mental',durationDamage:true,description:'합에 참여하거나 타격을 사용할 때마다 심상 출혈 위력만큼 정신 피해를 받습니다. 턴 종료에 횟수가 1 줄어듭니다. 위력은 횟수가 모두 사라질 때까지 유지됩니다.'},
   '침식':{when:'turnEnd',damage:'physical',description:'턴 종료마다 총 중첩 위력만큼 물리 피해를 받습니다.'},
@@ -817,7 +817,7 @@ export function migrateHanPassives(passive){
     if(recovery){
       add('beforeDamage','damageFloor',1,{pendingResource:'hp',pendingKeyword:'출혈',amountExpr:number(recovery.floor)});
       for(const when of ['firstTurn','actionRestored']){
-        add(when,'stack',recovery.frenzy,{tag:'탐닉'});
+        if(recovery.frenzy)add(when,'stack',1,{tag:'탐닉',stackAxes:true,axisCount:recovery.frenzy});
         if(recovery.bleedCount)add(when,'stack',1,{tag:'출혈',stackAxes:true,axisCount:recovery.bleedCount,axisPower:0});
       }
     }
@@ -850,7 +850,9 @@ const indulgenceLimit={period:'turn',count:3};
 const fullMind=[{kind:'if',id:1,branch:'then',test:{type:'compare',op:'gte',
   left:{type:'stat',stat:'selfMind'},right:stackNumber(100)}}];
 const indulgenceReward={limit:indulgenceLimit,limitGroup:'행동 불가·처치 보상'};
+const indulgenceDecay=stackBlock('turnEnd','remove',1,{tag:'탐닉'});
 const indulgenceEffects=[
+  indulgenceDecay,
   stackBlock('beforeStackGrant','adjustStackGrant',1,{condition:'basicAttack',tag:'출혈',powerDelta:1,countDelta:1}),
   stackBlock('enemyStopped','focus',3,{...indulgenceReward,flow:fullMind,focusDelay:1}),
   stackBlock('enemyStopped','nextMove',3,{...indulgenceReward,flow:fullMind}),
@@ -901,6 +903,11 @@ export function migrateBlockStackTrait(trait){
   });
   const description=trait.description?.startsWith('턴 종료에 '+trait.name+' 위력만큼')?
     blockStackDefaults[trait.name].description:trait.description;
+  if(trait.name==='탐닉'){
+    const decay=effects.findIndex(row=>row?.when==='turnEnd'&&row.kind==='remove'&&row.tag==='탐닉'&&row.to==='self');
+    if(decay<0)effects.push(indulgenceDecay);
+    return {...trait,effects,stackAxesMode:'count',description:basicStacks['탐닉'].description};
+  }
   return {...trait,effects,...(description?{description}:{})};
 }
 function migrateIndulgenceStackRules(passive){

@@ -787,6 +787,12 @@ function readEffect(row){
   }
   if(!effect.ratioBasis?.includes('Stack'))delete effect.ratioStackTag;
   for(const key of ['axisPower','axisCount'])if(!effect.stackAxes||row.querySelector('[name='+key+']')?.value==='')delete effect[key];
+  if(effect.kind==='stack'&&effect.tag==='탐닉'){
+    delete effect.axisPower;
+    delete effect.axisPowerMode;
+    delete effect.axisPowerBasis;
+    delete effect.axisPowerTag;
+  }
   const all=effect.kind==='consume'&&effect.consumeAmount==='all';
   if(all||unnumberedEffects.includes(effect.kind))effect.amount=1;
   if(!effect.ratioBasis||effect.amountMode!=='percent')delete effect.ratioBasis;
@@ -1242,6 +1248,7 @@ function effectRow(row,refresh,scoped,passive,stack,mindKind){
     axisFields.hidden=all;
     ratioStackField.hidden=ratioStackTag.disabled=ratioBasis.disabled||!Object.hasOwn(stackRatioBases,ratioBasis.value);
     for(const {part,legend,label,unit,ratioOptions,basisTag} of axisParts){
+      part.hidden=e.kind==='stack'&&e.tag==='탐닉'&&unit.name==='axisPowerMode';
       const percent=unit.value==='percent';
       part.dataset.unit=percent?'percent':'fixed';
       legend.textContent=label+' · '+(percent?'비율값 파츠':'고정값 파츠');

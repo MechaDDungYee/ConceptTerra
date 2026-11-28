@@ -4005,11 +4005,11 @@ test('triface gathers a stack and consumes it with the generated bloom',async()=
   assert.equal(livingForm(f,'enemy').rooted,true);
 });
 
-test('red itch grows, supports bleed survival, and transfers bleed on hit',async()=>{
+test('red itch gains stacks from cumulative bleed across units, transfers bleed, and allows lethal bleed',async()=>{
   const f=await fixture();
   await f.act('start',{solo:true,bots:0});
   configureBattle(f,(b,self)=>{
-    Object.assign(self,{pos:17,mind:80,hp:2,hand:['conceptFleshNails']});
+    Object.assign(self,{pos:17,mind:80,hp:200,maxHp:200,hand:['conceptFleshNails']});
     Object.assign(b.units.enemy,{pos:18,hp:999,maxHp:999,blockedRounds:3});
     b.walls=[];
   });
@@ -4017,13 +4017,19 @@ test('red itch grows, supports bleed survival, and transfers bleed on hit',async
   await f.act('round');
   assert.equal(livingForm(f).stacks['붉은 소양감'],2);
   assert.deepEqual(livingForm(f).redBleed,{power:4,count:2});
+  configureBattle(f,(b,self)=>{b.units.enemy.redBleed={power:80,count:1,dealer:self.id};});
   await f.act('plan',{cards:[]});
   await f.act('round');
-  assert.equal(livingForm(f).hp,1);
+  assert.equal(livingForm(f).hp,196);
+  assert.equal(livingForm(f).stacks['붉은 소양감'],4);
   configureBattle(f,(b,self)=>{self.hand=['strike'];});
   await f.act('plan',{card:'strike',targets:['enemy']});
   await f.act('round');
   assert.ok(livingForm(f,'enemy').redBleed.power>=4);
+  configureBattle(f,(b,self)=>{self.hp=2;});
+  await f.act('plan',{cards:[]});
+  await f.act('round');
+  assert.equal(livingForm(f).hp,0);
 });
 test('blind scales preserve a guaranteed crit charge and ignore outgoing damage cuts',async()=>{
   const f=await fixture();

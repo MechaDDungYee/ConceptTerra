@@ -524,8 +524,8 @@ export const conceptStacks = {
     {when:'held',kind:'rulecard:ink',amount:1,to:'self',publicLabel:'타격마다 마젠타 3 · 피해의 절반 시안 · 체력 회복량 옐로우 · 정신력 변화 절댓값 블랙'}
   ]},
   '붉은 소양감':{cap:null,flavor:'손톱이 자랄 때마다 붉은 줄이 더 길어졌다.',effects:[
-    {when:'held',kind:'outgoingDamage',amount:10,amountMode:'percent',scaleStack:'count',to:'self',
-      publicLabel:'중첩당 입히는 피해 +10%, 위력 +1 · 출혈 불사 · 턴 시작 출혈 및 중첩 증가'}
+    {when:'held',kind:'outgoingDamage',amount:5,amountMode:'percent',scaleStack:'count',to:'self',
+      publicLabel:'중첩당 입히는 피해 +5%, 위력 +1 · 턴 시작에 출혈 생성 및 이번 전투 전체의 누적 출혈 체력 피해 2.5%만큼 중첩 증가 (내림, 최소 1)'}
   ]},
   '충전 과압':{cap:5,flavor:'가라앉지 못한 무게가 깃털 끝에 맺혔다.',effects:[
     {when:'held',kind:'incomingDamage',amount:10,amountMode:'percent',scaleStack:'count',to:'self',publicLabel:'중첩당 받는 피해 +10% · 공격하지 않은 라운드 종료 시 +1'}

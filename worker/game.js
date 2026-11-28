@@ -1033,13 +1033,13 @@ function gameItchRound(b,unit,when){
   if(when==='turnStart'){
     if(itch){
       unit.redBleed={power:itch*4,count:Math.max(2,unit.redBleed?.count||0)};
-      unit.stacks[redItch]++;
+      unit.stacks[redItch]+=Math.max(1,Math.floor((b.totalBleedHpDamage||0)/40));
     }
     return;
   }
   const bleed=unit.redBleed;
   if(!bleed)return;
-  gameDamage(b,unit,itch?Math.min(bleed.power,unit.hp-1):bleed.power,b.units[bleed.dealer]||unit,true,false,true,{kind:'stack',bleeding:true});
+  gameDamage(b,unit,bleed.power,b.units[bleed.dealer]||unit,true,false,true,{kind:'stack',bleeding:true});
   bleed.count=Math.max(itch?1:0,bleed.count-1);
   if(!bleed.count)delete unit.redBleed;
 }
@@ -2992,6 +2992,7 @@ function gameDamage(b,u,amount,actor,piercing=false,attack=false,fixedDamage=fal
   if(gameBrightSafe(b,u)&&u.id!=='conceptDawn'||gameIsBright(b)&&u.enemy&&b.encounter.stage<3&&b.encounter.holder&&gameAlive(b.units[b.encounter.holder]))
     actual=Math.min(actual,u.hp-1);
   u.hp-=actual;
+  if(actual&&(origin.bleeding||origin.keyword==='출혈'))b.totalBleedHpDamage=(b.totalBleedHpDamage||0)+actual;
   if(actual)gameDamageEvent(b,u,actor,'afterDamage',actual,'hp',{...origin,piercing,fixed:fixedDamage});
   if(u.hp===0&&hostile){
     gamePassiveEvent(b,actor,'enemyDefeated',u);
@@ -3816,10 +3817,10 @@ function gameConceptEnd(b,foe,party){
   if(e.id==='flesh01'&&gameAlive(foe)){
     const bleed=foe.redBleed?.power||0;
     if(card.id==='fleshFrenzy'&&!e.gifts){
-      gameDamage(b,foe,Math.min(foe.hp-1,bleed),foe,false,false,true,{kind:'stack'});
+      gameDamage(b,foe,Math.min(foe.hp-1,bleed),foe,false,false,true,{kind:'stack',keyword:'출혈'});
       foe.stacks[redItch]=Math.floor(foe.stacks[redItch]/2);
     }
-    gameDamage(b,foe,Math.min(foe.hp-1,bleed),foe,false,false,true,{kind:'stack'});
+    gameDamage(b,foe,Math.min(foe.hp-1,bleed),foe,false,false,true,{kind:'stack',keyword:'출혈'});
     if(foe.hp===1&&!e.gifts)e.dried=true;
     if(foe.stacks[redItch]>=8&&allAtStart)e.kindled=true;
   }

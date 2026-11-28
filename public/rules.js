@@ -34,6 +34,13 @@ export const maxActions = 10;
 export const hitTargetModes={all:'전부',primary:'주 대상',secondary:'부 대상',random:'무작위 1명',randomDistinct:'무작위 1명 · 연속 중복 금지'};
 export const cardReferenceFields=['copyId','replacementId','givenCardId','conditionCardId','zoneCardId'];
 export const newEffects = {
+  hitUnstoppable:['타수 저지불가 지정','battleStart','self','지정한 타수에 저지불가를 적용'],
+  breakHit:['타수 파괴','lose','self','지정한 타수를 파괴'],
+  hitDiceBonus:['타수 주사위 눈 보정','battleStart','self','각 주사위 눈 +{n}'],
+  hitClashBonus:['타수 합 위력 보정','battleStart','self','각 타수의 합 위력 +{n}'],
+  hitDamageBonus:['타수 피해율 보정','battleStart','self','각 타수의 피해량 +{n}%'],
+  saveActionValue:['행동 중 수치 기록','hit','self','지정 수치를 {n}만큼 기록'],
+  replaceGrantedCard:['받는 카드 교체','handEntered','self','손에 들어온 카드를 지정 카드로 교체'],
   triggerKeyword:['키워드 강제 발동','hit','target','지정 중첩의 효과를 {n}회 강제 발동'],
   allDamageBonus:['모든 체력 피해 비율 보정','held','self','적에게 주는 체력 피해 {n}% 보정'],
 
@@ -242,6 +249,8 @@ export const instantMoveStackTests={any:'중첩 필터 없음',present:'보유 �
 export const instantMoveStackMetrics={count:'횟수',power:'위력 합계'};
 export const maxInstantMove=12;
 export const effectSettings = {
+  hitUnstoppable:{selectedHit:['적용할 타수 (0이면 전체)',0,0,8]},
+  breakHit:{selectedHit:['파괴할 타수 (0이면 첫 번째 남은 타수)',0,0,8]},
   triggerKeyword:{keywordTriggerSpend:['발동 1회당 차감할 중첩 횟수',0,0,999]},
   damageStasis:{guardRounds:['피해 무효화 라운드 수',1,1,20]},
   adjustStackGrant:{
@@ -340,6 +349,7 @@ export const replacementConditions = [
   'collapseCrisis','poisoned','shielded','unshielded'
 ];
 export const effectConditions = {
+  replayedHit:'재사용한 타격',
   evadeAttempt:'회피 판정 중',evadeSuccess:'회피 성공',evadeFailure:'회피 실패',
   diceEqual:'주사위 눈의 합 · 같음',diceAtLeast:'주사위 눈의 합 · 이상',diceAtMost:'주사위 눈의 합 · 이하',
   '':'없음',basicAttack:'기본 공격 카드 사용 중',primaryTarget:'대상이 주 대상',secondaryTarget:'대상이 부 대상',cardUsed:'지정 카드 사용 시',bossTarget:'대상이 강적',bossPresent:'전장에 살아 있는 적 강적이 있음',stack:'지정 중첩 이상',lowHp:'체력 % 이하',moved:'이번 행동 이동 칸 이상',allyHit:'아군 적중 이후',
@@ -357,7 +367,7 @@ export const effectConditions = {
   foeDown:'현재 대상 전투 불능',graveLow:'묘지 장수 이하',poisoned:'지속 피해 보유',
   shielded:'보호막 보유',unshielded:'보호막 없음',noMove:'이동하지 않음'
 };
-export const flagConditions = ['evadeAttempt','evadeSuccess','evadeFailure','basicAttack','primaryTarget','secondaryTarget','cardUsed','bossTarget','bossPresent','allyHit','criticalHit','healthPaid','mindPaid','bothPaid','discardPaid','targeted','notTargeted','priorOverload','priorGuard','awakeningAtLeast','collapseCrisis','queuedStrike','foeDown','poisoned','brokeShield','hasDebt','shielded','unshielded','noMove'];
+export const flagConditions = ['replayedHit','evadeAttempt','evadeSuccess','evadeFailure','basicAttack','primaryTarget','secondaryTarget','cardUsed','bossTarget','bossPresent','allyHit','criticalHit','healthPaid','mindPaid','bothPaid','discardPaid','targeted','notTargeted','priorOverload','priorGuard','awakeningAtLeast','collapseCrisis','queuedStrike','foeDown','poisoned','brokeShield','hasDebt','shielded','unshielded','noMove'];
 export const locationTagGroups={
   중앙:['중앙국'],
   국가:['화란','아람','마카노스','아이젠베르크','가푸라','루스','카예트','작선','미요라'].map((name,i)=>'제'+(i+1)+'국 '+name),
@@ -458,7 +468,7 @@ export const copyEffects = ['copySelf','copyFixed','copyChosen'];
 export const stagedPowerEffects = ['basePower','finalPower'];
 export const stagedPowerTimings = ['base','battleStart','turnStart','turnEnd','use','clash','unopposed','counter','roll'];
 export const amplifyHitTargets = {next:'다음 타격',last:'마지막 타격',number:'지정 타격',remaining:'이후 모든 타격'};
-export const unnumberedEffects = ['adjustStackGrant','saveDamageRecord','replaceCard','discardAllCost','return','exile','replay','replayHit','unblockAction','clearStatus','topdeck','bottomdeck','rootNext','provoke','cleanseStacks','shuffleDeck','positionAnchor',
+export const unnumberedEffects = ['hitUnstoppable','breakHit','replaceGrantedCard','adjustStackGrant','saveDamageRecord','replaceCard','discardAllCost','return','exile','replay','replayHit','unblockAction','clearStatus','topdeck','bottomdeck','rootNext','provoke','cleanseStacks','shuffleDeck','positionAnchor',
   'clearActionPenalty','clearActionBonus','clearRoot','collapseImmune','clearAwakening','clearMindBuffs','clearMindDebuffs','purgeDefense','purgeOffense','purgeRegen','clearCardMark'];
 export const effects = {
   saveDamageRecord:'피해 수치 저장',
@@ -477,7 +487,7 @@ export const maxOverloadCost=100;
 export const defaultOverloadCost=20;
 export const roles = {normal:'일반', chain:'연계', assist:'원호 공격', guard:'원호 방어', counter:'반격', evade:'회피', overload:'혹사'};
 export const maxCardHits = 8;
-export const maxCardEffects = 24;
+export const maxCardEffects = 36;
 export const maxPassives = 8;
 export const maxConceptTools = 10;
 export const stackScanScopes={self:'자신',allies:'다른 아군',party:'아군 전체(자신 포함)',enemies:'적',everyone:'전장 전체',targets:'현재 카드의 대상들',named:'이름으로 지정한 유닛들'};
@@ -928,7 +938,9 @@ export const maxStackNameLength=22;
 
 export const flowArithmetic={add:'+',subtract:'−',multiply:'×',divide:'÷',floorDivide:'÷ 후 내림',min:'최솟값',max:'최댓값'};
 export const flowComparisons={lt:'<',lte:'≤',eq:'=',gte:'≥',gt:'>',ne:'≠'};
+export const actionPreparationEffects=['hitUnstoppable','hitDiceBonus','hitClashBonus','hitDamageBonus'];
 export const flowStats={
+  actionValue:'이 행동에 기록한 수치',
   pendingDamage:'적용 직전 피해량',
   evasionPower:'회피 위력',incomingStrikePower:'들어오는 타격 위력',
   pendingStackPower:'이번에 부여할 위력',pendingStackCount:'이번에 부여할 횟수',

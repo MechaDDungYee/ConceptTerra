@@ -3,7 +3,7 @@ import {blockWorkspace,describeFlow,describeValue,damageRecordEditor,combatScanE
 import {bindBattleBoardControls} from './battle-camera.js';
 import {accountPanel} from './account.js';
 import {conceptToolFileFormat} from './rules.js';
-import {blockStackDefaults,passiveCombatEvents,evadeTimings,normalizeDamageTiming,pendingDamageResources,pendingDamageTypes,damageFilterTimings,normalizeStackGrantAdjustment,stackGrantAdjustModes,stackGrantSources,stackGrantRecipients,keywordTriggerTimings,keywordTriggerTargets,maxKeywordTriggers} from './rules.js';
+import {blockStackDefaults,passiveCombatEvents,evadeTimings,normalizeDamageTiming,pendingDamageResources,pendingDamageTypes,damageFilterTimings,normalizeStackGrantAdjustment,stackGrantAdjustModes,stackGrantSources,stackGrantRecipients,keywordTriggerTimings,keywordTriggerTargets,maxKeywordTriggers,actionPreparationEffects} from './rules.js';
 import {cardBodyKeywordTraits,cardKeywordPattern,encounterKeywordTraits,explainCardEffect} from './effect-help.js';
 import {battleVisualLimits,displacementOrigins,stackClassification} from './rules.js';
 import {gridCanAimTile,gridSize,gridValid,gridTileGroups,gridPoint,gridPaths,gridTravelCost,gridLineOfSight,gridCardInRange,gridCardHasReach,gridCardRangeLabel,gridTargetLimit,gridSplashTargets,gridShapeAt,rangeShapes,maxRangeX,maxRangeY,customRangeRadius,maxRangeRadius,gridRangeAt,collapseTargets} from './grid.js';
@@ -827,6 +827,9 @@ function effectTiming(effect){
     (effect.durationPolicy?' · '+durationPolicies[effect.durationPolicy]:'')+(cap?' · 유지 상한 '+cap+'라운드':'');
 }
 function effectTimingAllowed(kind,when,scoped,passive,role){
+  if(actionPreparationEffects.includes(kind))return !passive&&!scoped&&when==='battleStart';
+  if(kind==='breakHit')return !passive&&!scoped&&when==='lose';
+  if(kind==='replaceGrantedCard')return !passive&&!scoped&&when==='handEntered';
   if(!passive&&Object.hasOwn(evadeTimings,when)&&role!=='evade')return false;
   if(!passive&&(Object.hasOwn(passiveCombatEvents,when)&&!Object.hasOwn(evadeTimings,when)||['allDamageBonus','damageFloor','mindDamageFloor','damageStasis','adjustStackGrant'].includes(kind)))return false;
   if(kind==='replaceCard')return when==='replace'&&!scoped;
@@ -1124,11 +1127,15 @@ function effectRow(row,refresh,scoped,passive,stack,mindKind){
   const giveField=searchableSelect('손패에 지급할 카드',give);
   const conditionCardField=searchableSelect('사용 조건 카드',conditionCard);
   const original=select('fromCardId',[['','모든 카드'],...availableCards.map(card=>[card.id,card.name])],row.fromCardId||'');
-  replacement.required=replace;
-  const replacementFields=replace?[
+  replacement.required=replace||row.kind==='replaceGrantedCard';
+  const replacementFields=row.kind==='replaceGrantedCard'?[searchableSelect('대신 지급할 카드',replacement)]:replace?[
     ...(passive?[searchableSelect('교체할 원래 카드',original)]:[]),searchableSelect('대신 발동할 카드',replacement),
     note('조건은 위력 판정 전에 확인해요. 원래 대상이 사거리 안에 있으면 우선하고, 필요하면 가장 가까운 대상을 골라요.')
   ]:[];
+  const actionValueFields=row.kind==='saveActionValue'?[field('기록 방식',select('actionValueMode',
+    [['add','이 행동의 기존 값에 합산'],['set','지정 값으로 바꾸기']],row.actionValueMode||'add'))]:[];
+  const replayHitFields=row.kind==='replayHit'?[field('재사용 대상',select('replayHitMode',
+    [['target','현재 대상'],['allTargets','이 타수의 대상 전체 · 행동당 한 번']],row.replayHitMode||'target'))]:[];
   const fixedField=searchableSelect('복제할 카드',fixed);
   fixedField.hidden=row.kind!=='copyFixed';
   const scale=select('scaleBy',[['','없음'],['discard','대가로 버린 카드 수'],...Object.entries(resourceScales)],row.scaleResource||(row.scaleDiscard?'discard':''));
@@ -1290,7 +1297,7 @@ function effectRow(row,refresh,scoped,passive,stack,mindKind){
   fields.append(input('kind',row.kind,'hidden'),when,...(x.amountPart?[]:[amount]),
     zoneFields,damageFilters,grantFilters,part('대상','target',field(leech?'누가 피해를 줄 때?':replace?'조건을 확인할 대상':'누구에게?',to),recipientFields,...Object.values(recipientScans)),
     ...(row.kind==='stack'?[part('중첩 부여','effect',tag)]:[]),
-    part('효과 옵션','effect',...replacementFields,...consumeFields,...(row.kind==='giveCard'?[giveField]:[]),
+    part('효과 옵션','effect',...replacementFields,...actionValueFields,...replayHitFields,...consumeFields,...(row.kind==='giveCard'?[giveField]:[]),
       ...(dualAxes&&stackGrantEffects.includes(row.kind)?[input('stackPower',row.stackPower??'','hidden')]:[]),...capFields,...ampFields,...shieldFields,...leechFields,...duration,...keywordTriggerFields,...(adjustmentFields?[adjustmentFields]:settings),...moveFields,...saveDamageFields,durationPolicyField,durationCapField,...stackScale,reactionField,...(row.kind==='stack'?[]:[tag]),fixedField),
     field('효과 플레이버 텍스트',area('flavor',row.flavor||'',180),'full'),
     part('대가와 발동 제한','limit',field('발동 제한',limit),limitCountField,limitGroupField,scaleField,scaleModeField,scaleAmountField,scaleBasisField));

@@ -1,4 +1,11 @@
 const standardEffectHelp={
+  hitUnstoppable:'합에서 패배하면 지정한 타수가 최소 위력으로 이어집니다. 타수 번호 0은 전체에 적용됩니다.',
+  breakHit:'지정한 타수가 이번 행동에서 사라집니다. 타수 번호 0은 가장 먼저 남은 타수를 파괴합니다.',
+  hitDiceBonus:'카드의 각 타수에서 굴린 주사위 눈에 보정값을 더합니다.',
+  hitClashBonus:'합 판정 합계에 타수마다 보정값을 더합니다.',
+  hitDamageBonus:'이 카드의 각 타격이 주는 피해에 비율 보정을 적용합니다.',
+  saveActionValue:'계산한 수치를 현재 행동에 기록합니다. 이후 타수에서 같은 값을 사용할 수 있습니다.',
+  replaceGrantedCard:'이 카드가 손패에 들어올 때 선택한 카드로 교체합니다.',
   triggerKeyword:'보유한 키워드의 지정 이벤트에 연결한 효과를 설정된 횟수만큼 즉시 실행합니다.',
   allDamageBonus:'보유 중 적에게 가하는 체력 피해를 비율로 보정합니다. 고정 피해에도 적용됩니다.',
   mindDamageFloor:'정신 피해를 제한해 설정한 정신력을 남깁니다.',

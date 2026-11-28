@@ -2,7 +2,7 @@ import {gridCanAimTile,gridIndex,gridValid, gridSize, gridTileGroups, gridDistan
 import {displacementOrigins} from '../public/rules.js';
 import {battleVisualLimits} from '../public/rules.js';
 import {conceptToolFileFormat} from '../public/rules.js';
-import {innatePassiveDefaults,migrateHanPassives,passiveCombatEvents,evadeTimings,blockStackDefaults,migrateBlockStackTrait,normalizeDamageTiming,pendingDamageResources,pendingDamageTypes,damageFilterTimings,normalizeStackGrantAdjustment,stackGrantAdjustModes,stackGrantSources,stackGrantRecipients,keywordTriggerTimings,keywordTriggerTargets,maxKeywordTriggers} from '../public/rules.js';
+import {innatePassiveDefaults,migrateHanPassives,passiveCombatEvents,evadeTimings,blockStackDefaults,migrateBlockStackTrait,normalizeDamageTiming,pendingDamageResources,pendingDamageTypes,damageFilterTimings,normalizeStackGrantAdjustment,stackGrantAdjustModes,stackGrantSources,stackGrantRecipients,keywordTriggerTimings,keywordTriggerTargets,maxKeywordTriggers,actionPreparationEffects} from '../public/rules.js';
 import {enemyCardNotes,enemyPassiveNotes,enemyPassiveLists} from './enemy-intel.js';
 import {statNames,statCheckValue,stackClasses,stackClassScanMetrics,combatScanConditions,combatScanResults,damageRecordDirections,damageRecordResources,damageRecordPeriods,damageMemoryModes,maxDamageRecord,maxDamageMemoryName,stackClassification,battleMusicTracks,battleMusicForEncounter,instantMoveModes,instantMoveDirections,instantMoveOffsets,instantMoveAnchors,instantMoveOrders,instantMoveStackTests,instantMoveStackMetrics,maxInstantMove,maxPortraitDataLength,maxConceptTools,keywordOwnedZones,keywordScanModes,keywordScanPeriods,stackScanScopes,stackScanMetrics,stackGainLimits,stackGainLimitMax,durationPolicies,durationPolicyKinds,maxDurationCap,shieldGrantEffects,shieldStackModes,locationTags,locationTagAliases,revealThresholds,trainReturnMind,baseHp,characterCombatStats,lifeStealDamageTypes,lifeStealVictims,lifeStealHealers,lifeStealDamageResources,lifeStealBases,lifeStealShieldModes,lifeStealRecoveryResources,shieldConversionOutputs,damageConversionFormulaModes,damageConversionUnits,stackRatioBases,stackRatioEffects,effectNumberBounds,conceptStacks,basicStacks,planningTimings,cardZoneTimings,zoneCardFilters,zoneOwnerFilters,heldStackEffectKinds,hitTargetModes, hitResultTests, flowGates, maxGateInputs, maxGateTests, maxCustomStacks, maxStackNameLength, effectStackNames, effectCardReferences, mapEffectCardReferences, maxFlowDepth, maxFlowRepeat, maxFlowActivations, maxExpressionDepth, maxMathTerms, maxMathParts, flowMathTerms, flowArithmetic, flowComparisons, flowStats, flagConditions, replacementConditions, maxPassives, maxPassiveEffects, passiveRoundTimings, passiveEffectKinds, passiveTimingsFor, baseActions, maxActions, statuses, effects, effectSettings, temptationLimit, temptationStrain, mentalCrisisThreshold, awakeningPower, crisisRecovery, signedEffects, percentageDefaults, ratioEffects, effectRatioBases, configurableRatioEffects, ratioBasisAvailable, maxStatusRounds, healthBases, healthRatioEffects, maxDeferralRounds, applyPowerRatio, effectRecipients, diceConditions, diceConditionTimings, maxDiceTotal, effectConditions, maxStatusStacks, maxStackPotency, stackPotency, maxCollectiveStackConsume, bossDamageModifiers, stackGrantEffects, stackConsumeAmounts, stackConsumeScopes, stackConsumePriorities, taggedEffects, discardCosts, resourceCosts, resourceScales, teamEffects, copyEffects, unnumberedEffects, stagedPowerEffects, stagedPowerTimings, amplifyHitTargets, effectLimitPeriods, maxEffectActivations, timings, maxCardHits, maxCardEffects, hitEffectTimings, cardHitPowers, maxOverloadCost, defaultOverloadCost, roles, cardStates, cardState, crisisRounds, crisisVows, artForms, artPoses, effectiveCardCost, applauseAttack, cardUsable, deckSize, deckCopyLimit, cardFileFormat, passiveFileFormat, characterFileFormat, parsePower, mentalPower} from '../public/rules.js';
 
@@ -216,6 +216,11 @@ function gameCard(input,id=gameId(),owned=[],passive=false,stack=false) {
   }
   const entries=rows.map(inputEffect=>{
     const row=normalizeStackGrantAdjustment(normalizeDamageTiming(inputEffect));
+    if(row&&actionPreparationEffects.includes(row.kind)&&(passive||row.when!=='battleStart'||row.to!=='self'))
+      gameFail('타수 보정은 카드의 전투 시작 이벤트에서 자신에게 설정하세요.');
+    if(row?.kind==='breakHit'&&(passive||row.when!=='lose'||row.to!=='self'))gameFail('타수 파괴는 합 패배 시 자신에게 설정하세요.');
+    if(row?.kind==='replaceGrantedCard'&&(passive||row.when!=='handEntered'||row.to!=='self'||row.zoneCard&&row.zoneCard!=='same'))
+      gameFail('받는 카드 교체는 이 카드가 손패에 들어올 때 설정하세요.');
     const grantSource=row?.grantSource||'card',grantRecipient=row?.grantRecipient||'enemy';
     const grantKeyword=gameText(row?.grantKeyword,maxStackNameLength);
     if(row?.when==='beforeStackGrant'&&(!Object.hasOwn(stackGrantSources,grantSource)||
@@ -402,6 +407,20 @@ function gameCard(input,id=gameId(),owned=[],passive=false,stack=false) {
       const value=row[key]??defaultValue;
       if(!gameInt(value,min,max))gameFail(label+' 값은 '+min+'~'+max+'로 설정하세요.');
       settings[key]=value;
+    }
+    if(row.kind==='replaceGrantedCard'){
+      if(!owned.some(card=>card.id===row.replacementId)||row.replacementId===id)gameFail('대신 받을 카드를 선택하세요.');
+      settings.replacementId=row.replacementId;
+    }
+    if(row.kind==='replayHit'){
+      const mode=row.replayHitMode||'target';
+      if(!['target','allTargets'].includes(mode))gameFail('재사용할 타격의 대상을 확인하세요.');
+      settings.replayHitMode=mode;
+    }
+    if(row.kind==='saveActionValue'){
+      const mode=row.actionValueMode||'add';
+      if(!['add','set'].includes(mode))gameFail('행동 중 수치 기록 방식을 확인하세요.');
+      settings.actionValueMode=mode;
     }
     if(row.kind==='triggerKeyword'){
       const when=row.keywordTriggerWhen||'turnEnd',target=row.keywordTriggerTarget||'source';
@@ -2588,15 +2607,16 @@ function gameCardZoneEvents(b,unit,ids,when){
       const {unit,card,when}=queue[index];
       if(!card)continue;
       const timings=[when,...(['cardDrawn','toHand'].includes(when)?['handEntered']:[]),'zoneEntered'];
+      const zoneEvent={unit,card};
       for(const actor of [unit,...Object.values(b.units).filter(actor=>actor!==unit)]){
+        if(zoneEvent.replaced)break;
         if(!gameAlive(actor))continue;
         const ids=new Set([...(actor===unit?[card.id]:[]),...(actor.startingCards||[]),
           ...actor.hand,...actor.deck,...actor.grave,...actor.exile]);
         const sources=[...ids].map(id=>actor===unit&&id===card.id?card:actor.library[id])
           .filter(source=>source?.effects.some(effect=>timings.includes(effect.when)));
-        const zoneEvent={unit,card};
         for(const timing of timings){
-          if(!gameAlive(actor))break;
+          if(!gameAlive(actor)||zoneEvent.replaced)break;
           for(const source of sources){
             if(!gameAlive(actor))break;
             const ctx=Object.assign(gameContext(actor,source,[unit]),{zoneEvent,actionCard:card});
@@ -3205,6 +3225,7 @@ function gameActionPower(b,ctx,opponent){
     if(unit.guestPenalty?.card===ctx.card.id&&unit.guestPenalty.through>=b.round)
       roll.faces=roll.faces.map(face=>Math.min(face,gameRoll(roll.sides)));
   }
+  if(ctx.hitDiceBonus)for(const roll of rolls)roll.faces=roll.faces.map(face=>face+ctx.hitDiceBonus);
   ctx.diceRolls=rolls.map(roll=>roll.faces.length?roll.faces.reduce((sum,face)=>sum+face,0):null);
   ctx.rawHitRolls=rolls.map((result,index)=>result.bonus+(ctx.diceRolls[index]??0));
   if(ctx.card.effects.some(effect=>effect.when==='roll'||Object.hasOwn(diceConditions,effect.condition))){
@@ -3241,14 +3262,14 @@ function gameActionPower(b,ctx,opponent){
   unit.nextPower=0;
   unit.nextPowerPercent=0;
   ctx.hitRolls=gamePowerShares(ctx.rawHitRolls,modifier,percent,stages);
-  if(clash&&ctx.card.unstoppable){
+  if(clash&&(ctx.card.unstoppable||ctx.unstoppableHits?.size)){
     const minimum=formulas.map(formula=>{
       const {count,bonus}=parsePower(formula);
-      return count+bonus;
+      return count*(1+(ctx.hitDiceBonus||0))+bonus;
     });
     ctx.minimumHitRolls=gamePowerShares(minimum,modifier,percent,stages);
   }
-  const total=ctx.hitRolls.reduce((sum,value)=>sum+value,0);
+  const total=ctx.hitRolls.reduce((sum,value)=>sum+value,0)+(clash?(ctx.hitClashBonus||0)*powers.length:0);
   return clash&&opponent.enemy&&gameIsJudge(b)&&unit.judgmentMark&&!ctx.intercept?Math.max(0,total-6):total;
 }
 function gamePowerShares(rolled,modifier,percent,stages){
@@ -4523,6 +4544,7 @@ function gameEffectCondition(b,ctx,u,e,target,when){
     return total<=n;
   }
   switch(e.condition){
+    case 'replayedHit':return !!ctx.replayingHit;
     case 'evadeAttempt':return ctx.evadeResult==='attempt';
     case 'evadeSuccess':return ctx.evadeResult==='success';
     case 'evadeFailure':return ctx.evadeResult==='failure';
@@ -4956,6 +4978,7 @@ function gameFlowValue(b,ctx,unit,node,hitIndex=ctx.hitIndex||0){
   if(node.type==='stat'){
     const actor=ctx.actor;
     switch(node.stat){
+      case 'actionValue': return ctx.actionValue??0;
       case 'pendingDamage': return ctx.combatEvent?.damage??0;
       case 'evasionPower': return ctx.combatEvent?.evasionPower??0;
       case 'incomingStrikePower': return ctx.combatEvent?.incomingStrikePower??0;
@@ -5172,6 +5195,8 @@ function gameTriggers(b,ctx,when,target,depth=0,hitIndex=0) {
   if(depth>3)return;
   const {actor,card}=ctx;
   const entries=card.effects.filter(effect=>{
+    if(ctx.zoneEvent?.replaced)return false;
+    if(actionPreparationEffects.includes(effect.kind)!==!!ctx.actionPreparation)return false;
     if(effect.kind==='replaceCard'||effect.when!==when&&!(when==='use'&&effect.when==='base'))return false;
     if(ctx.zoneEvent&&cardZoneTimings.includes(when)&&!gameZoneMatches(ctx,effect))return false;
     if(ctx.reactionWindows&&!(ctx.reactionWindows[card.effects.indexOf(effect)]>=b.round))return false;
@@ -5379,7 +5404,7 @@ function gameApplyVisibleEffect(b,ctx,when,target,depth,effect,u,applied,consume
   const singleTotal=effect.ratioBasis==='totalDamage'&&effect.to==='self';
   if(singleTotal&&ctx.totalDamageUsed?.has(sourceEffect))return;
   if(effect.kind==='bossDamage'&&(!gameBoss(u)||u.enemy===actor.enemy))return;
-  if(effect.kind==='replayHit'&&(ctx.replayingHit||ctx.hitRepeat))return;
+  if(effect.kind==='replayHit'&&(ctx.replayingHit||ctx.hitRepeat||effect.replayHitMode==='allTargets'&&ctx.groupReplayUsed))return;
   if(effect.kind==='amplifyHit'&&(!ctx.hitAmplifiers||ctx.replayingHit))return;
   if(damageFilterTimings.includes(when)&&!gamePendingDamageMatches(effect,ctx.combatEvent))return;
   if(!gameEffectCondition(b,ctx,u,effect,target,effect.when))return;
@@ -5400,7 +5425,7 @@ function gameApplyVisibleEffect(b,ctx,when,target,depth,effect,u,applied,consume
   const amplifier=effect.hitIndex===ctx.hitIndex&&ctx.hitAmplifiers?.get(ctx.hitIndex);
   const amplifiable=effect.kind!=='amplifyHit'&&!unnumberedEffects.includes(effect.kind);
   const raw=effect.amountExpr?Math.trunc(effect.amountMode==='percent'&&effect.amountExpr.type==='percent'?
-    effect.amountExpr.value:gameFlowValue(b,ctx,u,effect.amountExpr,effect.hitIndex)):effect.amount;
+    effect.amountExpr.value:gameFlowValue(b,ctx,ctx.actionPreparation||effect.kind==='saveActionValue'?target||u:u,effect.amountExpr,effect.hitIndex)):effect.amount;
   const signed=signedEffects.includes(effect.kind)||ratioEffects[effect.kind]?.[1]===0;
   const maximum=effect.kind==='blockAction'?maxStatusRounds:effect.kind==='reduceActions'?maxActions:
     effect.kind==='consume'?maxCollectiveStackConsume:effect.kind==='amplifyHit'?300:effect.kind==='triggerKeyword'?maxKeywordTriggers:effect.amountExpr?999:Infinity;
@@ -5788,7 +5813,40 @@ function gameApplyVisibleEffect(b,ctx,when,target,depth,effect,u,applied,consume
       case 'return': ctx.destination='hand'; break;
       case 'exile': ctx.destination='exile'; break;
       case 'replay': ctx.replay=true; break;
-      case 'replayHit': ctx.hitRepeat=true; break;
+      case 'replayHit':
+        if(effect.replayHitMode==='allTargets'&&card.hitTargets)ctx.groupHitRepeat=true;
+        else ctx.hitRepeat=true;
+        break;
+      case 'hitUnstoppable': {
+        const indices=ctx.unstoppableHits??=new Set();
+        for(const index of effect.selectedHit?[effect.selectedHit]:cardHitPowers(card).map((_,i)=>i+1))indices.add(index);
+        break;
+      }
+      case 'breakHit': {
+        const broken=ctx.brokenHits??=new Set();
+        const index=effect.selectedHit||cardHitPowers(card).findIndex((_,i)=>!broken.has(i+1))+1;
+        if(index&&!broken.has(index)&&index<=cardHitPowers(card).length){
+          broken.add(index);
+          gameLog(b,u.name+' · '+index+'타 파괴');
+        }
+        break;
+      }
+      case 'hitDiceBonus': ctx.hitDiceBonus=(ctx.hitDiceBonus||0)+n;break;
+      case 'hitClashBonus': ctx.hitClashBonus=(ctx.hitClashBonus||0)+n;break;
+      case 'hitDamageBonus': ctx.hitDamageBonus=(ctx.hitDamageBonus||0)+n;break;
+      case 'saveActionValue': ctx.actionValue=effect.actionValueMode==='set'?n:(ctx.actionValue||0)+n;break;
+      case 'replaceGrantedCard': {
+        const entry=ctx.zoneEvent;
+        const replacement=u.library[effect.replacementId];
+        if(!entry||entry.replaced||entry.unit!==u||entry.card.id!==card.id||!replacement)break;
+        const position=u.hand.indexOf(card.id);
+        if(position<0)break;
+        u.hand[position]=replacement.id;
+        entry.replaced=true;
+        gameCardZoneEvents(b,u,[replacement.id],'toHand');
+        gameLog(b,u.name+' · '+card.name+' 대신 '+replacement.name+' 지급');
+        break;
+      }
       case 'amplifyHit': {
         const last=cardHitPowers(card).length;
         const next=ctx.hitIndex+1;
@@ -6208,6 +6266,7 @@ function gameStrike(b,ctx,target,roll){
   if(faces>=3)roll*=faces===4?8:4;
   gameInk(b,'magenta',3);
   if(actor.inkBuff?.includes('magenta'))roll+=3;
+  if(ctx.hitDamageBonus)roll=applyPowerRatio(roll,ctx.hitDamageBonus);
   const priorMind=target.mind;
   const origin={kind:'strike',actionCard:ctx.card,ignoreReduction:plummet||faces>=3,doubleShield:ctx.card.id==='conceptStitchSeam',ignoreOutgoingCuts:blind};
   let dealt;
@@ -6310,7 +6369,7 @@ function gameHitSequence(b,ctx,target,rolls,intercepted,replay,indexOnly=null){
     gameTriggers(b,ctx,isCritical?'critical':'noncritical',target,0,ctx.hitIndex);
   };
   for(const [index,roll] of rolls.entries()){
-    if(indexOnly!==null&&index!==indexOnly)continue;
+    if(indexOnly!==null&&index!==indexOnly||ctx.allowedHitIndices&&!ctx.allowedHitIndices.has(index+1)||ctx.brokenHits?.has(index+1))continue;
     if(!canStrike())break;
     ctx.hitIndex=index+1;
     if(rolls.length>1)gameLog(b,ctx.actor.name+' · '+ctx.hitIndex+'타 위력 '+roll+' → '+target.name);
@@ -6351,18 +6410,34 @@ function gameHitByTargetMode(b,ctx,rolls,intercepted,replay,recordAttack){
   const eligible=unit=>gameAlive(unit)&&unit!==actor&&(actor.collapsed||unit.enemy!==actor.enemy)&&
     (tile||intercepted||card.splash&&unit!==primary||gameReach(b,card,actor,unit));
   for(const [index,mode] of (card.hitTargets||rolls.map(()=> 'all')).entries()){
+    if(ctx.allowedHitIndices&&!ctx.allowedHitIndices.has(index+1)||ctx.brokenHits?.has(index+1))continue;
     const active=gameGroupUnits({primary,secondary}).filter(eligible);
     let targets=mode==='primary'?active.filter(unit=>unit===primary):mode==='secondary'?active.filter(unit=>unit!==primary):active;
     if(mode==='randomDistinct')targets=targets.filter(unit=>!previous.has(unit.id));
     if((mode==='random'||mode==='randomDistinct')&&targets.length)targets=[targets[gameRoll(targets.length)-1]];
     if(!targets.length)continue;
     previous=new Set(targets.map(unit=>unit.id));
-    for(const unit of targets){
-      if(!eligible(unit)||!gameHitSequence(b,ctx,unit,rolls,tile||intercepted||!!card.splash&&unit!==primary,replay,index))continue;
-      recordAttack(unit);
-      const earlier=landed.get(unit);
-      landed.set(unit,{base:(earlier?.base||0)+ctx.base,critical:!!earlier?.critical||ctx.critical,brokeShield:!!earlier?.brokeShield||ctx.brokeShield});
+    const hitGroup=()=>{
+      for(const unit of targets){
+        if(!eligible(unit)||!gameHitSequence(b,ctx,unit,rolls,tile||intercepted||!!card.splash&&unit!==primary,replay,index))continue;
+        recordAttack(unit);
+        const earlier=landed.get(unit);
+        landed.set(unit,{base:(earlier?.base||0)+ctx.base,critical:!!earlier?.critical||ctx.critical,brokeShield:!!earlier?.brokeShield||ctx.brokeShield});
+      }
+    };
+    hitGroup();
+    if(ctx.groupHitRepeat&&!ctx.groupReplayUsed&&gameAlive(actor)){
+      ctx.groupReplayUsed=true;
+      ctx.replayingHit=true;
+      const once=ctx.once;
+      const scoped=new Set(card.effects.filter(effect=>effect.hitIndex===index+1));
+      ctx.once=new Set([...once].filter(effect=>!scoped.has(effect.flowSource||effect)));
+      gameLog(b,actor.name+' · '+(index+1)+'타 재사용');
+      hitGroup();
+      ctx.once=once;
+      delete ctx.replayingHit;
     }
+    delete ctx.groupHitRepeat;
   }
   delete ctx.hitAmplifiers;
   for(const [target,result] of landed){
@@ -6667,6 +6742,7 @@ function gamePrepareAction(b,u,plan,moved){
     ctx.targetTile=replacement?replacement.targetTile:plan.targetTile;
     ctx.actionGroups=gameActionGroups(b,ctx);
   }
+  if(card.id===original.id)Object.assign(ctx,b.actionPreparations?.get(plan));
   const baseMod=ctx.mod;
   ctx.temporary=temporary;
   ctx.copyId=replacement?replacement.copyId:plan.copyId;
@@ -6747,10 +6823,13 @@ function gameResolveClash(b,duelist,enemy,target,attackCard){
     gameHit(b,incoming,theirs);
     if(duelist.minimumHitRolls&&gameAlive(duelist.actor)){
       duelist.hitRolls=duelist.minimumHitRolls;
-      const minimum=duelist.hitRolls.reduce((sum,value)=>sum+value,0);
+      duelist.allowedHitIndices=new Set(duelist.hitRolls.flatMap((_,index)=>
+        !duelist.brokenHits?.has(index+1)&&(duelist.card.unstoppable||duelist.unstoppableHits?.has(index+1))?[index+1]:[]));
+      const minimum=duelist.hitRolls.reduce((sum,value,index)=>sum+(duelist.allowedHitIndices.has(index+1)?value:0),0);
       gameLog(b,duelist.actor.name+' · 저지불가 발동 · 최소 위력 '+minimum);
       b.shock={};
-      gameHit(b,duelist,minimum);
+      if(duelist.allowedHitIndices.size)gameHit(b,duelist,minimum);
+      delete duelist.allowedHitIndices;
     }
   }
   duelist.done=true;
@@ -6887,6 +6966,20 @@ function gameResolve(b,members) {
   b.shock={};
   gamePlanningEffects(b,party);
   gameDeckEffects(b,'battleStart');
+  b.actionPreparations=new Map();
+  for(const actor of party)for(const plan of gamePlannedCards(b.plans[actor.id])){
+    const card=actor.library[plan.card];
+    if(!gameAlive(actor)||!card?.effects.some(effect=>actionPreparationEffects.includes(effect.kind)))continue;
+    const primary=plan.clash?b.units[plan.foeIntent||'enemy']:b.units[plan.targets?.[0]];
+    const plannedActor={...actor,pos:plan.pos??actor.pos};
+    const target=primary||gameAllowedTargets(b,plannedActor,card)
+      .sort((a,c)=>gameDistance(plannedActor,a)-gameDistance(plannedActor,c))[0];
+    const ctx=gameContext(actor,card,target?[target]:[]);
+    ctx.actionPreparation=true;
+    gameTriggers(b,ctx,'battleStart',target);
+    const {unstoppableHits,hitDiceBonus,hitClashBonus,hitDamageBonus}=ctx;
+    b.actionPreparations.set(plan,{unstoppableHits,hitDiceBonus,hitClashBonus,hitDamageBonus});
+  }
   b.waitingCards=new Map(party.map(u=>[u.id,new Map(gamePlannedCards(b.plans[u.id])
     .filter(plan=>plan.card&&u.library[plan.card])
     .map(plan=>[plan,{card:u.library[plan.card]}]))]));
@@ -6952,6 +7045,7 @@ function gameResolve(b,members) {
     if(gameAlive(reaction.actor))gameLog(b,reaction.actor.name+' · 반격 조건 미충족');
   }
   delete b.counterPlans;
+  delete b.actionPreparations;
   delete b.evasionPlans;
   delete b.waitingCards;
   for(const ctx of contexts){

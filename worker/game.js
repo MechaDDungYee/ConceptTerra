@@ -228,10 +228,11 @@ function gameCard(input,id=gameId(),owned=[],passive=false,stack=false) {
       gameFail('중첩 부여 직전의 출처와 대상을 확인하세요.');
     const pendingResource=row?.pendingResource||'any',pendingType=row?.pendingType||'any';
     const pendingKeyword=gameText(row?.pendingKeyword,maxStackNameLength);
-    if(damageFilterTimings.includes(row?.when)&&(!Object.hasOwn(pendingDamageResources,pendingResource)||
+    if((damageFilterTimings.includes(row?.when)||row?.when==='keywordActivated')&&(!Object.hasOwn(pendingDamageResources,pendingResource)||
       !Object.hasOwn(pendingDamageTypes,pendingType)||Object.hasOwn(Object.prototype,pendingKeyword)))
       gameFail('피해 적용 직전의 조건을 확인하세요.');
     if (!row || !Object.hasOwn(effects,row.kind) || !Object.hasOwn(timings,row.when) || !Object.hasOwn(effectRecipients,row.to)) gameFail('효과 항목을 확인하세요.');
+    if(row.kind==='transferApplierStackCount'&&(!stack||row.to!=='self'))gameFail('부여자 횟수 이전은 중첩에서 보유자 자신에게 적용하세요.');
     if(row.kind==='allDamageBonus'&&(!stack||row.when!=='held')||
       !passive&&Object.hasOwn(passiveCombatEvents,row.when)&&!(input.role==='evade'&&Object.hasOwn(evadeTimings,row.when))||
       ['damageFloor','mindDamageFloor','damageStasis','adjustStackGrant'].includes(row.kind)&&
@@ -481,7 +482,7 @@ function gameCard(input,id=gameId(),owned=[],passive=false,stack=false) {
       !['self','target','recipient'].includes(damageFrom)))gameFail('저장할 피해 기록 이름과 방식을 확인하세요.');
     const damageRead=row.kind==='saveDamageRecord'?gameDamageRead(row.damageRead,false):null;
     const recipientKeyword=row.to==='keywordHolders'?gameFlowTest({...row.recipientKeyword,type:'condition',condition:'keywordOwned'},row,id,owned):null;
-    return {...axisOptions,...(row.when==='beforeStackGrant'?{grantSource,grantRecipient,...(grantKeyword?{grantKeyword}:{})}:{}),...(damageFilterTimings.includes(row.when)?{pendingResource,pendingType,...(pendingKeyword?{pendingKeyword}:{})}:{}),...(recipientScan?{recipientScan}:{}),...(combatCondition?{conditionScan:combatCondition}:{}),...(damageRead?{damageRead,damageMode,damageName,damageFrom}:{}),...(ratioStackTag?{ratioStackTag}:{}),...(independent?{stackAxes:true,...(axisPower!=null?{axisPower}:{}),...(axisCount!=null?{axisCount}:{})}:{}),...(recipientKeyword?{recipientKeyword}:{}),...settings,...gainLimits,...(limitGroup?{limitGroup}:{}),...gameVisibility(row),...(Object.keys(numberExprs).length?{numberExprs}:{}),...(gameText(row.flavor,180)?{flavor:gameText(row.flavor,180)}:{}),...(flow.length?{flow}:{}),...(amountExpr?{amountExpr}:{}),...(ratioBasis?{ratioBasis}:{}),...(dotRounds!=null?{dotRounds}:{}),kind:row.kind,when:row.when,amount,to:row.to,tag,condition,threshold:gameInt(row.threshold,1,diceCondition?maxDiceTotal:100)?row.threshold:1,
+    return {...axisOptions,...(row.when==='beforeStackGrant'?{grantSource,grantRecipient,...(grantKeyword?{grantKeyword}:{})}:{}),...(damageFilterTimings.includes(row.when)?{pendingResource,pendingType,...(pendingKeyword?{pendingKeyword}:{})}:row.when==='keywordActivated'&&pendingKeyword?{pendingKeyword}:{}),...(recipientScan?{recipientScan}:{}),...(combatCondition?{conditionScan:combatCondition}:{}),...(damageRead?{damageRead,damageMode,damageName,damageFrom}:{}),...(ratioStackTag?{ratioStackTag}:{}),...(independent?{stackAxes:true,...(axisPower!=null?{axisPower}:{}),...(axisCount!=null?{axisCount}:{})}:{}),...(recipientKeyword?{recipientKeyword}:{}),...settings,...gainLimits,...(limitGroup?{limitGroup}:{}),...gameVisibility(row),...(Object.keys(numberExprs).length?{numberExprs}:{}),...(gameText(row.flavor,180)?{flavor:gameText(row.flavor,180)}:{}),...(flow.length?{flow}:{}),...(amountExpr?{amountExpr}:{}),...(ratioBasis?{ratioBasis}:{}),...(dotRounds!=null?{dotRounds}:{}),kind:row.kind,when:row.when,amount,to:row.to,tag,condition,threshold:gameInt(row.threshold,1,diceCondition?maxDiceTotal:100)?row.threshold:1,
       ...(grantsShield?{shieldDuration,shieldCap,stackMode,...(shieldSource?{shieldSource}:{}),
         ...(row.refreshDuration===false?{refreshDuration:false}:{})}:{}),
       ...(durationPolicy!=='default'?{durationPolicy}:{}),...(durationCap?{durationCap}:{}),
@@ -5418,6 +5419,7 @@ function gameApplyVisibleEffect(b,ctx,when,target,depth,effect,u,applied,consume
   if(effect.kind==='replayHit'&&(ctx.replayingHit||ctx.hitRepeat||effect.replayHitMode==='allTargets'&&ctx.groupReplayUsed))return;
   if(effect.kind==='amplifyHit'&&(!ctx.hitAmplifiers||ctx.replayingHit))return;
   if(damageFilterTimings.includes(when)&&!gamePendingDamageMatches(effect,ctx.combatEvent))return;
+  if(when==='keywordActivated'&&(!ctx.combatEvent||effect.pendingKeyword&&effect.pendingKeyword!==ctx.combatEvent.keyword))return;
   if(!gameEffectCondition(b,ctx,u,effect,target,effect.when))return;
   const limit=effect.limit;
   const key=limit?card.id+':'+(effect.limitGroup?'group:'+effect.limitGroup+':'+limit.period:card.effects.indexOf(sourceEffect.flowSource||sourceEffect)):null;
@@ -5927,6 +5929,16 @@ function gameApplyVisibleEffect(b,ctx,when,target,depth,effect,u,applied,consume
         }
         break;
       }
+      case 'transferApplierStackCount': {
+        const dealer=b.units[gameStackRuns(actor,card.name)[0]?.dealer];
+        if(!gameAlive(dealer)||dealer===u||(dealer.stacks[tag]||0)<n)break;
+        const left=dealer.stacks[tag]-n;
+        if(left)gameSetStackAxes(dealer,tag,left,stackPotency(dealer,tag),gameStackRuns(dealer,tag)[0]?.dealer);
+        else gameWriteStacks(dealer,tag,[]);
+        gameGrantStacks(b,u,{tag,stackAxes:true,axisCount:n,axisPower:0},n,undefined,undefined,dealer.id,
+          {actor:dealer,kind:'keyword',keyword:card.name});
+        break;
+      }
       case 'stack': {
         const trait=card.concept?gameConceptTraits[tag]:actor.stackDefinitions?.[tag]??gameConceptTraits[tag]??
           (basicStacks[tag]?.effects?{...basicStacks[tag],name:tag}:undefined);
@@ -5988,7 +6000,13 @@ function gameApplyVisibleEffect(b,ctx,when,target,depth,effect,u,applied,consume
       case 'pierce':
       case 'recoil': damage(n,true);break;
       case 'fixedDamage':
-      case 'piercingFixedDamage': damage(n,effect.kind==='piercingFixedDamage',true);break;
+      case 'piercingFixedDamage': {
+        damage(n,effect.kind==='piercingFixedDamage',true);
+        if(card.stackCount&&when!=='keywordActivated'&&gameAlive(u)){
+          gamePassiveEvent(b,u,'keywordActivated',actor,{keyword:card.name});
+        }
+        break;
+      }
       case 'stripShield': gameRemoveShield(u,n);break;
       case 'drainLife': if(u!==actor)gameHeal(b,actor,damage(n));break;
       case 'healPercent': {

@@ -513,7 +513,7 @@ const effectFamilies = {
   '공격과 합':['basePower','finalPower','damage','percent','fixedDamage','pierce','piercingFixedDamage','stripShield','drainLife','lifeSteal','shieldConversion','recoil','power','focus','weaken','expose','thorns','guardBreak','riposte','shieldPower','gravePower'],
   '방어와 회복':['dodge','stackWard','healCut','hitLeech','shield','reduce','fortify','heal','healPercent','healMissing','regen','clearStatus','temporaryShield','stealShield','shieldGift','allyHeal','lethalGuard','graveToShield'],
   '이동과 위치':['push','pull','move','movement','nextMove','nextSlow','retreat','swapPosition','rootNext','provoke','evadeStep'],
-  '중첩과 정신력':['stack','consume','remove','perStack','doubleStack','stealStack','consumeHeal','stackDamage','poison','mind','drain','mindTransfer','cleanseStacks','shieldPerStack','recoverMindFloor','purgePoison','detonatePoison'],
+  '중첩과 정신력':['transferApplierStackCount','stack','consume','remove','perStack','doubleStack','stealStack','consumeHeal','stackDamage','poison','mind','drain','mindTransfer','cleanseStacks','shieldPerStack','recoverMindFloor','purgePoison','detonatePoison'],
   '손패 대가와 복제':['giveCard','replaceCard','discardAllCost','discardExactCost','copySelf','copyFixed','copyChosen'],
   '카드와 덱':['draw','discard','recover','return','exile','replay','cycle','mill','recoverDeck','reclaim','topdeck','bottomdeck','shuffleDeck','buryHand','exileGrave','drawTo','lateDraw','recycleExile']
 };
@@ -696,6 +696,7 @@ function effectConditionText(e,extra=[]){
     flow+='['+stackGrantSources[e.grantSource||'card']+' · '+stackGrantRecipients[e.grantRecipient||'enemy']+
       (e.grantKeyword?' · '+e.grantKeyword:'')+'] ';
   }
+  if(e.when==='keywordActivated'&&e.pendingKeyword)flow+='['+e.pendingKeyword+'] ';
   if(damageFilterTimings.includes(e.when)){
     const filters=[e.pendingResource&&e.pendingResource!=='any'?pendingDamageResources[e.pendingResource]:'',
       e.pendingType&&e.pendingType!=='any'?pendingDamageTypes[e.pendingType]:'',e.pendingKeyword].filter(Boolean);
@@ -809,7 +810,8 @@ function readEffect(row){
     delete effect.grantSource;delete effect.grantRecipient;delete effect.grantKeyword;
   }
   if(!damageFilterTimings.includes(effect.when)){
-    delete effect.pendingResource;delete effect.pendingType;delete effect.pendingKeyword;
+    delete effect.pendingResource;delete effect.pendingType;
+    if(effect.when!=='keywordActivated')delete effect.pendingKeyword;
   }
   if(!cardZoneTimings.includes(effect.when)){
     delete effect.zoneCard;
@@ -1156,7 +1158,8 @@ function effectRow(row,refresh,scoped,passive,stack,mindKind){
   if(isCost){when.disabled=true;condition.disabled=true;}
   if(staged||amplify||isCost||row.kind==='replayHit'||copyEffects.includes(row.kind)||teamEffects.includes(row.kind))to.disabled=true;
   const show=()=>{
-    damageFilters.hidden=!damageFilterTimings.includes(when.value);
+    damageFilters.hidden=!damageFilterTimings.includes(when.value)&&when.value!=='keywordActivated';
+    for(const field of [...damageFilters.children].slice(0,2))field.hidden=when.value==='keywordActivated';
     grantFilters.hidden=when.value!=='beforeStackGrant';
     grantKeywordField.hidden=grantSource.value!=='keyword'&&grantSource.value!=='any';
     if(grantKeywordField.hidden)grantKeyword.value='';

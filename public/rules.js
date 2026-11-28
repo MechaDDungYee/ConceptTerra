@@ -41,6 +41,7 @@ export const newEffects = {
   hitDamageBonus:['타수 피해율 보정','battleStart','self','각 타수의 피해량 +{n}%'],
   saveActionValue:['행동 중 수치 기록','hit','self','지정 수치를 {n}만큼 기록'],
   replaceGrantedCard:['받는 카드 교체','handEntered','self','손에 들어온 카드를 지정 카드로 교체'],
+  transferApplierStackCount:['부여자의 중첩 횟수 이전','keywordActivated','self','이 중첩을 부여한 유닛이 지정 키워드 횟수 {n}을 지불하면 보유자가 같은 횟수를 획득'],
   triggerKeyword:['키워드 강제 발동','hit','target','지정 중첩의 효과를 {n}회 강제 발동'],
   allDamageBonus:['모든 체력 피해 비율 보정','held','self','적에게 주는 체력 피해 {n}% 보정'],
 
@@ -459,7 +460,7 @@ export const stackConsumePriorities = {
   mostStacks:'해당 중첩이 가장 많은 적',leastStacks:'해당 중첩이 가장 적은 적',
   nearest:'가장 가까운 적',farthest:'가장 먼 적'
 };
-export const taggedEffects = ['triggerKeyword','adjustStackGrant','stackWard','stack','consume','remove','doubleStack','stealStack','stackDamage','cleanseStacks'];
+export const taggedEffects = ['transferApplierStackCount','triggerKeyword','adjustStackGrant','stackWard','stack','consume','remove','doubleStack','stealStack','stackDamage','cleanseStacks'];
 export const discardCosts = ['discardAllCost','discardExactCost'];
 export const resourceCosts = ['healthCost','mindCost'];
 export const resourceScales = {health:'지불한 체력',mind:'지불한 정신력'};
@@ -614,6 +615,7 @@ export const passiveCombatEvents={
   enemyDefeated:'적 처치 시',enemyStopped:'적을 처치하거나 행동 불가로 만들었을 때',
   beforeDamage:'피해 적용 직전',afterDamage:'피해 적용 후',
   lethalHealthDamage:'치명 체력 피해 적용 직전',stasisEnded:'체력 고정 종료 시',
+  keywordActivated:'키워드 피해 발동 후',
   beforeStackGrant:'중첩 부여 직전'
 };
 Object.assign(timings,passiveCombatEvents);
@@ -637,7 +639,7 @@ export function normalizeDamageTiming(effect){
 }
 export const passiveTimings = [...Object.keys(passiveCombatEvents),...passiveRoundTimings,...planningTimings,...cardZoneTimings,'replace','use','unopposed','counter','end','clash','win','lose','tie','hit','damage','critical','noncritical','attackEnd','struck','hurt'];
 export const passiveEffectKinds = [
-  'triggerKeyword',
+  'transferApplierStackCount','triggerKeyword',
   'allDamageBonus',
   'damageFloor','mindDamageFloor','damageStasis','adjustStackGrant',
   'saveDamageRecord',
@@ -653,6 +655,7 @@ export const passiveEffectKinds = [
 ];
 export function passiveTimingsFor(kind){
   if(kind==='allDamageBonus')return [];
+  if(kind==='transferApplierStackCount')return ['keywordActivated'];
   if(kind==='damageFloor'||kind==='mindDamageFloor')return ['beforeDamage'];
   if(kind==='damageStasis')return ['lethalHealthDamage'];
   if(kind==='adjustStackGrant')return ['beforeStackGrant'];

@@ -527,7 +527,7 @@ const gameEquippedEffects=profile=>[
   ...[...(profile?.passives||[]),...(profile?.conceptTools||[])].filter(entry=>entry.enabled),
   ...gameMindSources(profile?.mindRules)
 ];
-const gamePassiveSource=passive=>({id:'passive:'+passive.id,name:passive.name,effects:migrateHanPassives(passive).effects.map(normalizeDamageTiming),passive:true});
+const gamePassiveSource=passive=>({id:'passive:'+passive.id,name:passive.name,effects:migrateHanPassives(passive).effects,passive:true});
 function gamePassives(b,actor,when,target,source){
   if(!gameAlive(actor))return;
   const sources=[...(actor.passives||[]).map(gamePassiveSource),...gameHeldStackSources(actor)];

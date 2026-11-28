@@ -819,7 +819,7 @@ function effectWorkspace(initial,{scoped=false,passive=false,stack=false,role,mi
   const kinds=mindKind?[mindKind]:stack?passiveEffectKinds.filter(kind=>!['replaceCard','giveCard'].includes(kind)):passiveEffectKinds;
   const allows=(kind,when)=>(!mindKind||kind===mindKind)&&(when==='held'?stack&&heldStackEffectKinds.includes(kind):
     (!stack||kinds.includes(kind))&&effectTimingAllowed(kind,when,scoped,passive,role?.value));
-  const events=Object.fromEntries(Object.entries(timings).filter(([when])=>normalizeDamageTiming({when}).when===when&&(passive?
+  const events=Object.fromEntries(Object.entries(timings).filter(([when])=>(passive?
     kinds.some(kind=>allows(kind,when)):
     when!=='held'&&!Object.hasOwn(passiveCombatEvents,when)&&(!scoped||hitEffectTimings.includes(when)))));
   const families={...effectFamilies};

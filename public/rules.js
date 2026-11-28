@@ -589,7 +589,7 @@ export const passiveCombatEvents={
   hitUsed:'개별 타격 사용 시',firstTurn:'전투 첫 턴 시작 시',actionRestored:'행동 불가 해제 시',
   basicAttackHit:'기본 공격 적중 시',bleedHealthDamage:'출혈로 체력 피해를 받은 후',
   enemyDefeated:'적 처치 시',enemyStopped:'적을 처치하거나 행동 불가로 만들었을 때',
-  beforeDamage:'피해 적용 직전',beforeHealthDamage:'체력 피해 적용 직전',beforeBleedHealthDamage:'출혈 체력 피해 적용 직전',
+  beforeDamage:'피해 적용 직전',
   lethalHealthDamage:'치명 체력 피해 적용 직전',stasisEnded:'체력 고정 종료 시',
   beforeStackGrant:'카드로 상대에게 중첩을 부여하기 직전'
 };
@@ -720,7 +720,8 @@ function migrateCravingBleedFloor(passive){
   const oldDescription=passive.notes?.includes(oldText);
   if(passive.name!=='갈망'||(!oldDescription&&!passive.effects.some(effect=>
     effect?.kind==='stack'&&effect.tag==='본능'&&effect.when==='clash')))return passive;
-  const effects=passive.effects.map(effect=>effect?.kind==='damageFloor'&&effect.when==='beforeBleedHealthDamage'&&
+  const effects=passive.effects.map(effect=>effect?.kind==='damageFloor'&&
+    (effect.when==='beforeBleedHealthDamage'||effect.when==='beforeDamage'&&effect.pendingResource==='hp'&&effect.pendingKeyword==='출혈')&&
     effect.to==='self'&&!effect.condition&&!effect.flow?.length&&
     effect.amountExpr?.type==='number'&&effect.amountExpr.value===1?
     {...effect,amountExpr:{type:'number',value:5}}:effect);
@@ -730,6 +731,8 @@ function migrateCravingBleedFloor(passive){
   }:{})};
 }
 export function migrateHanPassives(passive){
+  const normalized=passive.effects.map(normalizeDamageTiming);
+  if(normalized.some((effect,index)=>effect!==passive.effects[index]))passive={...passive,effects:normalized};
   const types=Object.entries(innatePassiveBlocks);
   const legacy=types.find(([kind])=>kind===passive.innate||
     passive.effects.some(effect=>effect?.kind===kind||Object.keys(innatePassiveBlocks[kind]).some(
@@ -776,7 +779,7 @@ export function migrateHanPassives(passive){
     }
     const recovery=settings('recovery');
     if(recovery){
-      add('beforeBleedHealthDamage','damageFloor',1,{amountExpr:number(recovery.floor)});
+      add('beforeDamage','damageFloor',1,{pendingResource:'hp',pendingKeyword:'출혈',amountExpr:number(recovery.floor)});
       for(const when of ['firstTurn','actionRestored']){
         add(when,'stack',recovery.frenzy,{tag:'탐닉'});
         if(recovery.bleedCount)add(when,'stack',1,{tag:'출혈',stackAxes:true,axisCount:recovery.bleedCount,axisPower:0});

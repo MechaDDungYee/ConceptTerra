@@ -4787,7 +4787,10 @@ function gameForceKeyword(b,ctx,holder,effect,count){
   const {tag,keywordTriggerWhen:when,keywordTriggerTarget:targetMode}=effect;
   const legacy=!Object.hasOwn(blockStackDefaults,tag)&&basicStacks[tag]?.when===when&&basicStacks[tag]?.damage;
   const source=gameHeldStackSources(holder).find(card=>card.name===tag&&card.effects.some(row=>row.when===when));
+  ctx.forcedKeywordHpDamage=0;
   if(!legacy&&!source)return;
+  const takenHp={period:'battle',direction:'taken',resource:'hp'};
+  const before=gameReadDamage(b,holder,takenHp);
   const chain=b.forcedKeywordChain??={active:new Set(),remaining:40};
   const key=holder.id+':'+tag+':'+when;
   if(chain.active.has(key))return;
@@ -4802,6 +4805,7 @@ function gameForceKeyword(b,ctx,holder,effect,count){
         const reaction=gameContext(holder,source,target?[target]:[]);
         reaction.actionCard=ctx.actionCard||ctx.card;
         reaction.base=ctx.base;
+        reaction.keywordDamagePercent=effect.keywordTriggerDamagePercent??100;
         if(when==='hit'&&target)gameTriggerHit(b,reaction,target);
         else gameTriggers(b,reaction,when,target);
       }
@@ -4813,6 +4817,7 @@ function gameForceKeyword(b,ctx,holder,effect,count){
       }
     }
   } finally {
+    ctx.forcedKeywordHpDamage=Math.max(0,gameReadDamage(b,holder,takenHp)-before);
     chain.active.delete(key);
     if(!chain.active.size)delete b.forcedKeywordChain;
   }
@@ -5001,6 +5006,8 @@ function gameFlowValue(b,ctx,unit,node,hitIndex=ctx.hitIndex||0){
       case 'rank': return hitIndex;
       case 'rolled': return hitIndex?ctx.diceRolls?.[hitIndex-1]??0:(ctx.diceRolls||[]).reduce((sum,roll)=>sum+(roll??0),0);
       case 'dealt': return ctx.base??0;
+      case 'cycled': return ctx.cycled??0;
+      case 'forcedKeywordHpDamage': return ctx.forcedKeywordHpDamage??0;
       case 'discarded': return ctx.discarded??0;
       case 'paidHealth': return ctx.paidHealth??0;
       case 'paidMind': return ctx.paidMind??0;
@@ -5469,7 +5476,8 @@ function gameApplyVisibleEffect(b,ctx,when,target,depth,effect,u,applied,consume
       {kind:card.passive?'passive':'card',actionCard:ctx.actionCard||card};
     const shieldKey=actor.id+':'+card.id+'#'+card.effects.indexOf(sourceEffect.flowSource||sourceEffect);
     const gainShield=(unit,amount,temporary=false)=>gameGainShield(b,unit,amount,effect,shieldKey,temporary);
-    const damage=(amount,piercing=false,fixed=false)=>gameDamage(b,u,amount,
+    const scaleKeywordDamage=amount=>Math.floor(amount*(ctx.keywordDamagePercent??100)/100);
+    const damage=(amount,piercing=false,fixed=false)=>gameDamage(b,u,scaleKeywordDamage(amount),
       origin.bleeding?b.units[origin.sources[0]?.dealer]||actor:actor,piercing,false,fixed,origin);
     if(effect.kind.startsWith('rail:')){
       gameRailEffect(b,ctx,u);
@@ -5972,7 +5980,7 @@ function gameApplyVisibleEffect(b,ctx,when,target,depth,effect,u,applied,consume
         gameLog(b,u.name+' · 피해 기록 '+effect.damageName+' '+records[key]);
         break;
       }
-      case 'drain': if(origin.kind!=='stack'||!u.collapsed)gameMentalDamage(b,u,n,actor,origin);break;
+      case 'drain': if(origin.kind!=='stack'||!u.collapsed)gameMentalDamage(b,u,scaleKeywordDamage(n),actor,origin);break;
       case 'pierce':
       case 'recoil': damage(n,true);break;
       case 'fixedDamage':
@@ -6071,6 +6079,7 @@ function gameApplyVisibleEffect(b,ctx,when,target,depth,effect,u,applied,consume
       case 'cycle': {
         if(u.enemy)break;
         const discarded=gameSpliceHand(u,0,n);
+        ctx.cycled=(ctx.cycled||0)+discarded.length;
         gamePlaceCards(b,u,'grave',discarded);gameDraw(u,discarded.length,b);
         break;
       }

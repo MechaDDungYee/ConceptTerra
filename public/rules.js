@@ -251,7 +251,7 @@ export const maxInstantMove=12;
 export const effectSettings = {
   hitUnstoppable:{selectedHit:['적용할 타수 (0이면 전체)',0,0,8]},
   breakHit:{selectedHit:['파괴할 타수 (0이면 첫 번째 남은 타수)',0,0,8]},
-  triggerKeyword:{keywordTriggerSpend:['발동 1회당 차감할 중첩 횟수',0,0,999]},
+  triggerKeyword:{keywordTriggerDamagePercent:['강제 발동 피해 배율 (%)',100,0,300],keywordTriggerSpend:['발동 1회당 차감할 중첩 횟수',0,0,999]},
   damageStasis:{guardRounds:['피해 무효화 라운드 수',1,1,20]},
   adjustStackGrant:{
     powerDelta:['위력 보정',0,-39960,39960],
@@ -950,6 +950,7 @@ export const flowStats={
   round:'현재 라운드',moved:'이동한 칸 수',rank:'현재 타격 번호',
   rolled:'주사위 눈 합계',dealt:'대상에게 입힌 체력 피해',totalDamage:'카드 총 체력 피해',
   cardTotal:'카드 판정 위력',cardMin:'카드 최소 위력',cardMax:'카드 최대 위력',
+  cycled:'이번 사용에 순환으로 묘지에 보낸 카드 수',forcedKeywordHpDamage:'직전 강제 발동으로 대상이 입은 체력 피해',
   discarded:'대가로 버린 카드 수',paidHealth:'지불한 체력',paidMind:'지불한 정신력'
 };
 

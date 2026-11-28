@@ -109,6 +109,23 @@ test('passive and character files round-trip artwork and remap referenced cards'
   assert.equal(f.state.profile.passives[0].enabled,true);
 });
 
+test('character files round-trip used custom stacks and preserve existing account definitions',async()=>{
+  const source=await fixture(),destination=await fixture();
+  for(const name of ['시트 연결','시트 미사용'])await source.act('stackCreate',{name});
+  await source.act('stackEdit',{name:'시트 연결',holdCount:8,effects:[]});
+  await source.act('passive',{passive:{name:'표식 준비',effects:[
+    {kind:'stack',when:'turnStart',to:'self',tag:'시트 연결',amount:1}
+  ]}});
+  const exported=await source.send(source.endpoint,{action:'characterExport'},source.host.cookie);
+  assert.equal(exported.status,200);
+  assert.deepEqual(exported.body.stacks.map(stack=>stack.name),['시트 연결']);
+  await destination.act('characterImport',{file:exported.body});
+  assert.equal(destination.state.profile.stackTraits.find(stack=>stack.name==='시트 연결').holdCount,8);
+  await destination.act('stackEdit',{name:'시트 연결',holdCount:4,effects:[]});
+  await destination.act('characterImport',{file:exported.body});
+  assert.equal(destination.state.profile.stackTraits.find(stack=>stack.name==='시트 연결').holdCount,4);
+});
+
 test('individual and full concept tool files carry reference cards and import unequipped',async()=>{
   const f=await fixture();
   await f.act('card',{card:{name:'지급할 표지',power:'0',role:'normal',range:'0',target:'self',effects:[]}});

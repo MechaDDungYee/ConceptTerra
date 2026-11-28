@@ -280,7 +280,7 @@ function character(){
   const art=characterArt(p);
   art.classList.add('full');
   const locked=state.battle?.phase==='planning'&&state.battle.units.some(unit=>unit.id===state.me);
-  const files=section('캐릭터 파일',note('캐릭터 시트, 정신력, 일러스트, 패시브와 참조 카드를 한 파일로 옮길 수 있어요.'),characterFileControls('character',locked));
+  const files=section('캐릭터 파일',note('캐릭터 시트, 정신력, 일러스트, 패시브, 사용 중인 중첩과 참조 카드를 한 파일로 옮길 수 있어요.'),characterFileControls('character',locked));
   files.classList.add('full');
   const account=accountPanel({
     locked,selected:p.accountCharacterId,sheetFiles:files,

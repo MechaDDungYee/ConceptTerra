@@ -4063,13 +4063,13 @@ function gameExportPassives(passives,owned){
   }
   return {passives:passives.map(migrateHanPassives),cards:[...cards.values()]};
 }
-function gameImportPassives(file,existing,cards,enabled,includeTools=false){
+function gameImportPassives(file,existing,cards,enabled,includeTools=false,ids=new Map()){
   const tools=includeTools?(file.conceptTools===undefined?[]:file.conceptTools):[];
   if(!Array.isArray(tools)||tools.length>maxConceptTools)gameFail('개념 도구 수를 확인하세요.');
   if(!Array.isArray(file.passives)||existing.length+file.passives.length>maxPassives||
     !Array.isArray(file.cards)||cards.length+file.cards.length>48||
     file.cards.some(card=>!card||typeof card.id!=='string'))gameFail('패시브 또는 참조 카드 수를 확인하세요.');
-  const ids=new Map(file.cards.map(card=>[card.id,gameId()]));
+  for(const card of file.cards)ids.set(card.id,gameId());
   const imported=file.cards.length?gameImportCards(file.cards,cards,false,ids,48):[];
   const owned=[...gameCatalogue,...cards,...imported];
   const read=passive=>{
@@ -4080,11 +4080,11 @@ function gameImportPassives(file,existing,cards,enabled,includeTools=false){
   return {passives:[...existing,...file.passives.map(read)],passiveCards:[...cards,...imported],
     ...(includeTools?{conceptTools:tools.map(read),mindRules:gameCharacterMindRules(file.mindRules??[],owned,id=>ids.get(id)||id)}:{})};
 }
-function gameLoadCharacter(profile,file){
+function gameLoadCharacter(profile,file,ids){
   const fields=file.character;
   if(!fields||!fields.art||typeof fields.art!=='object'||Array.isArray(fields.art))gameFail('캐릭터 파일 형식을 확인하세요.');
   for(const [slot,image] of Object.entries(fields.art))gameValidateArt(slot,image);
-  Object.assign(profile,gameProfileFields(fields,fields.mind),gameImportPassives(file,[],[],true,true),
+  Object.assign(profile,gameProfileFields(fields,fields.mind),gameImportPassives(file,[],[],true,true,ids),
     {art:fields.art,artVersion:(profile.artVersion||0)+1});
 }
 function gameDeck(owned,ids){
@@ -7296,15 +7296,36 @@ async function gameApi(db,room,actor,input,artQuery,account=null,collectionId=nu
     }
   }
   const ownCollection=gameCollection(legacy,ownRow);
+  let importedCollection;
   const characterSnapshot=()=>{
     const saved=gameView(state,revision,actor,manager,members).profile;
     const conceptTools=saved.conceptTools||[];
     const passives=saved.passives||[];
     const mindRules=saved.mindRules||[];
-    const {cards}=gameExportPassives([...passives,...conceptTools,...gameMindSources(mindRules)],
-      [...gameUnlockedCards(saved),...ownCollection.cards,...(saved.passiveCards||[])]);
+    const sources=[...passives,...conceptTools,...gameMindSources(mindRules)];
+    const owned=[...gameUnlockedCards(saved),...ownCollection.cards,...(saved.passiveCards||[])];
+    const deckCards=owned.filter(card=>ownCollection.deck.includes(card.id));
+    const traits=new Map(ownCollection.stackTraits.filter(trait=>trait.name!=='출혈').map(trait=>[trait.name,trait]));
+    const usedStacks=new Map();
+    const collect=source=>{
+      for(const name of (source.effects||[]).flatMap(effectStackNames)){
+        if(usedStacks.has(name))continue;
+        const trait=traits.get(name)||(ownCollection.stackNames.includes(name)&&!Object.hasOwn(blockStackDefaults,name)?{name,effects:[]}:null);
+        if(!trait)continue;
+        const entry={...trait,id:'character-stack:'+name};
+        usedStacks.set(name,entry);
+        collect(entry);
+        for(const dependency of gameShareBundle(entry,owned).slice(1))collect(dependency);
+      }
+    };
+    for(const source of [...sources,...deckCards]){
+      collect(source);
+      for(const dependency of gameShareBundle(source,owned).slice(1))collect(dependency);
+    }
+    const {cards}=gameExportPassives([...sources,...usedStacks.values()],owned);
+    const stacks=[...usedStacks.values()].map(({id,...trait})=>trait);
     return {character:{...gameProfileFields({...saved,name:saved.name||self.name},saved.mind),art:saved.art||{}},
-      passives:passives.map(migrateHanPassives),conceptTools,mindRules,cards};
+      passives:passives.map(migrateHanPassives),conceptTools,mindRules,cards,...(stacks.length?{stacks}:{})};
   };
   if(input?.action==='stackExport'){
     try{
@@ -7797,7 +7818,38 @@ async function gameApi(db,room,actor,input,artQuery,account=null,collectionId=nu
         const file=input.file,character=input.action==='characterImport';
         if(file?.format!==(character?characterFileFormat:passiveFileFormat)||file.version!==1)gameFail('파일 종류 또는 버전을 확인하세요.');
         if(character){
-          gameLoadCharacter(profile,file);
+          const ids=new Map();
+          gameLoadCharacter(profile,file,ids);
+          if(file.stacks!=null){
+            if(!Array.isArray(file.stacks)||file.stacks.length>maxCustomStacks)gameFail('캐릭터 파일의 중첩 목록을 확인하세요.');
+            const names=new Set(ownCollection.stackNames);
+            const stackTraits=[...ownCollection.stackTraits];
+            const cards=[...ownCollection.cards];
+            const owned=[...gameUnlockedCards(profile),...cards,...profile.passiveCards];
+            const importedCards=new Map();
+            const seen=new Set();
+            for(const entry of file.stacks){
+              const name=gameStackName(entry?.name);
+              if(seen.has(name)||!Array.isArray(entry.effects))gameFail('캐릭터 파일의 중첩 목록을 확인하세요.');
+              seen.add(name);
+              if(names.has(name)||name==='출혈'||Object.hasOwn(conceptStacks,name)||
+                Object.hasOwn(basicStacks,name)&&!Object.hasOwn(blockStackDefaults,name))continue;
+              const trait=gameStackTrait({...entry,name,effects:entry.effects.map(effect=>
+                mapEffectCardReferences(effect,id=>ids.get(id)||id))},owned);
+              names.add(name);
+              stackTraits.push(trait);
+              for(const card of gameShareBundle({...trait,id:'character-stack:'+name},owned).slice(1))
+                if(!cards.some(existing=>existing.id===card.id))importedCards.set(card.id,card);
+            }
+            if(names.size>maxCustomStacks||cards.length+importedCards.size>24)gameFail('가져올 중첩이나 참조 카드가 보관 한도를 넘었어요.');
+            if(names.size!==ownCollection.stackNames.length){
+              const stackNames=[...names];
+              const stackData=JSON.stringify(stackNames.map(name=>stackTraits.find(trait=>trait.name===name)||name));
+              if(stackData.length>150000)gameFail('중첩 효과 보관함 용량을 초과했어요.');
+              importedCollection={...ownCollection,stackNames,stackTraits,stackData,
+                cards:[...cards,...importedCards.values()],revision:ownCollection.revision+1};
+            }
+          }
           delete profile.accountCharacterId;
         }else{
           if(!file.passives?.length)gameFail('가져올 패시브가 없어요.');
@@ -8325,13 +8377,33 @@ async function gameApi(db,room,actor,input,artQuery,account=null,collectionId=nu
   if(['art','dialogueEnemyArt','characterImport','characterAccountSelect'].includes(input.action)&&new TextEncoder().encode(serialized).length>1500000)
     return error('세션 일러스트 저장 공간이 부족해요. 사용하지 않는 자세를 정리해 주세요.');
   if(serialized.length>900000)return error('방 저장 공간이 가득 찼어요. 이미지 크기를 줄여 주세요.',413);
-  const saveState=current?
+  let saveState=current?
     query(db,'UPDATE game_states SET revision = revision+1, state = ? WHERE room_code = ? AND revision = ?',serialized,room.code,revision):
     query(db,'INSERT OR IGNORE INTO game_states(room_code,revision,state) VALUES (?,1,?)',room.code,serialized);
   const statements=musicAwards.map(({collection,track})=>query(db,
     `INSERT OR IGNORE INTO battle_music_unlocks(collection_id,track)
       SELECT ?,? FROM game_states WHERE room_code=? AND revision=? AND json_extract(state,'$.battle.musicCompletionId')=?`,
     collection,track,room.code,revision+1,b.musicCompletionId));
+  if(importedCollection){
+    const collectionId=self.collection_id;
+    const expected=ownCollection.revision;
+    const guard=ownRow?'EXISTS (SELECT 1 FROM player_collections WHERE id=? AND revision=?)':
+      'NOT EXISTS (SELECT 1 FROM player_collections WHERE id=?)';
+    const args=ownRow?[collectionId,expected]:[collectionId];
+    saveState=current?
+      query(db,'UPDATE game_states SET revision = revision+1, state = ? WHERE room_code = ? AND revision = ? AND '+guard,
+        serialized,room.code,revision,...args):
+      query(db,'INSERT OR IGNORE INTO game_states(room_code,revision,state) SELECT ?,1,? WHERE '+guard,
+        room.code,serialized,...args);
+    const cardData=JSON.stringify([...importedCollection.cards,...importedCollection.deleted]);
+    const stateGuard='EXISTS (SELECT 1 FROM game_states WHERE room_code=? AND revision=? AND state=?)';
+    const stateArgs=[room.code,revision+1,serialized];
+    statements.push(ownRow?
+      query(db,'UPDATE player_collections SET cards=?, stack_names=?, revision=revision+1 WHERE id=? AND revision=? AND '+stateGuard,
+        cardData,importedCollection.stackData,collectionId,expected,...stateArgs):
+      query(db,'INSERT OR IGNORE INTO player_collections(id,cards,deck,stack_names,revision) SELECT ?,?,?,?,1 WHERE '+stateGuard,
+        collectionId,cardData,JSON.stringify(importedCollection.deck),importedCollection.stackData,...stateArgs));
+  }
   if(journey.length)statements.push(query(db,
     `INSERT INTO journey_records(room_code,revision,recorded_at,lines)
       SELECT room_code,revision,?,? FROM game_states
@@ -8341,5 +8413,5 @@ async function gameApi(db,room,actor,input,artQuery,account=null,collectionId=nu
   if(saved.meta.changes&&musicAwards.length)
     unlockedMusic=[...new Set([...unlockedMusic,...musicAwards.filter(award=>award.collection===self.collection_id).map(award=>award.track)])];
   if(!saved.meta.changes)return error('동시에 변경이 들어왔어요. 다시 시도해 주세요.',409);
-  return view(revision+1);
+  return view(revision+1,importedCollection||ownCollection);
 }

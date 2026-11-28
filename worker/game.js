@@ -4791,14 +4791,18 @@ function gameForceKeyword(b,ctx,holder,effect,count){
   if(!legacy&&!source)return;
   const takenHp={period:'battle',direction:'taken',resource:'hp'};
   const before=gameReadDamage(b,holder,takenHp);
+  const isRoot=!b.forcedKeywordChain;
   const chain=b.forcedKeywordChain??={active:new Set(),remaining:40};
+  const spend=effect.keywordTriggerSpend||0;
+  const spendingFormula=isRoot&&spend>0&&effect.amountExpr;
+  if(spendingFormula)count=Math.min(count,Math.floor((holder.stacks[tag]||0)/spend));
   const key=holder.id+':'+tag+':'+when;
   if(chain.active.has(key))return;
   chain.active.add(key);
   const target=targetMode==='none'?null:targetMode==='holder'?holder:ctx.actor;
   try{
-    for(let i=0;i<count&&chain.remaining>0&&gameAlive(holder)&&gameStackActive(holder,tag);i++){
-      chain.remaining--;
+    for(let i=0;i<count&&(spendingFormula||chain.remaining>0)&&gameAlive(holder)&&gameStackActive(holder,tag);i++){
+      if(!spendingFormula)chain.remaining--;
       gameLog(b,holder.name+' · '+tag+' 강제 발동');
       if(legacy)gameBasicStackDamage(b,holder,when,tag);
       if(source){
@@ -5435,7 +5439,7 @@ function gameApplyVisibleEffect(b,ctx,when,target,depth,effect,u,applied,consume
     effect.amountExpr.value:gameFlowValue(b,ctx,ctx.actionPreparation||effect.kind==='saveActionValue'?target||u:u,effect.amountExpr,effect.hitIndex)):effect.amount;
   const signed=signedEffects.includes(effect.kind)||ratioEffects[effect.kind]?.[1]===0;
   const maximum=effect.kind==='blockAction'?maxStatusRounds:effect.kind==='reduceActions'?maxActions:
-    effect.kind==='consume'?maxCollectiveStackConsume:effect.kind==='amplifyHit'?300:effect.kind==='triggerKeyword'?maxKeywordTriggers:effect.amountExpr?999:Infinity;
+    effect.kind==='consume'?maxCollectiveStackConsume:effect.kind==='amplifyHit'?300:effect.kind==='triggerKeyword'?(effect.amountExpr&&effect.keywordTriggerSpend>0&&!b.forcedKeywordChain?maxStatusStacks:maxKeywordTriggers):effect.amountExpr?999:Infinity;
   const value=bounded(raw,signed?-maximum:0,maximum);
   if(!value&&effect.kind!=='adjustStackGrant')return;
   const magnitude=amplifier&&amplifiable?
@@ -5886,7 +5890,7 @@ function gameApplyVisibleEffect(b,ctx,when,target,depth,effect,u,applied,consume
         gamePassiveVisual(b,u,card.name,'guard','치명 피해 무효');
         break;
       case 'triggerKeyword':
-        gameForceKeyword(b,ctx,u,effect,Math.min(n,maxKeywordTriggers));
+        gameForceKeyword(b,ctx,u,effect,Math.min(n,maximum));
         break;
       case 'adjustStackGrant':
         ctx.combatEvent.power=Math.max(0,effect.powerAdjustMode==='set'?effect.powerDelta:ctx.combatEvent.power+effect.powerDelta);

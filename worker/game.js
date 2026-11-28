@@ -2,7 +2,7 @@ import {gridCanAimTile,gridIndex,gridValid, gridSize, gridTileGroups, gridDistan
 import {displacementOrigins} from '../public/rules.js';
 import {battleVisualLimits} from '../public/rules.js';
 import {conceptToolFileFormat} from '../public/rules.js';
-import {innatePassiveDefaults,migrateHanPassives,passiveCombatEvents,blockStackDefaults,migrateBlockStackTrait,normalizeDamageTiming,pendingDamageResources,pendingDamageTypes,damageFilterTimings,normalizeStackGrantAdjustment,stackGrantAdjustModes,stackGrantSources,stackGrantRecipients} from '../public/rules.js';
+import {innatePassiveDefaults,migrateHanPassives,passiveCombatEvents,evadeTimings,blockStackDefaults,migrateBlockStackTrait,normalizeDamageTiming,pendingDamageResources,pendingDamageTypes,damageFilterTimings,normalizeStackGrantAdjustment,stackGrantAdjustModes,stackGrantSources,stackGrantRecipients} from '../public/rules.js';
 import {enemyCardNotes,enemyPassiveNotes,enemyPassiveLists} from './enemy-intel.js';
 import {statNames,statCheckValue,stackClasses,stackClassScanMetrics,combatScanConditions,combatScanResults,damageRecordDirections,damageRecordResources,damageRecordPeriods,damageMemoryModes,maxDamageRecord,maxDamageMemoryName,stackClassification,battleMusicTracks,battleMusicForEncounter,instantMoveModes,instantMoveDirections,instantMoveOffsets,instantMoveAnchors,instantMoveOrders,instantMoveStackTests,instantMoveStackMetrics,maxInstantMove,maxPortraitDataLength,maxConceptTools,keywordOwnedZones,keywordScanModes,keywordScanPeriods,stackScanScopes,stackScanMetrics,stackGainLimits,stackGainLimitMax,durationPolicies,durationPolicyKinds,maxDurationCap,shieldGrantEffects,shieldStackModes,locationTags,locationTagAliases,revealThresholds,trainReturnMind,baseHp,characterCombatStats,lifeStealDamageTypes,lifeStealVictims,lifeStealHealers,lifeStealDamageResources,lifeStealBases,lifeStealShieldModes,lifeStealRecoveryResources,shieldConversionOutputs,damageConversionFormulaModes,damageConversionUnits,stackRatioBases,stackRatioEffects,effectNumberBounds,conceptStacks,basicStacks,planningTimings,cardZoneTimings,zoneCardFilters,zoneOwnerFilters,heldStackEffectKinds,hitTargetModes, hitResultTests, flowGates, maxGateInputs, maxGateTests, maxCustomStacks, maxStackNameLength, effectStackNames, effectCardReferences, mapEffectCardReferences, maxFlowDepth, maxFlowRepeat, maxFlowActivations, maxExpressionDepth, maxMathTerms, maxMathParts, flowMathTerms, flowArithmetic, flowComparisons, flowStats, flagConditions, replacementConditions, maxPassives, maxPassiveEffects, passiveRoundTimings, passiveEffectKinds, passiveTimingsFor, baseActions, maxActions, statuses, effects, effectSettings, temptationLimit, temptationStrain, mentalCrisisThreshold, awakeningPower, crisisRecovery, signedEffects, percentageDefaults, ratioEffects, effectRatioBases, configurableRatioEffects, ratioBasisAvailable, maxStatusRounds, healthBases, healthRatioEffects, maxDeferralRounds, applyPowerRatio, effectRecipients, diceConditions, diceConditionTimings, maxDiceTotal, effectConditions, maxStatusStacks, maxStackPotency, stackPotency, maxCollectiveStackConsume, bossDamageModifiers, stackGrantEffects, stackConsumeAmounts, stackConsumeScopes, stackConsumePriorities, taggedEffects, discardCosts, resourceCosts, resourceScales, teamEffects, copyEffects, unnumberedEffects, stagedPowerEffects, stagedPowerTimings, amplifyHitTargets, effectLimitPeriods, maxEffectActivations, timings, maxCardHits, maxCardEffects, hitEffectTimings, cardHitPowers, maxOverloadCost, defaultOverloadCost, roles, cardStates, cardState, crisisRounds, crisisVows, artForms, artPoses, effectiveCardCost, applauseAttack, cardUsable, deckSize, deckCopyLimit, cardFileFormat, passiveFileFormat, characterFileFormat, parsePower, mentalPower} from '../public/rules.js';
 
@@ -228,7 +228,7 @@ function gameCard(input,id=gameId(),owned=[],passive=false,stack=false) {
       gameFail('피해 적용 직전의 조건을 확인하세요.');
     if (!row || !Object.hasOwn(effects,row.kind) || !Object.hasOwn(timings,row.when) || !Object.hasOwn(effectRecipients,row.to)) gameFail('효과 항목을 확인하세요.');
     if(row.kind==='allDamageBonus'&&(!stack||row.when!=='held')||
-      !passive&&Object.hasOwn(passiveCombatEvents,row.when)||
+      !passive&&Object.hasOwn(passiveCombatEvents,row.when)&&!(input.role==='evade'&&Object.hasOwn(evadeTimings,row.when))||
       ['damageFloor','mindDamageFloor','damageStasis','adjustStackGrant'].includes(row.kind)&&
       (!passive||row.to!=='self'||!passiveTimingsFor(row.kind).includes(row.when)))
       gameFail('해당 패시브 이벤트와 효과 대상을 확인하세요.');
@@ -575,6 +575,7 @@ function gamePassiveEvent(b,actor,when,target=null,event={},only=null){
       if(!card.effects.some(effect=>effect.when===when))continue;
       const ctx=gameContext(actor,card,target?[target]:[]);
       ctx.combatEvent=event;
+      ctx.evadeResult=event.evadeResult;
       ctx.actionCard=event.actionCard;
       gameTriggers(b,ctx,when,target);
     }
@@ -4515,6 +4516,9 @@ function gameEffectCondition(b,ctx,u,e,target,when){
     return total<=n;
   }
   switch(e.condition){
+    case 'evadeAttempt':return ctx.evadeResult==='attempt';
+    case 'evadeSuccess':return ctx.evadeResult==='success';
+    case 'evadeFailure':return ctx.evadeResult==='failure';
     case 'cardUsed': return gameCardMatches(ctx.actionCard||ctx.card,e.conditionCardId);
     case 'primaryTarget':
     case 'secondaryTarget': {
@@ -4912,6 +4916,8 @@ function gameFlowValue(b,ctx,unit,node,hitIndex=ctx.hitIndex||0){
     const actor=ctx.actor;
     switch(node.stat){
       case 'pendingDamage': return ctx.combatEvent?.damage??0;
+      case 'evasionPower': return ctx.combatEvent?.evasionPower??0;
+      case 'incomingStrikePower': return ctx.combatEvent?.incomingStrikePower??0;
       case 'pendingStackPower': return ctx.combatEvent?.power??0;
       case 'pendingStackCount': return ctx.combatEvent?.count??0;
       case 'selfHp': return actor.hp;
@@ -6080,6 +6086,17 @@ function gameClashEffects(b,left,right){
     gamePassives(b,ctx.actor,'clash',opponent,ctx);
   }
 }
+function gameEvasionEvent(b,evasion,defender,attacker,when,result,strikePower){
+  const event={evadeResult:result,evasionPower:evasion?.evadePower,incomingStrikePower:strikePower,
+    actionCard:evasion?.card};
+  if(evasion){
+    evasion.evadeResult=result;
+    evasion.combatEvent=event;
+    try{gameTriggers(b,evasion,when,attacker);}
+    finally{delete evasion.evadeResult;delete evasion.combatEvent;}
+  }
+  gamePassiveEvent(b,defender,when,attacker,event);
+}
 function gameStrike(b,ctx,target,roll){
   const actor=ctx.actor;
   if(!gameAlive(actor)||!gameAlive(target))return null;
@@ -6102,27 +6119,34 @@ function gameStrike(b,ctx,target,roll){
     gameLog(b,actor.name+' · 등 뒤의 발소리에 빗나감');
     return null;
   }
+  if(b.encounter&&!gameNewConcept(b)&&b.zones.includes(actor.pos))roll=Math.max(0,roll-3);
   if(target.dodge>0){
     target.dodge--;
-    if(!actor.trueStrike){
-      gameLog(b,target.name+' · 타격 회피');
-      return null;
-    }
-    actor.trueStrike--;
-    gameLog(b,actor.name+' · '+target.name+'의 회피 무효화');
+    const dodged=!actor.trueStrike;
+    gameEvasionEvent(b,null,target,actor,'evadeAttempt','attempt',roll);
+    if(!dodged)actor.trueStrike--;
+    gameLog(b,target.name+(dodged?' · 타격 회피':' · 회피 무효화'));
+    gameEvasionEvent(b,null,target,actor,dodged?'evadeSuccess':'evadeFailure',dodged?'success':'failure',roll);
+    if(dodged||!gameAlive(target)||!gameAlive(actor))return null;
   }
-  const evasion=actor.enemy!==target.enemy?b.evasionPlans?.get(target.id)?.shift():null;
+  const evasions=actor.enemy!==target.enemy?b.evasionPlans?.get(target.id):null;
+  const evasion=evasions?.[0];
   if(evasion){
+    gameEvasionEvent(b,evasion,target,actor,'evadeAttempt','attempt',roll);
+    if(!gameAlive(target)||!gameAlive(actor))return null;
+    let dodged=false;
     if(actor.trueStrike){
       actor.trueStrike--;
       gameLog(b,target.name+' · 회피 무효화');
     }else{
-      const dodgePower=gameActionPower(b,evasion,actor);
-      gameLog(b,target.name+' · 회피 '+dodgePower+' 대 타격 '+roll+' · '+(dodgePower>=roll?'성공':'실패'));
-      if(dodgePower>=roll)return null;
+      evasion.evadePower??=gameActionPower(b,evasion,actor);
+      dodged=evasion.evadePower>=roll;
+      gameLog(b,target.name+' · 회피 '+evasion.evadePower+' 대 타격 '+roll+' · '+(dodged?'성공':'실패'));
     }
+    if(!dodged)evasions.shift();
+    gameEvasionEvent(b,evasion,target,actor,dodged?'evadeSuccess':'evadeFailure',dodged?'success':'failure',roll);
+    if(dodged||!gameAlive(target)||!gameAlive(actor))return null;
   }
-  if(b.encounter&&!gameNewConcept(b)&&b.zones.includes(actor.pos))roll=Math.max(0,roll-3);
   const held=gameHeldModifiers(b,actor,target);
   const rawChance=(actor.combat?.critChance||0)+(actor.critChance||0)+(actor.critStacks||0)*5+(held.critChance||0)+Math.min(100,stackPotency(actor,'집중'))+(ctx.applauseCrit||0);
   const chance=bounded(rawChance,0,100);

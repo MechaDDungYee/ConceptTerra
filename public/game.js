@@ -3,7 +3,7 @@ import {blockWorkspace,describeFlow,describeValue,damageRecordEditor,combatScanE
 import {bindBattleBoardControls} from './battle-camera.js';
 import {accountPanel} from './account.js';
 import {conceptToolFileFormat} from './rules.js';
-import {blockStackDefaults,passiveCombatEvents,normalizeDamageTiming,pendingDamageResources,pendingDamageTypes,damageFilterTimings,normalizeStackGrantAdjustment,stackGrantAdjustModes,stackGrantSources,stackGrantRecipients} from './rules.js';
+import {blockStackDefaults,passiveCombatEvents,evadeTimings,normalizeDamageTiming,pendingDamageResources,pendingDamageTypes,damageFilterTimings,normalizeStackGrantAdjustment,stackGrantAdjustModes,stackGrantSources,stackGrantRecipients} from './rules.js';
 import {cardBodyKeywordTraits,cardKeywordPattern,encounterKeywordTraits,explainCardEffect} from './effect-help.js';
 import {battleVisualLimits,displacementOrigins,stackClassification} from './rules.js';
 import {gridCanAimTile,gridSize,gridValid,gridTileGroups,gridPoint,gridPaths,gridTravelCost,gridLineOfSight,gridCardInRange,gridCardHasReach,gridCardRangeLabel,gridTargetLimit,gridSplashTargets,gridShapeAt,rangeShapes,maxRangeX,maxRangeY,customRangeRadius,maxRangeRadius,gridRangeAt,collapseTargets} from './grid.js';
@@ -21,7 +21,7 @@ if(studio){
   document.title='개인 제작실 · 콘셉트테라 TRPG';
 }
 const countryNames=['중앙국',...Array.from({length:9},(_,i)=>'제'+(i+1)+'국')];
-const evadeHelp='이번 라운드 첫 적 타격에 회피 위력을 굴려요. 타격 위력 이상이면 그 타격을 피합니다.';
+const evadeHelp='첫 적 타격에 회피 위력을 굴려요. 타격 위력 이상이면 피하고 같은 회피 위력으로 다음 타격에 대응해요. 실패하거나 라운드가 끝나면 회피가 종료돼요.';
 const counterHelp='이번 라운드에 적의 공격을 맞고 살아남으면, 사거리 안의 공격자에게 1회 반격해요.';
 const coverHelp='사용 시 원호 방어 +1. 맵에서 아군 한 명을 지정하거나, 대상을 비워 자동 엄호로 확정할 수 있어요.';
 let state,tab=studio?'character':'battle', busy=false, edit=null, passiveEdit=null, draftDirty=false, battleDraft=null;
@@ -820,7 +820,8 @@ function effectTiming(effect){
     (effect.durationPolicy?' · '+durationPolicies[effect.durationPolicy]:'')+(cap?' · 유지 상한 '+cap+'라운드':'');
 }
 function effectTimingAllowed(kind,when,scoped,passive,role){
-  if(!passive&&(Object.hasOwn(passiveCombatEvents,when)||['allDamageBonus','damageFloor','mindDamageFloor','damageStasis','adjustStackGrant'].includes(kind)))return false;
+  if(!passive&&Object.hasOwn(evadeTimings,when)&&role!=='evade')return false;
+  if(!passive&&(Object.hasOwn(passiveCombatEvents,when)&&!Object.hasOwn(evadeTimings,when)||['allDamageBonus','damageFloor','mindDamageFloor','damageStasis','adjustStackGrant'].includes(kind)))return false;
   if(kind==='replaceCard')return when==='replace'&&!scoped;
   if(kind==='power'&&(planningTimings.includes(when)||cardZoneTimings.includes(when)))return false;
   if(passive)return passiveEffectKinds.includes(kind)&&passiveTimingsFor(kind).includes(when);
@@ -836,7 +837,7 @@ function effectWorkspace(initial,{scoped=false,passive=false,stack=false,role,mi
     (!stack||kinds.includes(kind))&&effectTimingAllowed(kind,when,scoped,passive,role?.value));
   const events=Object.fromEntries(Object.entries(timings).filter(([when])=>(passive?
     kinds.some(kind=>allows(kind,when)):
-    when!=='held'&&!Object.hasOwn(passiveCombatEvents,when)&&(!scoped||hitEffectTimings.includes(when)))));
+    when!=='held'&&(!Object.hasOwn(passiveCombatEvents,when)||Object.hasOwn(evadeTimings,when))&&(!scoped||hitEffectTimings.includes(when)))));
   const families={...effectFamilies};
   const listed=new Set(Object.values(families).flat());
   families['기타 효과']=Object.keys(effects).filter(kind=>!listed.has(kind)&&!legacyCriticalStackEffects.includes(kind));
@@ -845,6 +846,7 @@ function effectWorkspace(initial,{scoped=false,passive=false,stack=false,role,mi
     (row?.condition!=='cardUsed'||when!=='held'&&!passiveRoundTimings.includes(when));
   return blockWorkspace({
     events,effects,families,initial:initial.map(effect=>normalizeStackGrantAdjustment(normalizeDamageTiming(effect))),available,readEffect,
+    eventAvailable:when=>passive||!Object.hasOwn(evadeTimings,when)||role?.value==='evade',
     stackSelect:(value,onChange)=>searchableSelect('조건 중첩',stackSelect(value,onChange)),
     cardChoices:Object.fromEntries((passive?effectCards():[...state.defaults,...state.profile.cards]).map(card=>[card.id,card.name])),
     defaultEffect(kind,when){

@@ -338,6 +338,7 @@ export const replacementConditions = [
   'collapseCrisis','poisoned','shielded','unshielded'
 ];
 export const effectConditions = {
+  evadeAttempt:'회피 판정 중',evadeSuccess:'회피 성공',evadeFailure:'회피 실패',
   diceEqual:'주사위 눈의 합 · 같음',diceAtLeast:'주사위 눈의 합 · 이상',diceAtMost:'주사위 눈의 합 · 이하',
   '':'없음',basicAttack:'기본 공격 카드 사용 중',primaryTarget:'대상이 주 대상',secondaryTarget:'대상이 부 대상',cardUsed:'지정 카드 사용 시',bossTarget:'대상이 강적',bossPresent:'전장에 살아 있는 적 강적이 있음',stack:'지정 중첩 이상',lowHp:'체력 % 이하',moved:'이번 행동 이동 칸 이상',allyHit:'아군 적중 이후',
   highHp:'체력 % 이상',lowMind:'정신력 이하',highMind:'정신력 이상',round:'라운드 이상',
@@ -354,7 +355,7 @@ export const effectConditions = {
   foeDown:'현재 대상 전투 불능',graveLow:'묘지 장수 이하',poisoned:'지속 피해 보유',
   shielded:'보호막 보유',unshielded:'보호막 없음',noMove:'이동하지 않음'
 };
-export const flagConditions = ['basicAttack','primaryTarget','secondaryTarget','cardUsed','bossTarget','bossPresent','allyHit','criticalHit','healthPaid','mindPaid','bothPaid','discardPaid','targeted','notTargeted','priorOverload','priorGuard','awakeningAtLeast','collapseCrisis','queuedStrike','foeDown','poisoned','brokeShield','hasDebt','shielded','unshielded','noMove'];
+export const flagConditions = ['evadeAttempt','evadeSuccess','evadeFailure','basicAttack','primaryTarget','secondaryTarget','cardUsed','bossTarget','bossPresent','allyHit','criticalHit','healthPaid','mindPaid','bothPaid','discardPaid','targeted','notTargeted','priorOverload','priorGuard','awakeningAtLeast','collapseCrisis','queuedStrike','foeDown','poisoned','brokeShield','hasDebt','shielded','unshielded','noMove'];
 export const locationTagGroups={
   중앙:['중앙국'],
   국가:['화란','아람','마카노스','아이젠베르크','가푸라','루스','카예트','작선','미요라'].map((name,i)=>'제'+(i+1)+'국 '+name),
@@ -588,7 +589,9 @@ export const planningTimings=['decide','confirm'];
 export const cardZoneTimings=['cardDrawn','toGrave','toDeck','toExile','toHand','handEntered','zoneEntered'];
 export const zoneCardFilters={same:'이 카드',other:'이 카드 이외의 카드',any:'아무 카드',specific:'목록에서 지정한 카드',named:'이름으로 지정한 카드'};
 export const zoneOwnerFilters={self:'자신',ally:'아군 (자신 제외)',party:'자신 또는 아군',enemy:'적',other:'자신을 제외한 전원',any:'누구든',named:'이름으로 지정한 캐릭터'};
+export const evadeTimings={evadeAttempt:'회피 판정 시',evadeSuccess:'회피 성공 시',evadeFailure:'회피 실패 시'};
 export const passiveCombatEvents={
+  ...evadeTimings,
   hitUsed:'개별 타격 사용 시',firstTurn:'전투 첫 턴 시작 시',actionRestored:'행동 불가 해제 시',
   basicAttackHit:'기본 공격 적중 시',
   enemyDefeated:'적 처치 시',enemyStopped:'적을 처치하거나 행동 불가로 만들었을 때',
@@ -918,6 +921,7 @@ export const flowArithmetic={add:'+',subtract:'−',multiply:'×',divide:'÷',fl
 export const flowComparisons={lt:'<',lte:'≤',eq:'=',gte:'≥',gt:'>',ne:'≠'};
 export const flowStats={
   pendingDamage:'적용 직전 피해량',
+  evasionPower:'회피 위력',incomingStrikePower:'들어오는 타격 위력',
   pendingStackPower:'이번에 부여할 위력',pendingStackCount:'이번에 부여할 횟수',
   selfHp:'자신의 현재 체력',selfMaxHp:'자신의 최대 체력',selfLostHp:'자신의 잃은 체력',
   selfMind:'자신의 정신력',selfShield:'자신의 보호막',selfHand:'자신의 손패 수',

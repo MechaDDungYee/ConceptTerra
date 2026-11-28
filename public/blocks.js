@@ -155,7 +155,7 @@ function newTest(type,current){
 }
 
 export function blockWorkspace(config){
-  const {events,effects,families,initial,makeEffect,readEffect,available,defaultEffect,cardChoices,stackSelect,onChange}=config;
+  const {events,effects,families,initial,makeEffect,readEffect,available,defaultEffect,cardChoices,stackSelect,onChange,eventAvailable=()=>true}=config;
   const root=create('section',null,'block-workspace');
   const tools=create('aside',null,'block-toolbox');
   const canvas=create('div',null,'block-canvas');
@@ -238,7 +238,7 @@ export function blockWorkspace(config){
   const checksHit=test=>test?.type==='hitResult'||!!test&&[test.left,test.right,test.test,...(test.inputs||[])].some(checksHit);
   const hasHitBranch=node=>isControl(node)&&
     (checksHit(node.test)||[...node.then,...(node.else||[])].some(hasHitBranch));
-  const compatibleTiming=(hat,when)=>!hats.some(other=>other!==hat&&other.when===when)&&
+  const compatibleTiming=(hat,when)=>eventAvailable(when)&&!hats.some(other=>other!==hat&&other.when===when)&&
     (when==='hit'||!hat.body.some(hasHitBranch))&&actionsFor(hat.body).every(node=>{
       const row=readEffect(node.widget);
       return available(row.kind,when,row);
@@ -599,7 +599,8 @@ export function blockWorkspace(config){
       return dragHandle(pick,payload);
     };
     if(active==='이벤트'){
-      for(const [when,title] of Object.entries(events))body.append(paletteBlock(title,{type:'event',when},'event'));
+      for(const [when,title] of Object.entries(events))if(eventAvailable(when))
+        body.append(paletteBlock(title,{type:'event',when},'event'));
     }else if(active==='제어'){
       body.append(paletteBlock('만약 / 아니면',{type:'control',kind:'if'},'control'),
         paletteBlock('반복하기',{type:'control',kind:'repeat'},'control'));

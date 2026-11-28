@@ -272,24 +272,32 @@ test('card start effects trigger once per card type and base effects spend their
   assert.equal(livingForm(f).shield,53);
 });
 
-test('evasion is self-only and compares its power against the first hostile strike',async()=>{
+test('evasion keeps its roll through success, stops on failure, and triggers outcome blocks',async()=>{
   const outcomes=[];
   for(const power of ['15','1']){
     const f=await fixture();
-    await f.act('card',{card:{name:'회피 검증',power,role:'evade',target:1,range:'1~4',clash:true,effects:[]}});
+    await f.act('passive',{passive:{name:'회피 패시브 검증',effects:[
+      {kind:'stack',when:'evadeSuccess',condition:'evadeSuccess',to:'self',tag:'회피 성공 기록',amount:1}
+    ]}});
+    await f.act('card',{card:{name:'회피 검증',power,role:'evade',target:1,range:'1~4',clash:true,effects:[
+      {kind:'stack',when:'evadeAttempt',condition:'evadeAttempt',to:'self',tag:'회피 시도 기록',amount:1},
+      {kind:'stack',when:'evadeFailure',condition:'evadeFailure',to:'self',tag:'회피 실패 기록',amount:1}
+    ]}});
     const card=f.state.profile.cards[0];
     assert.deepEqual([card.target,card.range,card.clash],['self','0',false]);
     await f.act('start',{solo:true,bots:0});
     configureBattle(f,(b,self)=>{
       Object.assign(self,{hand:[card.id],pos:16,mind:50});
       Object.assign(b.units.enemy,{pos:18,mind:50});
-      b.intent={...b.intent,target:self.id,reachable:true,card:{...b.intent.card,power:'10',hitPowers:['10','10']}};
+      b.intent={...b.intent,target:self.id,reachable:true,card:{...b.intent.card,power:'10',hitPowers:['10','20','10']}};
     });
     await f.act('plan',{card:card.id});
     await f.act('round');
     const logs=f.state.battle.log.filter(line=>line.includes('대 타격'));
-    assert.equal(logs.length,1);
-    assert.ok(logs[0].endsWith(power==='15'?'성공':'실패'));
+    assert.deepEqual(logs.map(line=>line.split(' · ').at(-1)),power==='15'?['성공','실패']:['실패']);
+    assert.equal(livingForm(f).stacks['회피 시도 기록'],power==='15'?2:1);
+    assert.equal(livingForm(f).stacks['회피 성공 기록']||0,power==='15'?1:0);
+    assert.equal(livingForm(f).stacks['회피 실패 기록'],1);
     outcomes.push(livingForm(f).hp);
   }
   assert.ok(outcomes[0]>outcomes[1]);

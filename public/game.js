@@ -283,13 +283,13 @@ function character(){
   const files=section('캐릭터 파일',note('캐릭터 시트, 정신력, 일러스트, 패시브와 참조 카드를 한 파일로 옮길 수 있어요.'),characterFileControls('character',locked));
   files.classList.add('full');
   const account=accountPanel({
-    locked,selected:p.accountCharacterId,
+    locked,selected:p.accountCharacterId,sheetFiles:files,
     save:character=>send('characterAccountSave',character?{id:character.id,characterRevision:character.revision}:{}),
     select:character=>send('characterAccountSelect',{id:character.id})
   });
   account.classList.add('full');
   sheet.prepend(account);
-  sheet.append(files,characterPassives(p),characterConceptTools(p),art);
+  sheet.append(characterPassives(p),characterConceptTools(p),art);
   return sheet;
 }
 function characterPassives(profile){

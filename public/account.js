@@ -43,7 +43,7 @@ function loginForm(){
   return form;
 }
 
-export function accountPanel({locked=false,selected,save,select}={}){
+export function accountPanel({locked=false,selected,save,select,sheetFiles}={}){
   const panel=element('section',null,'card account-characters');
   const head=element('div',null,'account-character-head');
   head.append(element('h2','내 캐릭터'));
@@ -64,6 +64,7 @@ export function accountPanel({locked=false,selected,save,select}={}){
     if(!signedIn){
       content.append(element('p','로그인하면 여러 캐릭터를 계정에 저장하고 다른 방에서도 선택할 수 있어요.'));
       content.append(loginForm());
+      if(sheetFiles)content.append(sheetFiles);
       return;
     }
     const links=element('div',null,'account-character-actions');
@@ -78,6 +79,7 @@ export function accountPanel({locked=false,selected,save,select}={}){
     links.append(element('small',username),logout);
     head.append(links);
     if(save)content.append(control('현재 시트를 새 캐릭터로 저장',()=>save()));
+    if(sheetFiles)content.append(sheetFiles);
     if(locked)content.append(element('p','전투가 끝나면 캐릭터를 저장하거나 선택할 수 있어요.'));
     if(!characters.length)content.append(element('p',save?'계정에 저장한 캐릭터가 없어요.':'개인 제작실에서 캐릭터를 만들 수 있어요.'));
     else if(!select)content.append(element('p','개인 제작실이나 게임방에서 캐릭터를 선택하세요.'));
@@ -97,6 +99,9 @@ export function accountPanel({locked=false,selected,save,select}={}){
       }
       content.append(row);
     }
-  }).catch(()=>{content.textContent='캐릭터 보관함에 연결할 수 없어요. 잠시 후 다시 시도해 주세요.';});
+  }).catch(()=>{
+    content.textContent='캐릭터 보관함에 연결할 수 없어요. 잠시 후 다시 시도해 주세요.';
+    if(sheetFiles)content.append(sheetFiles);
+  });
   return panel;
 }

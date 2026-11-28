@@ -34,6 +34,7 @@ export const maxActions = 10;
 export const hitTargetModes={all:'전부',primary:'주 대상',secondary:'부 대상',random:'무작위 1명',randomDistinct:'무작위 1명 · 연속 중복 금지'};
 export const cardReferenceFields=['copyId','replacementId','givenCardId','conditionCardId','zoneCardId'];
 export const newEffects = {
+  triggerKeyword:['키워드 강제 발동','hit','target','지정 중첩의 효과를 {n}회 강제 발동'],
   allDamageBonus:['모든 체력 피해 비율 보정','held','self','적에게 주는 체력 피해 {n}% 보정'],
 
   damageFloor:['피해 후 최소 체력','beforeDamage','self','이번 피해로 체력이 {n} 미만으로 내려가지 않음'],
@@ -447,7 +448,7 @@ export const stackConsumePriorities = {
   mostStacks:'해당 중첩이 가장 많은 적',leastStacks:'해당 중첩이 가장 적은 적',
   nearest:'가장 가까운 적',farthest:'가장 먼 적'
 };
-export const taggedEffects = ['adjustStackGrant','stackWard','stack','consume','remove','doubleStack','stealStack','stackDamage','cleanseStacks'];
+export const taggedEffects = ['triggerKeyword','adjustStackGrant','stackWard','stack','consume','remove','doubleStack','stealStack','stackDamage','cleanseStacks'];
 export const discardCosts = ['discardAllCost','discardExactCost'];
 export const resourceCosts = ['healthCost','mindCost'];
 export const resourceScales = {health:'지불한 체력',mind:'지불한 정신력'};
@@ -590,6 +591,12 @@ export const cardZoneTimings=['cardDrawn','toGrave','toDeck','toExile','toHand',
 export const zoneCardFilters={same:'이 카드',other:'이 카드 이외의 카드',any:'아무 카드',specific:'목록에서 지정한 카드',named:'이름으로 지정한 카드'};
 export const zoneOwnerFilters={self:'자신',ally:'아군 (자신 제외)',party:'자신 또는 아군',enemy:'적',other:'자신을 제외한 전원',any:'누구든',named:'이름으로 지정한 캐릭터'};
 export const evadeTimings={evadeAttempt:'회피 판정 시',evadeSuccess:'회피 성공 시',evadeFailure:'회피 실패 시'};
+export const keywordTriggerTimings={
+  hitUsed:'개별 타격 사용 시',turnStart:'턴 시작 시',turnEnd:'턴 종료 시',
+  use:'카드 사용 시',clash:'합 진행 시',hit:'적중 시',struck:'피격 시',attackEnd:'공격 종료 시'
+};
+export const keywordTriggerTargets={source:'강제로 발동시킨 유닛',holder:'키워드 보유자',none:'대상 없음'};
+export const maxKeywordTriggers=10;
 export const passiveCombatEvents={
   ...evadeTimings,
   hitUsed:'개별 타격 사용 시',firstTurn:'전투 첫 턴 시작 시',actionRestored:'행동 불가 해제 시',
@@ -620,6 +627,7 @@ export function normalizeDamageTiming(effect){
 }
 export const passiveTimings = [...Object.keys(passiveCombatEvents),...passiveRoundTimings,...planningTimings,...cardZoneTimings,'replace','use','unopposed','counter','end','clash','win','lose','tie','hit','damage','critical','noncritical','attackEnd','struck','hurt'];
 export const passiveEffectKinds = [
+  'triggerKeyword',
   'allDamageBonus',
   'damageFloor','mindDamageFloor','damageStasis','adjustStackGrant',
   'saveDamageRecord',

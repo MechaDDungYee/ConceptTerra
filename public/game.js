@@ -3,7 +3,7 @@ import {blockWorkspace,describeFlow,describeValue,damageRecordEditor,combatScanE
 import {bindBattleBoardControls} from './battle-camera.js';
 import {accountPanel} from './account.js';
 import {conceptToolFileFormat} from './rules.js';
-import {blockStackDefaults,passiveCombatEvents,evadeTimings,normalizeDamageTiming,pendingDamageResources,pendingDamageTypes,damageFilterTimings,normalizeStackGrantAdjustment,stackGrantAdjustModes,stackGrantSources,stackGrantRecipients} from './rules.js';
+import {blockStackDefaults,passiveCombatEvents,evadeTimings,normalizeDamageTiming,pendingDamageResources,pendingDamageTypes,damageFilterTimings,normalizeStackGrantAdjustment,stackGrantAdjustModes,stackGrantSources,stackGrantRecipients,keywordTriggerTimings,keywordTriggerTargets,maxKeywordTriggers} from './rules.js';
 import {cardBodyKeywordTraits,cardKeywordPattern,encounterKeywordTraits,explainCardEffect} from './effect-help.js';
 import {battleVisualLimits,displacementOrigins,stackClassification} from './rules.js';
 import {gridCanAimTile,gridSize,gridValid,gridTileGroups,gridPoint,gridPaths,gridTravelCost,gridLineOfSight,gridCardInRange,gridCardHasReach,gridCardRangeLabel,gridTargetLimit,gridSplashTargets,gridShapeAt,rangeShapes,maxRangeX,maxRangeY,customRangeRadius,maxRangeRadius,gridRangeAt,collapseTargets} from './grid.js';
@@ -624,6 +624,11 @@ function effectSentence(e,extra=[]){
     drain:`${target}에게 정신 피해 ${number}`,return:'이 카드를 손으로 가져온다',exile:'이 카드를 전투에서 제외',replay:'이 카드를 한 번 더 사용',replayHit:'이 타격만 한 번 더 사용'
   };
   const added=newEffects[e.kind]?.[3].replace('{n}',String((signedEffects.includes(e.kind)||ratioEffects[e.kind]?.[1]===0)?signedAmount(number):number)).replace('지정 중첩',e.tag||'지정 중첩');
+  if(e.kind==='triggerKeyword'){
+    return (target||'대상')+'의 '+(e.tag||'지정 키워드')+' · '+
+      keywordTriggerTimings[e.keywordTriggerWhen||'turnEnd']+' 효과 '+number+'회 강제 발동'+
+      (e.limit?' · '+effectLimitPeriods[e.limit.period]+' '+e.limit.count+'회':'');
+  }
   const fixed=e.kind==='copyFixed'?effectCards(extra).find(c=>c.id===e.copyId)?.name:null;
   const ratio=ratioEffects[e.kind];
   const ratioText=e.kind==='healthCost'&&e.amountMode==='percent'
@@ -888,7 +893,7 @@ function effectRow(row,refresh,scoped,passive,stack,mindKind){
   const canSign=signedEffects.includes(row.kind)||ratio?.[1]===0;
   const legacyAwakening=['awakenBody','inscribeMeaning'].includes(row.kind);
   const amount=input('amount',(row.amount??1)*(legacyAwakening?(row.perStack??1):1),'number',
-    {min:canSign?-100:1,max:legacyAwakening?10000:amplify?300:row.kind==='blockAction'?maxStatusRounds:row.kind==='reduceActions'?maxActions:row.kind==='damageFloor'?999:100,required:true});
+    {min:canSign?-100:1,max:legacyAwakening?10000:amplify?300:row.kind==='blockAction'?maxStatusRounds:row.kind==='reduceActions'?maxActions:row.kind==='damageFloor'?999:row.kind==='triggerKeyword'?maxKeywordTriggers:100,required:true});
   const mode=select('amountMode',[['fixed','고정값'],['percent','비율 (%)']],row.amountMode||(row.kind==='damageDebt'||percentageDefaults.includes(row.kind)?'percent':'fixed'));
   const duration=row.kind==='damageDebt'
     ?[field('분할 라운드 수',input('deferRounds',row.deferRounds??1,'number',{min:1,max:maxDeferralRounds,required:true}))]
@@ -904,6 +909,11 @@ function effectRow(row,refresh,scoped,passive,stack,mindKind){
     axis.append(field(label,select(key,Object.entries(stackGrantAdjustModes),row[key]||'add')),settings[index]);
     return axis;
   })):null;
+  const keywordTriggerFields=row.kind==='triggerKeyword'?[
+    field('실행할 키워드 이벤트',select('keywordTriggerWhen',Object.entries(keywordTriggerTimings),row.keywordTriggerWhen||'turnEnd')),
+    field('키워드 효과의 상대',select('keywordTriggerTarget',Object.entries(keywordTriggerTargets),row.keywordTriggerTarget||'source')),
+    note('키워드가 해당 이벤트에 연결한 효과만 실행해요. 예를 들어 출혈의 개별 타격 사용 효과를 강제하면 피해만 발생해요.')
+  ]:[];
   const moveFields=[];
   let syncMoveFields=()=>{};
   if(row.kind==='move'){
@@ -1027,7 +1037,7 @@ function effectRow(row,refresh,scoped,passive,stack,mindKind){
       stackGainFields(row),
       note('중첩 비례 효과는 보유하거나 소모한 중첩의 위력을 합산해 계산해요.')
     ]:[];
-  const amountLabel=field(leech?'회복 수치':consuming?'소모 수량':row.kind==='stack'?'부여 횟수':row.kind==='blockAction'?'행동 불가 라운드 수':row.kind==='reduceActions'?'줄일 행동량':['healCut','hitLeech'].includes(row.kind)?'비율 (%)':'얼마나?',amount);
+  const amountLabel=field(row.kind==='triggerKeyword'?'강제 발동 횟수':leech?'회복 수치':consuming?'소모 수량':row.kind==='stack'?'부여 횟수':row.kind==='blockAction'?'행동 불가 라운드 수':row.kind==='reduceActions'?'줄일 행동량':['healCut','hitLeech'].includes(row.kind)?'비율 (%)':'얼마나?',amount);
   const modeLabel=field('수치 단위',mode);
   modeLabel.hidden=!ratio&&!amplify;
   const ampTarget=select('amplifyTarget',Object.entries(amplifyHitTargets),row.amplifyTarget||'next');
@@ -1279,7 +1289,7 @@ function effectRow(row,refresh,scoped,passive,stack,mindKind){
     zoneFields,damageFilters,grantFilters,part('대상','target',field(leech?'누가 피해를 줄 때?':replace?'조건을 확인할 대상':'누구에게?',to),recipientFields,...Object.values(recipientScans)),
     ...(row.kind==='stack'?[part('중첩 부여','effect',tag)]:[]),
     part('효과 옵션','effect',...replacementFields,...consumeFields,...(row.kind==='giveCard'?[giveField]:[]),
-      ...(dualAxes&&stackGrantEffects.includes(row.kind)?[input('stackPower',row.stackPower??'','hidden')]:[]),...capFields,...ampFields,...shieldFields,...leechFields,...duration,...(adjustmentFields?[adjustmentFields]:settings),...moveFields,...saveDamageFields,durationPolicyField,durationCapField,...stackScale,reactionField,...(row.kind==='stack'?[]:[tag]),fixedField),
+      ...(dualAxes&&stackGrantEffects.includes(row.kind)?[input('stackPower',row.stackPower??'','hidden')]:[]),...capFields,...ampFields,...shieldFields,...leechFields,...duration,...keywordTriggerFields,...(adjustmentFields?[adjustmentFields]:settings),...moveFields,...saveDamageFields,durationPolicyField,durationCapField,...stackScale,reactionField,...(row.kind==='stack'?[]:[tag]),fixedField),
     field('효과 플레이버 텍스트',area('flavor',row.flavor||'',180),'full'),
     part('대가와 발동 제한','limit',field('발동 제한',limit),limitCountField,limitGroupField,scaleField,scaleModeField,scaleAmountField,scaleBasisField));
   if(state.manager){

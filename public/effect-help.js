@@ -1,4 +1,5 @@
 const standardEffectHelp={
+  triggerKeyword:'보유한 키워드의 지정 이벤트에 연결한 효과를 설정된 횟수만큼 즉시 실행합니다.',
   allDamageBonus:'보유 중 적에게 가하는 체력 피해를 비율로 보정합니다. 고정 피해에도 적용됩니다.',
   mindDamageFloor:'정신 피해를 제한해 설정한 정신력을 남깁니다.',
   damageFloor:'피해가 적용되기 직전에 이번 피해량을 줄여 지정한 체력을 남깁니다.',

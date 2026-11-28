@@ -3229,6 +3229,34 @@ test('each attack hit triggers bleeding, and turn end only reduces count',async(
   assert.equal(livingForm(f).stacks['심상 출혈'],0);
 });
 
+test('stack grant adjustment can calculate power and count independently',async()=>{
+  const f=await fixture();
+  const number=value=>({type:'number',value});
+  const stat=stat=>({type:'stat',stat});
+  await f.act('passive',{passive:{name:'중첩 수치 검증',effects:[
+    {kind:'adjustStackGrant',when:'beforeStackGrant',to:'self',tag:'보정 표식',powerDelta:0,countDelta:0,
+      powerAdjustMode:'set',countAdjustMode:'add',numberExprs:{
+        powerDelta:{type:'math',op:'multiply',terms:[stat('pendingStackPower'),number(2)]},
+        countDelta:{type:'math',op:'subtract',terms:[number(2),stat('pendingStackCount')]}
+      }}
+  ]}});
+  await f.act('card',{card:{name:'중첩 부여 검증',role:'normal',power:'0',range:'1~4',target:1,effects:[
+    {kind:'stack',when:'use',to:'target',tag:'보정 표식',amount:1,stackAxes:true,axisPower:4,axisCount:3}
+  ]}});
+  const id=f.state.profile.cards[0].id;
+  await f.act('start',{solo:true,bots:0});
+  configureBattle(f,(b,self)=>{
+    Object.assign(self,{hand:[id],pos:16});
+    Object.assign(b.units.enemy,{pos:18,blockedRounds:4});
+  });
+  await f.act('plan',{card:id,targets:['enemy']});
+  await f.act('round');
+  const saved=JSON.parse(f.DB.prepare('SELECT state FROM game_states WHERE room_code = ?').bind(f.host.body.code).first().state);
+  const enemy=saved.battle.units.enemy;
+  assert.equal(enemy.stacks['보정 표식'],2);
+  assert.equal(enemy.stackRuns['보정 표식'].reduce((sum,run)=>sum+run.count*run.power,0),8);
+});
+
 test('instinct scales outgoing damage and movement with the held count',async()=>{
   for(const count of [9,20]){
     const f=await fixture();

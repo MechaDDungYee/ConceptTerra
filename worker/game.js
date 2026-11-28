@@ -2,7 +2,7 @@ import {gridCanAimTile,gridIndex,gridValid, gridSize, gridTileGroups, gridDistan
 import {displacementOrigins} from '../public/rules.js';
 import {battleVisualLimits} from '../public/rules.js';
 import {conceptToolFileFormat} from '../public/rules.js';
-import {innatePassiveDefaults,migrateHanPassives,passiveCombatEvents,blockStackDefaults,migrateBlockStackTrait,normalizeDamageTiming,pendingDamageResources,pendingDamageTypes,damageFilterTimings} from '../public/rules.js';
+import {innatePassiveDefaults,migrateHanPassives,passiveCombatEvents,blockStackDefaults,migrateBlockStackTrait,normalizeDamageTiming,pendingDamageResources,pendingDamageTypes,damageFilterTimings,normalizeStackGrantAdjustment,stackGrantAdjustModes} from '../public/rules.js';
 import {enemyCardNotes,enemyPassiveNotes,enemyPassiveLists} from './enemy-intel.js';
 import {statNames,statCheckValue,stackClasses,stackClassScanMetrics,combatScanConditions,combatScanResults,damageRecordDirections,damageRecordResources,damageRecordPeriods,damageMemoryModes,maxDamageRecord,maxDamageMemoryName,stackClassification,battleMusicTracks,battleMusicForEncounter,instantMoveModes,instantMoveDirections,instantMoveOffsets,instantMoveAnchors,instantMoveOrders,instantMoveStackTests,instantMoveStackMetrics,maxInstantMove,maxPortraitDataLength,maxConceptTools,keywordOwnedZones,keywordScanModes,keywordScanPeriods,stackScanScopes,stackScanMetrics,stackGainLimits,stackGainLimitMax,durationPolicies,durationPolicyKinds,maxDurationCap,shieldGrantEffects,shieldStackModes,locationTags,locationTagAliases,revealThresholds,trainReturnMind,baseHp,characterCombatStats,lifeStealDamageTypes,lifeStealVictims,lifeStealHealers,lifeStealDamageResources,lifeStealBases,lifeStealShieldModes,lifeStealRecoveryResources,shieldConversionOutputs,damageConversionFormulaModes,damageConversionUnits,stackRatioBases,stackRatioEffects,effectNumberBounds,conceptStacks,basicStacks,planningTimings,cardZoneTimings,zoneCardFilters,zoneOwnerFilters,heldStackEffectKinds,hitTargetModes, hitResultTests, flowGates, maxGateInputs, maxGateTests, maxCustomStacks, maxStackNameLength, effectStackNames, effectCardReferences, mapEffectCardReferences, maxFlowDepth, maxFlowRepeat, maxFlowActivations, maxExpressionDepth, maxMathTerms, maxMathParts, flowMathTerms, flowArithmetic, flowComparisons, flowStats, flagConditions, replacementConditions, maxPassives, maxPassiveEffects, passiveRoundTimings, passiveEffectKinds, passiveTimingsFor, baseActions, maxActions, statuses, effects, effectSettings, temptationLimit, temptationStrain, mentalCrisisThreshold, awakeningPower, crisisRecovery, signedEffects, percentageDefaults, ratioEffects, effectRatioBases, configurableRatioEffects, ratioBasisAvailable, maxStatusRounds, healthBases, healthRatioEffects, maxDeferralRounds, applyPowerRatio, effectRecipients, diceConditions, diceConditionTimings, maxDiceTotal, effectConditions, maxStatusStacks, maxStackPotency, stackPotency, maxCollectiveStackConsume, bossDamageModifiers, stackGrantEffects, stackConsumeAmounts, stackConsumeScopes, stackConsumePriorities, taggedEffects, discardCosts, resourceCosts, resourceScales, teamEffects, copyEffects, unnumberedEffects, stagedPowerEffects, stagedPowerTimings, amplifyHitTargets, effectLimitPeriods, maxEffectActivations, timings, maxCardHits, maxCardEffects, hitEffectTimings, cardHitPowers, maxOverloadCost, defaultOverloadCost, roles, cardStates, cardState, crisisRounds, crisisVows, artForms, artPoses, effectiveCardCost, applauseAttack, cardUsable, deckSize, deckCopyLimit, cardFileFormat, passiveFileFormat, characterFileFormat, parsePower, mentalPower} from '../public/rules.js';
 
@@ -214,7 +214,7 @@ function gameCard(input,id=gameId(),owned=[],passive=false,stack=false) {
     if(rows.filter(row=>row?.kind===kind).length>1)gameFail('체력과 정신력 지불은 각각 카드당 하나만 넣을 수 있어요.');
   }
   const entries=rows.map(inputEffect=>{
-    const row=normalizeDamageTiming(inputEffect);
+    const row=normalizeStackGrantAdjustment(normalizeDamageTiming(inputEffect));
     const pendingResource=row?.pendingResource||'any',pendingType=row?.pendingType||'any';
     const pendingKeyword=gameText(row?.pendingKeyword,maxStackNameLength);
     if(damageFilterTimings.includes(row?.when)&&(!Object.hasOwn(pendingDamageResources,pendingResource)||
@@ -328,10 +328,10 @@ function gameCard(input,id=gameId(),owned=[],passive=false,stack=false) {
     }
     const axisPower=independent?row.axisPower:undefined,axisCount=independent?row.axisCount:undefined;
     if(independent&&([axisPower,axisCount].every(value=>value==null)&&!row.numberExprs?.axisPower&&!row.numberExprs?.axisCount||axisPower!=null&&!gameInt(axisPower,row.kind==='consume'?1:0,maxStackPotency)||axisCount!=null&&!gameInt(axisCount,1,maxStatusStacks)))gameFail('중첩 위력 또는 횟수를 입력하세요.');
-    const amount=consumeAll||independent?1:row.amount;
+    const amount=consumeAll||independent||row.kind==='adjustStackGrant'?1:row.amount;
     const maxAmount=consuming?(consumeScope==='total'?maxCollectiveStackConsume:maxStatusStacks):
       ['awakenBody','inscribeMeaning'].includes(row.kind)?10000:row.kind==='blockAction'?maxStatusRounds:row.kind==='reduceActions'?maxActions:row.kind==='damageFloor'?999:amplify&&ratio?300:100;
-    if(!gameInt(amount,signed?-100:1,maxAmount)||amount===0&&row.kind!=='adjustStackGrant')gameFail('효과 수치를 확인하세요.');
+    if(!gameInt(amount,signed?-100:1,maxAmount)||amount===0)gameFail('효과 수치를 확인하세요.');
     const grantsStacks=stackGrantEffects.includes(row.kind);
     const stackCap=grantsStacks?row.stackCap:undefined;
     const stackPower=grantsStacks?row.stackPower:undefined;
@@ -396,6 +396,13 @@ function gameCard(input,id=gameId(),owned=[],passive=false,stack=false) {
       const value=row[key]??defaultValue;
       if(!gameInt(value,min,max))gameFail(label+' 값은 '+min+'~'+max+'로 설정하세요.');
       settings[key]=value;
+    }
+    if(row.kind==='adjustStackGrant'){
+      for(const key of ['powerAdjustMode','countAdjustMode']){
+        const mode=row[key]||'add';
+        if(!Object.hasOwn(stackGrantAdjustModes,mode))gameFail('중첩 부여 보정 방식을 확인하세요.');
+        settings[key]=mode;
+      }
     }
     if(row.kind==='move'){
       const choices={moveMode:instantMoveModes,moveDirection:instantMoveDirections,moveOffset:instantMoveOffsets,
@@ -527,7 +534,7 @@ const gameEquippedEffects=profile=>[
   ...[...(profile?.passives||[]),...(profile?.conceptTools||[])].filter(entry=>entry.enabled),
   ...gameMindSources(profile?.mindRules)
 ];
-const gamePassiveSource=passive=>({id:'passive:'+passive.id,name:passive.name,effects:migrateHanPassives(passive).effects,passive:true});
+const gamePassiveSource=passive=>({id:'passive:'+passive.id,name:passive.name,effects:migrateHanPassives(passive).effects.map(normalizeStackGrantAdjustment),passive:true});
 function gamePassives(b,actor,when,target,source){
   if(!gameAlive(actor))return;
   const sources=[...(actor.passives||[]).map(gamePassiveSource),...gameHeldStackSources(actor)];
@@ -586,7 +593,7 @@ const gameStackActive=(unit,name)=>!!(unit.stacks[name]||
   (unit.stackDefinitions?.[name]||unit.stackTraits?.[name])?.stackAxesMode==='power'&&stackPotency(unit,name));
 function gameHeldStackSources(unit){
   return Object.entries(gameStackTraits(unit)).filter(([name])=>gameStackActive(unit,name)).map(([name,trait])=>({
-    id:'stack:'+name,name,effects:trait.effects.map(normalizeDamageTiming),passive:true,stackCount:unit.stacks[name]||stackPotency(unit,name),...gameVisibility(trait)
+    id:'stack:'+name,name,effects:trait.effects.map(effect=>normalizeStackGrantAdjustment(normalizeDamageTiming(effect))),passive:true,stackCount:unit.stacks[name]||stackPotency(unit,name),...gameVisibility(trait)
   }));
 }
 function gameStackGainLimits(input){
@@ -4884,6 +4891,8 @@ function gameFlowValue(b,ctx,unit,node,hitIndex=ctx.hitIndex||0){
     const actor=ctx.actor;
     switch(node.stat){
       case 'pendingDamage': return ctx.combatEvent?.damage??0;
+      case 'pendingStackPower': return ctx.combatEvent?.power??0;
+      case 'pendingStackCount': return ctx.combatEvent?.count??0;
       case 'selfHp': return actor.hp;
       case 'selfMaxHp': return actor.maxHp;
       case 'selfLostHp': return actor.maxHp-actor.hp;
@@ -5265,7 +5274,7 @@ function gameApplyVisibleEffect(b,ctx,when,target,depth,effect,u,applied,consume
     for(const [key,expr] of Object.entries(effect.numberExprs)){
       const bounds=effectNumberBounds(effect.kind,key,effect.hitIndex,cardHitPowers(ctx.card).length,Object.hasOwn(diceConditions,effect.condition));
       const percentMode={healCap:effect.capMode,mindAmount:effect.mindMode,mindCap:effect.mindCapMode,axisPower:effect.axisPowerMode,axisCount:effect.axisCountMode}[key]==='percent';
-      const evaluated=percentMode&&expr.type==='percent'?expr.value:gameFlowValue(b,ctx,u,expr,effect.hitIndex);
+      const evaluated=percentMode&&expr.type==='percent'?expr.value:gameFlowValue(b,ctx,effect.kind==='adjustStackGrant'&&target?target:u,expr,effect.hitIndex);
       const value=bounded(Math.trunc(evaluated),...bounds);
       if(key==='limitCount'){if(effect.limit)effect.limit={...effect.limit,count:value};}
       else if(key==='scaleCostAmount'){if(effect.scaleCost)effect.scaleCost={...effect.scaleCost,amount:value};}
@@ -5737,8 +5746,8 @@ function gameApplyVisibleEffect(b,ctx,when,target,depth,effect,u,applied,consume
         gamePassiveVisual(b,u,card.name,'guard','치명 피해 무효');
         break;
       case 'adjustStackGrant':
-        ctx.combatEvent.power+=n;
-        ctx.combatEvent.count+=effect.countDelta;
+        ctx.combatEvent.power=Math.max(0,effect.powerAdjustMode==='set'?effect.powerDelta:ctx.combatEvent.power+effect.powerDelta);
+        ctx.combatEvent.count=Math.max(0,effect.countAdjustMode==='set'?effect.countDelta:ctx.combatEvent.count+effect.countDelta);
         break;
       case 'heal': gameSupportHeal(b,ctx,u,n); break;
       case 'shield': gainShield(u,n); break;
@@ -5774,12 +5783,11 @@ function gameApplyVisibleEffect(b,ctx,when,target,depth,effect,u,applied,consume
       case 'stack': {
         const power=effect.stackAxes?effect.axisPower??0:n*(effect.stackPower??1);
         const count=effect.stackAxes?effect.axisCount??0:n;
-        const event={tag,power:0,count:0,actionCard:card};
+        const event={tag,power,count,actionCard:card};
         if(actor.enemy!==u.enemy&&!card.passive)
           gamePassiveEvent(b,actor,'beforeStackGrant',u,event);
-        const extraPower=event.power,extraCount=event.count;
-        const grant=extraPower||extraCount?{...effect,stackAxes:true,axisPower:Math.max(0,power+extraPower),
-          axisCount:Math.max(0,count+extraCount)}:effect;
+        const grant=event.power!==power||event.count!==count?
+          {...effect,stackAxes:true,axisPower:event.power,axisCount:event.count}:effect;
         const gained=gameGrantStacks(b,u,grant,n,card.concept?gameConceptTraits[tag]:actor.stackDefinitions?.[tag]??gameConceptTraits[tag]??(basicStacks[tag]?.effects?{...basicStacks[tag],name:tag}:undefined),undefined,actor.id);
         if(gained&&card.passive&&!card.stackCount)gamePassiveVisual(b,actor,card.name,'passive',tag+' +'+gained);
         break;

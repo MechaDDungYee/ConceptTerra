@@ -225,7 +225,7 @@ export const ratioBasisAvailable = (basis,when) =>
   basis==='damageDealt'?['hit','damage','critical','noncritical','attackEnd','struck','hurt'].includes(when):
   basis==='cardTotal'?['roll','hit','damage','critical','noncritical','attackEnd','struck','hurt'].includes(when):true;
 
-export const signedEffects = ['allDamageBonus','adjustStackGrant','critChance','critMultiplier','moveMod'];
+export const signedEffects = ['allDamageBonus','critChance','critMultiplier','moveMod'];
 export const temptationLimit = 6;
 export const temptationStrain = 15;
 export const mentalCrisisThreshold = 25;
@@ -242,7 +242,10 @@ export const instantMoveStackMetrics={count:'횟수',power:'위력 합계'};
 export const maxInstantMove=12;
 export const effectSettings = {
   damageStasis:{guardRounds:['피해 무효화 라운드 수',1,1,20]},
-  adjustStackGrant:{countDelta:['부여 횟수 보정',1,-999,999]},
+  adjustStackGrant:{
+    powerDelta:['위력 보정',0,-39960,39960],
+    countDelta:['횟수 보정',0,-999,999]
+  },
   focus:{focusDelay:['적용까지 기다릴 라운드 수',0,0,20]},
 
   ...Object.fromEntries(['lifeSteal','shieldConversion'].map(kind=>[kind,{
@@ -452,7 +455,7 @@ export const copyEffects = ['copySelf','copyFixed','copyChosen'];
 export const stagedPowerEffects = ['basePower','finalPower'];
 export const stagedPowerTimings = ['base','battleStart','turnStart','turnEnd','use','clash','unopposed','counter','roll'];
 export const amplifyHitTargets = {next:'다음 타격',last:'마지막 타격',number:'지정 타격',remaining:'이후 모든 타격'};
-export const unnumberedEffects = ['saveDamageRecord','replaceCard','discardAllCost','return','exile','replay','replayHit','unblockAction','clearStatus','topdeck','bottomdeck','rootNext','provoke','cleanseStacks','shuffleDeck','positionAnchor',
+export const unnumberedEffects = ['adjustStackGrant','saveDamageRecord','replaceCard','discardAllCost','return','exile','replay','replayHit','unblockAction','clearStatus','topdeck','bottomdeck','rootNext','provoke','cleanseStacks','shuffleDeck','positionAnchor',
   'clearActionPenalty','clearActionBonus','clearRoot','collapseImmune','clearAwakening','clearMindBuffs','clearMindDebuffs','purgeDefense','purgeOffense','purgeRegen','clearCardMark'];
 export const effects = {
   saveDamageRecord:'피해 수치 저장',
@@ -596,6 +599,13 @@ export const passiveCombatEvents={
 Object.assign(timings,passiveCombatEvents);
 export const pendingDamageResources={any:'체력·정신력',hp:'체력',mind:'정신력'};
 export const pendingDamageTypes={...lifeStealDamageTypes,fixed:'고정 피해',piercing:'보호막 관통 피해',piercingFixed:'보호막 관통 고정 피해'};
+export const stackGrantAdjustModes={add:'더하기 / 빼기',set:'지정 값으로 바꾸기'};
+export function normalizeStackGrantAdjustment(effect){
+  if(effect?.kind!=='adjustStackGrant'||effect.powerDelta!=null)return effect;
+  const {amountExpr,...row}=effect;
+  return {...row,amount:1,powerDelta:effect.amount??1,countDelta:effect.countDelta??1,
+    ...(amountExpr?{numberExprs:{...row.numberExprs,powerDelta:amountExpr}}:{})};
+}
 export const damageFilterTimings=['beforeDamage','afterDamage'];
 export function normalizeDamageTiming(effect){
   if(effect?.when==='bleedHealthDamage')return {...effect,when:'afterDamage',pendingResource:'hp',pendingKeyword:'출혈'};
@@ -818,7 +828,7 @@ const fullMind=[{kind:'if',id:1,branch:'then',test:{type:'compare',op:'gte',
   left:{type:'stat',stat:'selfMind'},right:stackNumber(100)}}];
 const indulgenceReward={limit:indulgenceLimit,limitGroup:'행동 불가·처치 보상'};
 const indulgenceEffects=[
-  stackBlock('beforeStackGrant','adjustStackGrant',1,{condition:'basicAttack',tag:'출혈',countDelta:1}),
+  stackBlock('beforeStackGrant','adjustStackGrant',1,{condition:'basicAttack',tag:'출혈',powerDelta:1,countDelta:1}),
   stackBlock('enemyStopped','focus',3,{...indulgenceReward,flow:fullMind,focusDelay:1}),
   stackBlock('enemyStopped','nextMove',3,{...indulgenceReward,flow:fullMind}),
   stackBlock('enemyStopped','mind',5,indulgenceReward)
@@ -906,6 +916,7 @@ export const flowArithmetic={add:'+',subtract:'−',multiply:'×',divide:'÷',fl
 export const flowComparisons={lt:'<',lte:'≤',eq:'=',gte:'≥',gt:'>',ne:'≠'};
 export const flowStats={
   pendingDamage:'적용 직전 피해량',
+  pendingStackPower:'이번에 부여할 위력',pendingStackCount:'이번에 부여할 횟수',
   selfHp:'자신의 현재 체력',selfMaxHp:'자신의 최대 체력',selfLostHp:'자신의 잃은 체력',
   selfMind:'자신의 정신력',selfShield:'자신의 보호막',selfHand:'자신의 손패 수',
   targetHp:'대상의 현재 체력',targetMaxHp:'대상의 최대 체력',targetLostHp:'대상의 잃은 체력',

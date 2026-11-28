@@ -3,7 +3,7 @@ import {blockWorkspace,describeFlow,describeValue,damageRecordEditor,combatScanE
 import {bindBattleBoardControls} from './battle-camera.js';
 import {accountPanel} from './account.js';
 import {conceptToolFileFormat} from './rules.js';
-import {blockStackDefaults,passiveCombatEvents,normalizeDamageTiming,pendingDamageResources,pendingDamageTypes,damageFilterTimings} from './rules.js';
+import {blockStackDefaults,passiveCombatEvents,normalizeDamageTiming,pendingDamageResources,pendingDamageTypes,damageFilterTimings,normalizeStackGrantAdjustment,stackGrantAdjustModes} from './rules.js';
 import {cardBodyKeywordTraits,cardKeywordPattern,encounterKeywordTraits,explainCardEffect} from './effect-help.js';
 import {battleVisualLimits,displacementOrigins,stackClassification} from './rules.js';
 import {gridCanAimTile,gridSize,gridValid,gridTileGroups,gridPoint,gridPaths,gridTravelCost,gridLineOfSight,gridCardInRange,gridCardHasReach,gridCardRangeLabel,gridTargetLimit,gridSplashTargets,gridShapeAt,rangeShapes,maxRangeX,maxRangeY,customRangeRadius,maxRangeRadius,gridRangeAt,collapseTargets} from './grid.js';
@@ -562,6 +562,13 @@ function effectSentence(e,extra=[]){
     return (source?'「'+source.name+'」 사용 시 ':'')+'「'+(replacement?.name||'지정 카드')+'」로 발동'+
       (e.to==='target'?' · 원래 대상 기준':'')+(e.limit?' · '+effectLimitPeriods[e.limit.period]+' '+e.limit.count+'회':'');
   }
+  if(e.kind==='adjustStackGrant'){
+    const row=normalizeStackGrantAdjustment(e);
+    const axis=(key,mode)=>row.numberExprs?.[key]?describeValue(row.numberExprs[key]):
+      (row[mode]==='set'?String(row[key]):signed(row[key]));
+    return (row.tag||'지정 중첩')+' · 위력 '+(row.powerAdjustMode==='set'?'설정 ':'')+axis('powerDelta','powerAdjustMode')+
+      ' · 횟수 '+(row.countAdjustMode==='set'?'설정 ':'')+axis('countDelta','countAdjustMode');
+  }
   const expression=e.amountExpr?describeValue(e.amountExpr):null;
   if(e.kind==='move'&&e.moveMode&&e.moveMode!=='approach'){
     const amount=expression||e.amount;
@@ -829,7 +836,7 @@ function effectWorkspace(initial,{scoped=false,passive=false,stack=false,role,mi
     (!Object.hasOwn(diceConditions,row?.condition)||diceConditionTimings.includes(when))&&
     (row?.condition!=='cardUsed'||when!=='held'&&!passiveRoundTimings.includes(when));
   return blockWorkspace({
-    events,effects,families,initial:initial.map(normalizeDamageTiming),available,readEffect,
+    events,effects,families,initial:initial.map(effect=>normalizeStackGrantAdjustment(normalizeDamageTiming(effect))),available,readEffect,
     stackSelect:(value,onChange)=>searchableSelect('조건 중첩',stackSelect(value,onChange)),
     cardChoices:Object.fromEntries((passive?effectCards():[...state.defaults,...state.profile.cards]).map(card=>[card.id,card.name])),
     defaultEffect(kind,when){
@@ -874,6 +881,13 @@ function effectRow(row,refresh,scoped,passive,stack,mindKind){
     :[];
   const settings=Object.entries(effectSettings[row.kind]||{}).map(([key,[label,defaultValue,min,max]])=>
     field(label,input(key,row[key]??defaultValue,'number',{min,max,required:true})));
+  const adjustmentFields=row.kind==='adjustStackGrant'?group(...[
+    ['powerAdjustMode','위력 보정 방식'],['countAdjustMode','횟수 보정 방식']
+  ].map(([key,label],index)=>{
+    const axis=el('div',undefined,{class:'stack'});
+    axis.append(field(label,select(key,Object.entries(stackGrantAdjustModes),row[key]||'add')),settings[index]);
+    return axis;
+  })):null;
   const moveFields=[];
   let syncMoveFields=()=>{};
   if(row.kind==='move'){
@@ -1246,7 +1260,7 @@ function effectRow(row,refresh,scoped,passive,stack,mindKind){
     zoneFields,damageFilters,part('대상','target',field(leech?'누가 피해를 줄 때?':replace?'조건을 확인할 대상':'누구에게?',to),recipientFields,...Object.values(recipientScans)),
     ...(row.kind==='stack'?[part('중첩 부여','effect',tag)]:[]),
     part('효과 옵션','effect',...replacementFields,...consumeFields,...(row.kind==='giveCard'?[giveField]:[]),
-      ...(dualAxes&&stackGrantEffects.includes(row.kind)?[input('stackPower',row.stackPower??'','hidden')]:[]),...capFields,...ampFields,...shieldFields,...leechFields,...duration,...settings,...moveFields,...saveDamageFields,durationPolicyField,durationCapField,...stackScale,reactionField,...(row.kind==='stack'?[]:[tag]),fixedField),
+      ...(dualAxes&&stackGrantEffects.includes(row.kind)?[input('stackPower',row.stackPower??'','hidden')]:[]),...capFields,...ampFields,...shieldFields,...leechFields,...duration,...(adjustmentFields?[adjustmentFields]:settings),...moveFields,...saveDamageFields,durationPolicyField,durationCapField,...stackScale,reactionField,...(row.kind==='stack'?[]:[tag]),fixedField),
     field('효과 플레이버 텍스트',area('flavor',row.flavor||'',180),'full'),
     part('대가와 발동 제한','limit',field('발동 제한',limit),limitCountField,limitGroupField,scaleField,scaleModeField,scaleAmountField,scaleBasisField));
   if(state.manager){

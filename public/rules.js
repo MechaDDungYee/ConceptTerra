@@ -382,8 +382,8 @@ export const maxStatusStacks = 999;
 const basicStackDefinitions = {
   '본능':{cap:20,endDecay:0,description:'수치 1당 가하는 피해가 1% 증가합니다. 턴 종료에 10회당 다음 턴 이동력 1을 얻습니다.'},
   '탐닉':{cap:3,description:'보유 중 기본 공격으로 적에게 부여하는 출혈 위력과 횟수가 1 증가합니다. 적을 행동 불가로 만들거나 처치하면 턴당 3회까지 정신력 5를 회복합니다. 발동 직전 정신력이 100 이상이면 추가로 다음 턴 위력과 이동력이 각각 3 증가합니다.'},
-  '출혈':{when:'turnEnd',damage:'piercingFixed',durationDamage:true,description:'턴 종료에 출혈 위력만큼 보호막을 관통하는 고정 피해를 받고, 횟수가 1 줄어듭니다. 위력은 횟수가 모두 사라질 때까지 유지됩니다.'},
-  '심상 출혈':{when:'turnEnd',damage:'mental',durationDamage:true,description:'턴 종료에 심상 출혈 위력만큼 정신 피해를 받고, 횟수가 1 줄어듭니다. 위력은 횟수가 모두 사라질 때까지 유지됩니다.'},
+  '출혈':{when:'turnEnd',damage:'piercingFixed',durationDamage:true,description:'합에 참여하거나 타격을 사용할 때마다 출혈 위력만큼 보호막 관통 고정 피해를 받습니다. 턴 종료에 횟수가 1 줄어듭니다. 위력은 횟수가 모두 사라질 때까지 유지됩니다.'},
+  '심상 출혈':{when:'turnEnd',damage:'mental',durationDamage:true,description:'합에 참여하거나 타격을 사용할 때마다 심상 출혈 위력만큼 정신 피해를 받습니다. 턴 종료에 횟수가 1 줄어듭니다. 위력은 횟수가 모두 사라질 때까지 유지됩니다.'},
   '침식':{when:'turnEnd',damage:'physical',description:'턴 종료마다 총 중첩 위력만큼 물리 피해를 받습니다.'},
   '심상 균열':{when:'turnEnd',damage:'mental',description:'턴 종료마다 총 중첩 위력만큼 정신 피해를 받습니다.'},
   '골절':{when:'struck',damage:'physical',description:'적의 타격에 맞을 때마다 총 중첩 위력만큼 추가 물리 피해를 받습니다.'},
@@ -585,7 +585,7 @@ export const cardZoneTimings=['cardDrawn','toGrave','toDeck','toExile','toHand',
 export const zoneCardFilters={same:'이 카드',other:'이 카드 이외의 카드',any:'아무 카드',specific:'목록에서 지정한 카드',named:'이름으로 지정한 카드'};
 export const zoneOwnerFilters={self:'자신',ally:'아군 (자신 제외)',party:'자신 또는 아군',enemy:'적',other:'자신을 제외한 전원',any:'누구든',named:'이름으로 지정한 캐릭터'};
 export const passiveCombatEvents={
-  firstTurn:'전투 첫 턴 시작 시',actionRestored:'행동 불가 해제 시',
+  hitUsed:'개별 타격 사용 시',firstTurn:'전투 첫 턴 시작 시',actionRestored:'행동 불가 해제 시',
   basicAttackHit:'기본 공격 적중 시',bleedHealthDamage:'출혈로 체력 피해를 받은 후',
   enemyDefeated:'적 처치 시',enemyStopped:'적을 처치하거나 행동 불가로 만들었을 때',
   beforeHealthDamage:'체력 피해 적용 직전',beforeBleedHealthDamage:'출혈 체력 피해 적용 직전',
@@ -788,11 +788,11 @@ export function migrateHanPassives(passive){
     (kind==='igyeolIndulgence'&&rest.notes?{notes:rest.notes.replace(oldIndulgenceText,newIndulgenceText)}:{})});
 }
 const stackNumber=value=>({type:'number',value});
-const stackValue=(tag,metric)=>({type:'stackValue',subject:'self',tag,metric});
+const stackValue=(tag,metric)=>({type:'stackValue',subject:'self',tag,metric,...(tag==='출혈'?{stackOnly:true}:{})});
 const stackMath=(op,...terms)=>({type:'math',op,terms});
 const stackBlock=(when,kind,amount=1,options={})=>({when,kind,to:'self',amount,...options});
 const stackTick=(tag,kind)=>[
-  stackBlock('turnEnd',kind,1,{amountExpr:stackValue(tag,'power')}),
+  ...['clash','hitUsed'].map(when=>stackBlock(when,kind,1,{amountExpr:stackValue(tag,'power')})),
   stackBlock('turnEnd','remove',1,{tag,stackAxes:true,axisCount:1,numberExprs:{
     axisPower:stackMath('multiply',stackValue(tag,'power'),
       stackMath('max',stackNumber(0),stackMath('min',stackNumber(1),
@@ -811,8 +811,11 @@ const indulgenceEffects=[
 ];
 export const blockStackDefaults=Object.fromEntries([
   ['본능','count',20,[
-    stackBlock('held','allDamageBonus',1,{scaleStack:'count'}),
-    stackBlock('turnEnd','nextMove',1,{amountExpr:stackMath('floorDivide',stackValue('본능','count'),stackNumber(10))})
+    stackBlock('held','allDamageBonus',1,{amountExpr:stackValue('본능','count')}),
+    stackBlock('turnEnd','nextMove',1,{
+      condition:'stack',conditionStackTag:'본능',threshold:10,
+      amountExpr:stackMath('floorDivide',stackValue('본능','count'),stackNumber(10))
+    })
   ]],
   ['탐닉','count',3,indulgenceEffects],
   ['출혈','both',undefined,stackTick('출혈','piercingFixedDamage')],
@@ -820,6 +823,39 @@ export const blockStackDefaults=Object.fromEntries([
 ].map(([name,stackAxesMode,holdCount,effects])=>[name,{
   name,stackAxesMode,holdCount,classification:stackClassification(name),description:basicStacks[name].description,effects
 }]));
+export function migrateBlockStackTrait(trait){
+  if(!Object.hasOwn(blockStackDefaults,trait.name))return trait;
+  const effects=trait.effects.flatMap(effect=>{
+    if(!effect)return [effect];
+    if(trait.name==='본능'){
+      const replacement=blockStackDefaults['본능'].effects.find(row=>row.kind===effect.kind);
+      const terms=effect.amountExpr?.terms;
+      const legacyMovement=effect.kind==='nextMove'&&effect.amountExpr?.op==='floorDivide'&&
+        terms?.length===2&&terms[0]?.type==='stackValue'&&terms[0].tag==='본능'&&terms[0].metric==='count'&&
+        terms[1]?.type==='number'&&terms[1].value===10;
+      if(replacement&&effect.when===replacement.when&&!effect.condition&&!effect.flow?.length&&effect.amount===1&&
+        (!effect.amountExpr||legacyMovement)){
+        return [{...effect,...replacement}];
+      }
+    }
+    if(!['출혈','심상 출혈'].includes(trait.name))return [effect];
+    const damageKind=trait.name==='출혈'?'piercingFixedDamage':'drain';
+    if(effect.when==='turnEnd'&&effect.kind===damageKind)
+      return ['clash','hitUsed'].map(when=>({...effect,when,
+        ...(effect.amountExpr?.type==='stackValue'&&effect.amountExpr.tag===trait.name?{
+          amountExpr:{...effect.amountExpr,...(trait.name==='출혈'?{stackOnly:true}:{})}
+        }:{})
+      }));
+    if(trait.name==='출혈'&&effect.when==='turnEnd'&&effect.kind==='remove'&&effect.tag===trait.name&&
+      effect.axisCount===1&&effect.numberExprs?.axisPower?.op==='multiply'){
+      return [{...effect,numberExprs:{...effect.numberExprs,axisPower:blockStackDefaults['출혈'].effects.at(-1).numberExprs.axisPower}}];
+    }
+    return [effect];
+  });
+  const description=trait.description?.startsWith('턴 종료에 '+trait.name+' 위력만큼')?
+    blockStackDefaults[trait.name].description:trait.description;
+  return {...trait,effects,...(description?{description}:{})};
+}
 function migrateIndulgenceStackRules(passive){
   if(passive.name!=='죽음 유예')return passive;
   const reward=passive.effects.filter(effect=>effect?.when==='enemyStopped'&&effect.limitGroup==='행동 불가·처치 보상');

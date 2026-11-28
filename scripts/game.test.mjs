@@ -3074,7 +3074,7 @@ test('legacy passives migrate to standard blocks and preserve editable expressio
 test('craving adds opening stacks and grants instinct when nonlethal bleeding hurts',async()=>{
   const f=await fixture();
   await f.act('passive',{passive:{name:'갈망',innate:'igyeolCraving',enabled:true,effects:[]}});
-  await f.act('card',{card:{name:'출혈 자극',role:'normal',power:'0',range:'0',target:'self',effects:[
+  await f.act('card',{card:{name:'출혈 자극',role:'normal',power:'1',range:'1~4',target:1,effects:[
     {kind:'stack',when:'use',tag:'출혈',to:'self',amount:1,stackAxes:true,axisPower:5,axisCount:2}
   ]}});
   const id=f.state.profile.cards.find(c=>c.name==='출혈 자극').id;
@@ -3082,11 +3082,11 @@ test('craving adds opening stacks and grants instinct when nonlethal bleeding hu
   assert.equal(livingForm(f).stacks['탐닉'],3);
   assert.equal(livingForm(f).stacks['출혈'],3);
   assert.ok(f.state.battle.passiveVisuals.some(event=>event.unit===f.state.me&&event.name==='갈망'));
-  configureBattle(f,(b,self)=>{Object.assign(self,{hand:[id],hp:7});b.units.enemy.blockedRounds=4;});
-  await f.act('plan',{card:id,targets:[]});
+  configureBattle(f,(b,self)=>{Object.assign(self,{hand:[id],hp:7,pos:16});Object.assign(b.units.enemy,{pos:18,blockedRounds:4});});
+  await f.act('plan',{card:id,targets:['enemy']});
   await f.act('round');
   assert.equal(livingForm(f).hp,5);
-  assert.equal(livingForm(f).stacks['본능'],2);
+  assert.equal(livingForm(f).stacks['본능'],4);
   configureBattle(f,(b,self)=>{self.hp=3;});
   await f.act('plan',{});
   await f.act('round');
@@ -3141,19 +3141,19 @@ test('indulgence always attempts mind recovery and grants the bonus only when al
   }
 });
 
-test('bleeding keeps its full power until its last turn-end tick',async()=>{
+test('each attack hit triggers bleeding, and turn end only reduces count',async()=>{
   const f=await fixture();
-  await f.act('card',{card:{name:'출혈 검증',role:'normal',power:'0',range:'0',target:'self',effects:[
+  await f.act('card',{card:{name:'출혈 검증',role:'normal',hitPowers:['1','1'],range:'1~4',target:1,effects:[
     {kind:'stack',when:'use',tag:'출혈',to:'self',amount:1,stackAxes:true,axisPower:5,axisCount:2},
     {kind:'stack',when:'use',tag:'심상 출혈',to:'self',amount:1,stackAxes:true,axisPower:4,axisCount:2}
   ]}});
   const id=f.state.profile.cards.find(c=>c.name==='출혈 검증').id;
   await f.act('start',{solo:true,bots:0});
-  configureBattle(f,(b,self)=>{Object.assign(self,{hand:[id],hp:90,mind:50,shield:20});b.units.enemy.blockedRounds=4;});
-  await f.act('plan',{card:id,targets:[]});
+  configureBattle(f,(b,self)=>{Object.assign(self,{hand:[id],hp:90,mind:50,shield:20,pos:16});Object.assign(b.units.enemy,{pos:18,blockedRounds:4});});
+  await f.act('plan',{card:id,targets:['enemy']});
   await f.act('round');
-  assert.equal(livingForm(f).hp,85);
-  assert.equal(livingForm(f).mind,46);
+  assert.equal(livingForm(f).hp,80);
+  assert.equal(livingForm(f).mind,42);
   assert.equal(livingForm(f).stacks.출혈,1);
   assert.equal(livingForm(f).stacks['심상 출혈'],1);
   await f.act('plan',{});
@@ -3162,6 +3162,38 @@ test('bleeding keeps its full power until its last turn-end tick',async()=>{
   assert.equal(livingForm(f).mind,42);
   assert.equal(livingForm(f).stacks.출혈,0);
   assert.equal(livingForm(f).stacks['심상 출혈'],0);
+});
+
+test('instinct scales outgoing damage and movement with the held count',async()=>{
+  for(const count of [9,20]){
+    const f=await fixture();
+    await f.act('card',{card:{name:'본능 검증',role:'normal',power:'0',range:'1~4',target:1,effects:[
+      {kind:'piercingFixedDamage',when:'use',to:'allEnemies',amount:100}
+    ]}});
+    const id=f.state.profile.cards.find(card=>card.name==='본능 검증').id;
+    await f.act('start',{solo:true,bots:0});
+    configureBattle(f,(b,self)=>{
+      Object.assign(self,{hand:[id],pos:16,mind:50});
+      self.stacks['본능']=count;
+      Object.assign(b.units.enemy,{pos:18,hp:250,maxHp:250,blockedRounds:4});
+    });
+    await f.act('plan',{card:id,targets:['enemy']});
+    await f.act('round');
+    assert.equal(f.state.battle.units.find(unit=>unit.id==='enemy').hp,150-count);
+    assert.equal(livingForm(f).move,2+Math.floor(count/10));
+  }
+});
+
+test('stack deletion removes custom entries and protects imported built-in definitions',async()=>{
+  const f=await fixture();
+  await f.act('stackCreate',{name:'삭제 검증'});
+  await f.act('stackDelete',{name:'삭제 검증'});
+  assert.ok(!f.state.profile.customStacks.includes('삭제 검증'));
+  const file=(await f.send(f.endpoint,{action:'stackExport',name:'본능'},f.host.cookie)).body;
+  await f.act('stackImport',{file});
+  const blocked=await f.send(f.endpoint,{action:'stackDelete',name:'본능',
+    collectionRevision:f.state.collectionRevision},f.host.cookie);
+  assert.equal(blocked.status,400);
 });
 
 test('a finisher checks a personal stack threshold without spending it',async()=>{

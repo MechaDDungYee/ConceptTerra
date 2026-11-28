@@ -198,7 +198,7 @@ function stackManager(){
         [...limits.querySelectorAll('input')].filter(control=>control.value!=='').map(control=>[control.name,Number(control.value)])),effects:workspace.rows()}))draftDirty=false;
     };
     editor.append(button('선택한 중첩 다운로드',()=>downloadCharacterFile('stack',chosen)));
-    if(!Object.hasOwn(basicStacks,chosen)&&!Object.hasOwn(conceptStacks,chosen)){
+    if(state.profile.customStacks?.includes(chosen)){
       editor.append(button('중첩 삭제',()=>{
         if(confirm('「'+chosen+'」 중첩을 삭제할까요?')){
           draftDirty=false;

@@ -3184,13 +3184,17 @@ test('instinct scales outgoing damage and movement with the held count',async()=
   }
 });
 
-test('stack deletion removes custom entries and protects imported built-in definitions',async()=>{
+test('stack deletion removes account entries and restores built-in defaults',async()=>{
   const f=await fixture();
   await f.act('stackCreate',{name:'삭제 검증'});
   await f.act('stackDelete',{name:'삭제 검증'});
   assert.ok(!f.state.profile.customStacks.includes('삭제 검증'));
   const file=(await f.send(f.endpoint,{action:'stackExport',name:'본능'},f.host.cookie)).body;
   await f.act('stackImport',{file});
+  await f.act('stackDelete',{name:'본능'});
+  assert.ok(!f.state.profile.customStacks.includes('본능'));
+  const exported=await f.send(f.endpoint,{action:'stackExport',name:'본능'},f.host.cookie);
+  assert.deepEqual(exported.body,file);
   const blocked=await f.send(f.endpoint,{action:'stackDelete',name:'본능',
     collectionRevision:f.state.collectionRevision},f.host.cookie);
   assert.equal(blocked.status,400);

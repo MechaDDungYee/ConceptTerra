@@ -7932,8 +7932,7 @@ async function gameApi(db,room,actor,input,artQuery,account=null,collectionId=nu
           }
           case 'stackDelete': {
             const index=stackNames.indexOf(input.name);
-            if(index<0||Object.hasOwn(basicStacks,input.name)||Object.hasOwn(conceptStacks,input.name))
-              gameFail('직접 추가한 중첩만 삭제할 수 있어요.');
+            if(index<0)gameFail('계정에 저장된 중첩만 삭제할 수 있어요.');
             stackNames.splice(index,1);
             const traitIndex=stackTraits.findIndex(trait=>trait.name===input.name);
             if(traitIndex>=0)stackTraits.splice(traitIndex,1);

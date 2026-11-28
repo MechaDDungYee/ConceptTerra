@@ -1887,7 +1887,7 @@ function cards(){
   const globalEditor=el('section',undefined,{class:'stack full'});
   globalEditor.append(el('h3','카드 스크립트'),
     note('이벤트 아래에 효과와 제어 블록을 끼워 넣으세요. 모바일에서는 연결 칸을 누른 뒤 도구함의 블록을 누르면 돼요.'),
-    note('카드 결정 시와 행동 확정 시 효과는 라운드 처리 시작에 실행돼요. 그 전에 예약을 취소하면 발동하지 않아요.'),workspace.node);
+    note('턴 시작 시는 새 라운드의 행동을 고르기 전에 발동해요. 전투 시작 시는 행동 확정이 끝나고 라운드 진행을 눌렀을 때, 이동과 공격 전에 발동해요.'),workspace.node);
   const hitEditor=el('section',undefined,{class:'stack full'});
   hitEditor.append(el('h3','타격'),el('p','각 타격의 위력을 더해 합을 판정해요. 2d+5는 6면체 주사위 2개에 5를 더한다는 뜻이에요.',{id:'power-formula-guide',class:'notice minor'}),hitList,addHit);
   const saveCard=submit(c.id?'변경한 카드 저장':'카드 완성');

@@ -1729,7 +1729,6 @@ function gamePaperNext(b){
   b.phase='planning';
   if(b.round===1){
     const opening=party.map(unit=>[unit,[...unit.hand]]);
-    gameDeckEffects(b,'battleStart');
     for(const [unit,ids] of opening)gameCardZoneEvents(b,unit,ids,'cardDrawn');
   }else for(const unit of party){
     gameDraw(unit,Math.max(0,(unit.combat?.handSize??handTarget)-unit.hand.length),b);
@@ -1889,7 +1888,6 @@ function gameSurvivalNext(b){
   b.plans={};b.phase='planning';
   if(b.round===1){
     const opening=party.map(unit=>[unit,[...unit.hand]]);
-    gameDeckEffects(b,'battleStart');
     for(const [unit,ids] of opening)gameCardZoneEvents(b,unit,ids,'cardDrawn');
   }else for(const unit of party)gameDraw(unit,Math.max(0,(unit.combat?.handSize??handTarget)-unit.hand.length),b);
   gameDeckEffects(b,'turnStart');
@@ -3923,7 +3921,6 @@ function gameNext(b) {
   b.phase='planning';
   if(b.round===1){
     const opening=party.map(unit=>[unit,[...unit.hand]]);
-    gameDeckEffects(b,'battleStart');
     for(const [unit,ids] of opening)gameCardZoneEvents(b,unit,ids,'cardDrawn');
   }else for(const unit of party){
     for(const queued of unit.queuedShields||[]){
@@ -6741,6 +6738,7 @@ function gameResolve(b,members) {
   }
   b.shock={};
   gamePlanningEffects(b,party);
+  gameDeckEffects(b,'battleStart');
   b.waitingCards=new Map(party.map(u=>[u.id,new Map(gamePlannedCards(b.plans[u.id])
     .filter(plan=>plan.card&&u.library[plan.card])
     .map(plan=>[plan,{card:u.library[plan.card]}]))]));

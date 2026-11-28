@@ -230,18 +230,24 @@ test('card start effects trigger once per card type and base effects spend their
   assert.deepEqual(f.state.profile.cards[0].effects[3].scaleCost,{mode:'percent',amount:25,healthBasis:'current'});
   await f.act('deck',{cards:[id,id,id,'strike','hold','trace','shot','guard','draw','rush']});
   await f.act('start',{solo:true,bots:0});
-  assert.equal(livingForm(f).shield,5);
+  assert.equal(livingForm(f).shield,3);
   configureBattle(f,(b,self)=>{
     self.hp=24;
     self.hand=[id,'hold','guard','strike'];
     b.intent={...b.intent,card:{...b.intent.card,power:'0'}};
   });
   await f.act('plan',{card:id});
+  assert.equal(livingForm(f).shield,3);
   await f.act('round');
   const self=livingForm(f);
   assert.equal(self.hp,16);
   assert.equal(self.shield,48); // 5 start + 38 lost-HP base + 2 paid-health bonus + 3 next turn.
   assert.equal(self.mind,62);
+  configureBattle(f,b=>{b.units.enemy.blockedRounds=2;});
+  await f.act('plan',{});
+  assert.equal(livingForm(f).shield,48);
+  await f.act('round');
+  assert.equal(livingForm(f).shield,53);
 });
 
 test('attack end follows the replay only once, and turn end also fires on a turn without an attack',async()=>{
@@ -1998,7 +2004,7 @@ test('saved and equipped character passives trigger at the start, on hit, and on
   const id=f.state.profile.cards[0].id;
   await f.act('start',{solo:true,bots:0});
   assert.deepEqual(livingForm(f).passiveNames,['회수원의 버팀목']);
-  assert.equal(livingForm(f).shield,4);
+  assert.equal(livingForm(f).shield,0);
   await f.act('passiveToggle',{id:passives[0].id});
   assert.equal(f.state.profile.passives[0].enabled,false);
   assert.deepEqual(livingForm(f).passiveNames,['회수원의 버팀목']);
@@ -2364,7 +2370,16 @@ test('a player can take a shared passive with a custom card, edit it, and equip 
   updated=await f.send(f.endpoint,undefined,guest.cookie);
   const unit=updated.body.battle.units.find(unit=>unit.id===guest.body.me);
   assert.deepEqual(unit.passiveNames,['동료의 보급 담당']);
-  assert.ok(unit.hand.some(card=>card.id===id));
+  assert.ok(!unit.hand.some(card=>card.id===id));
+  await guestAct('plan',{});
+  const host=await f.send(f.endpoint,undefined,f.host.cookie);
+  const hostUnit=host.body.battle.units.find(unit=>unit.id===host.body.me);
+  const planned=hostUnit?await f.send(f.endpoint,{action:'plan',revision:host.body.revision},f.host.cookie):host;
+  assert.equal(planned.status,200);
+  const resolved=await f.send(f.endpoint,{action:'round',revision:planned.body.revision},f.host.cookie);
+  assert.equal(resolved.status,200,JSON.stringify(resolved.body));
+  updated=await f.send(f.endpoint,undefined,guest.cookie);
+  assert.ok(updated.body.battle.units.find(unit=>unit.id===guest.body.me).hand.some(card=>card.id===id));
 });
 
 test('a block script runs a nested branch in order, re-reads live values, and shares limits across repeats',async()=>{
@@ -4619,13 +4634,13 @@ test('character mind rules round-trip with card references and trigger in battle
   assert.notEqual(reference.zoneCardId,oldId);
   await destination.act('start',{solo:true,bots:0});
   const before=livingForm(destination).mind;
-  assert.equal(before,55);
+  assert.equal(before,50);
   assert.equal(livingForm(destination).allyIntel.mind.rules.length,3);
   assert.equal(livingForm(destination).allyIntel.passives.length,0);
   configureBattle(destination,b=>{b.units.enemy.blockedRounds=1;});
   await destination.act('plan',{});
   await destination.act('round');
-  assert.equal(livingForm(destination).mind,before-3);
+  assert.equal(livingForm(destination).mind,before+5-3);
   const rejected=await source.send(source.endpoint,{action:'profile',revision:source.state.revision,...profile,
     mindRules:[{kind:'mind',when:'turnStart',to:'allAllies',amount:3}]},source.host.cookie);
   assert.equal(rejected.status,400);
@@ -4940,7 +4955,7 @@ test('enemy defeat pays the returned party once and shop purchases and deck vouc
   assert.equal(f.state.trainShop.balance,8);
   await f.act('conceptToolToggle',{id:f.state.profile.conceptTools[0].id});
   await f.act('start',{solo:true,bots:0,encounter:'stop01'});
-  assert.equal(livingForm(f).shield,8);
+  assert.equal(livingForm(f).shield,0);
   configureBattle(f,(b,self)=>{self.pos=21;self.hand=['strike'];b.units.enemy.hp=1;});
   await f.act('plan',{card:'strike',targets:['enemy'],pos:21});
   await f.act('round');

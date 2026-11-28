@@ -542,6 +542,7 @@ export function blockWorkspace(config){
           const part=node.widget.amountPart,socket=part.expressionSlot;
           const update=nodeValue=>{node.expr=nodeValue;part.setExpression(!!nodeValue);};
           update(node.expr);
+          node.widget.dispatchEvent(new CustomEvent('block-value-change',{detail:node.expr}));
           socket.replaceChildren(...(node.expr?
             [valueEditor(node.expr,update),action('계산식 연결 해제',()=>{update(null);changed();},'block-text-button')]:
             [action('계산 블록 연결',()=>{update(literal(readEffect(node.widget).amount||1));changed();},'block-text-button')]));

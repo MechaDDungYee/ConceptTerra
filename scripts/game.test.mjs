@@ -197,6 +197,11 @@ test('local accounts make characters and cards in a private studio for use in an
   assert.equal(selected.body.profile.name,'첫 번째 승객');
   assert.equal(selected.body.profile.accountCharacterId,first.id);
   assert.equal(selected.body.profile.cards[0].name,'제작실 카드');
+  await edit('characterAccountClone',{id:first.id,characterRevision:first.revision});
+  const copied=(await f.send(account,undefined,alice)).body.characters.find(character=>character.name==='첫 번째 승객 (복제)');
+  assert.ok(copied&&copied.id!==first.id);
+  await edit('characterAccountDelete',{id:copied.id,characterRevision:copied.revision});
+  assert.ok(!(await f.send(account,undefined,alice)).body.characters.some(character=>character.id===copied.id));
   const privateRoom=f.DB.prepare('SELECT studio_code FROM local_accounts WHERE username = ?').bind('alice').first().studio_code;
   assert.equal((await f.send('/api/rooms/'+privateRoom,undefined,bob)).status,404);
   assert.equal((await f.send('/api/account/logout',{},login.cookie)).status,200);
@@ -3101,6 +3106,27 @@ test('legacy passives migrate to standard blocks and preserve editable expressio
   await f.act('start',{solo:true,bots:0});
   assert.equal(livingForm(f).stacks['탐닉'],1);
   assert.equal(livingForm(f).stacks['출혈'],8);
+});
+
+test('pre-damage filters leave exactly the configured health and mind floors',async()=>{
+  const f=await fixture();
+  await f.act('passive',{passive:{name:'피해 하한',effects:[
+    {kind:'damageFloor',when:'beforeDamage',to:'self',pendingType:'fixed',amount:5,
+      flow:[{kind:'if',id:1,branch:'then',test:{type:'compare',op:'eq',
+        left:{type:'stat',stat:'pendingDamage'},right:{type:'number',value:60}}}]},
+    {kind:'mindDamageFloor',when:'beforeDamage',to:'self',pendingResource:'mind',pendingType:'card',amount:7}
+  ]}});
+  await f.act('card',{card:{name:'피해 한도 검증',power:'0',role:'normal',target:'self',range:'0',effects:[
+    {kind:'fixedDamage',when:'use',to:'self',amount:60},
+    {kind:'drain',when:'use',to:'self',amount:60}
+  ]}});
+  const id=f.state.profile.cards[0].id;
+  await f.act('start',{solo:true,bots:0});
+  configureBattle(f,(b,self)=>{Object.assign(self,{hp:30,mind:30,hand:[id]});b.units.enemy.blockedRounds=4;});
+  await f.act('plan',{card:id});
+  await f.act('round');
+  assert.equal(livingForm(f).hp,5);
+  assert.equal(livingForm(f).mind,7);
 });
 
 test('craving adds opening stacks and grants instinct when nonlethal bleeding hurts',async()=>{

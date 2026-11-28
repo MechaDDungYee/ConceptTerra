@@ -36,7 +36,8 @@ export const cardReferenceFields=['copyId','replacementId','givenCardId','condit
 export const newEffects = {
   allDamageBonus:['모든 체력 피해 비율 보정','held','self','적에게 주는 체력 피해 {n}% 보정'],
 
-  damageFloor:['피해 후 최소 체력','beforeHealthDamage','self','이번 피해로 체력이 {n} 아래로 내려가지 않음'],
+  damageFloor:['피해 후 최소 체력','beforeDamage','self','이번 피해로 체력이 {n} 미만으로 내려가지 않음'],
+  mindDamageFloor:['피해 후 최소 정신력','beforeDamage','self','이번 피해로 정신력이 {n} 미만으로 내려가지 않음'],
   damageStasis:['치명 피해 무효화 및 체력 고정','lethalHealthDamage','self','치명 피해를 무효화하고 체력을 {n}로 고정'],
   adjustStackGrant:['이번 중첩 부여량 보정','beforeStackGrant','self','이번 중첩 부여 위력 {n} 보정'],
 
@@ -588,15 +589,22 @@ export const passiveCombatEvents={
   hitUsed:'개별 타격 사용 시',firstTurn:'전투 첫 턴 시작 시',actionRestored:'행동 불가 해제 시',
   basicAttackHit:'기본 공격 적중 시',bleedHealthDamage:'출혈로 체력 피해를 받은 후',
   enemyDefeated:'적 처치 시',enemyStopped:'적을 처치하거나 행동 불가로 만들었을 때',
-  beforeHealthDamage:'체력 피해 적용 직전',beforeBleedHealthDamage:'출혈 체력 피해 적용 직전',
+  beforeDamage:'피해 적용 직전',beforeHealthDamage:'체력 피해 적용 직전',beforeBleedHealthDamage:'출혈 체력 피해 적용 직전',
   lethalHealthDamage:'치명 체력 피해 적용 직전',stasisEnded:'체력 고정 종료 시',
   beforeStackGrant:'카드로 상대에게 중첩을 부여하기 직전'
 };
 Object.assign(timings,passiveCombatEvents);
+export const pendingDamageResources={any:'체력·정신력',hp:'체력',mind:'정신력'};
+export const pendingDamageTypes={...lifeStealDamageTypes,fixed:'고정 피해',piercing:'보호막 관통 피해',piercingFixed:'보호막 관통 고정 피해'};
+export function normalizeDamageTiming(effect){
+  if(effect?.when!=='beforeHealthDamage'&&effect?.when!=='beforeBleedHealthDamage')return effect;
+  return {...effect,when:'beforeDamage',pendingResource:'hp',
+    ...(effect.when==='beforeBleedHealthDamage'?{pendingKeyword:'출혈'}:{})};
+}
 export const passiveTimings = [...Object.keys(passiveCombatEvents),...passiveRoundTimings,...planningTimings,...cardZoneTimings,'replace','use','unopposed','counter','end','clash','win','lose','tie','hit','damage','critical','noncritical','attackEnd','struck','hurt'];
 export const passiveEffectKinds = [
   'allDamageBonus',
-  'damageFloor','damageStasis','adjustStackGrant',
+  'damageFloor','mindDamageFloor','damageStasis','adjustStackGrant',
   'saveDamageRecord',
   'replaceCard','giveCard','markCard','clearCardMark',
   'clearActionPenalty','clearActionBonus','clearRoot','collapseResist','collapseImmune','clearCollapse','clearAwakening','clearTemptation',
@@ -610,7 +618,7 @@ export const passiveEffectKinds = [
 ];
 export function passiveTimingsFor(kind){
   if(kind==='allDamageBonus')return [];
-  if(kind==='damageFloor')return ['beforeHealthDamage','beforeBleedHealthDamage'];
+  if(kind==='damageFloor'||kind==='mindDamageFloor')return ['beforeDamage'];
   if(kind==='damageStasis')return ['lethalHealthDamage'];
   if(kind==='adjustStackGrant')return ['beforeStackGrant'];
   if(kind==='replaceCard')return ['replace'];
@@ -891,7 +899,7 @@ export const maxStackNameLength=22;
 export const flowArithmetic={add:'+',subtract:'−',multiply:'×',divide:'÷',floorDivide:'÷ 후 내림',min:'최솟값',max:'최댓값'};
 export const flowComparisons={lt:'<',lte:'≤',eq:'=',gte:'≥',gt:'>',ne:'≠'};
 export const flowStats={
-  pendingDamage:'적용 직전 체력 피해',
+  pendingDamage:'적용 직전 피해량',
   selfHp:'자신의 현재 체력',selfMaxHp:'자신의 최대 체력',selfLostHp:'자신의 잃은 체력',
   selfMind:'자신의 정신력',selfShield:'자신의 보호막',selfHand:'자신의 손패 수',
   targetHp:'대상의 현재 체력',targetMaxHp:'대상의 최대 체력',targetLostHp:'대상의 잃은 체력',

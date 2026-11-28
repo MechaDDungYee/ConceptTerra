@@ -43,7 +43,7 @@ function loginForm(){
   return form;
 }
 
-export function accountPanel({locked=false,selected,save,select,sheetFiles}={}){
+export function accountPanel({locked=false,selected,save,select,edit,remove,clone,sheetFiles}={}){
   const panel=element('section',null,'card account-characters');
   const head=element('div',null,'account-character-head');
   head.append(element('h2','내 캐릭터'));
@@ -90,10 +90,14 @@ export function accountPanel({locked=false,selected,save,select,sheetFiles}={}){
       row.append(details);
       if(select){
         const actions=element('div',null,'account-character-actions');
-        actions.append(control('이 방에서 선택',()=>{
+        actions.append(control('선택',()=>{
           if(confirm('이 방의 캐릭터를 「'+character.name+'」로 바꿀까요?'))select(character);
-        }),control('현재 시트로 덮어쓰기',()=>{
+        }),control('편집',()=>{
+          if(character.id===selected||confirm('현재 시트를 「'+character.name+'」로 바꾸고 편집할까요?'))edit(character);
+        }),control('현재 시트로 저장',()=>{
           if(confirm('계정에 저장된 「'+character.name+'」를 현재 시트로 덮어쓸까요?'))save(character);
+        }),control('복제',()=>clone(character)),control('삭제',()=>{
+          if(confirm('계정에서 「'+character.name+'」를 삭제할까요?'))remove(character);
         }));
         row.append(actions);
       }

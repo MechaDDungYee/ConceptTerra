@@ -1,5 +1,6 @@
 const standardEffectHelp={
   allDamageBonus:'보유 중 적에게 가하는 체력 피해를 비율로 보정합니다. 고정 피해에도 적용됩니다.',
+  mindDamageFloor:'정신 피해를 제한해 설정한 정신력을 남깁니다.',
   damageFloor:'피해가 적용되기 직전에 이번 피해량을 줄여 지정한 체력을 남깁니다.',
   damageStasis:'치명 피해를 무효화하며, 설정한 기간 동안 지정한 체력을 유지합니다. 종료 이벤트에 후속 효과를 연결할 수 있습니다.',
   adjustStackGrant:'현재 카드가 상대에게 부여하는 지정 중첩의 위력과 횟수를 각각 보정합니다.',

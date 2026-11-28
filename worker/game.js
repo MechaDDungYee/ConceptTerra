@@ -2,7 +2,7 @@ import {gridCanAimTile,gridIndex,gridValid, gridSize, gridTileGroups, gridDistan
 import {displacementOrigins} from '../public/rules.js';
 import {battleVisualLimits} from '../public/rules.js';
 import {conceptToolFileFormat} from '../public/rules.js';
-import {innatePassiveDefaults,migrateHanPassives,passiveCombatEvents,blockStackDefaults,migrateBlockStackTrait} from '../public/rules.js';
+import {innatePassiveDefaults,migrateHanPassives,passiveCombatEvents,blockStackDefaults,migrateBlockStackTrait,normalizeDamageTiming,pendingDamageResources,pendingDamageTypes} from '../public/rules.js';
 import {enemyCardNotes,enemyPassiveNotes,enemyPassiveLists} from './enemy-intel.js';
 import {statNames,statCheckValue,stackClasses,stackClassScanMetrics,combatScanConditions,combatScanResults,damageRecordDirections,damageRecordResources,damageRecordPeriods,damageMemoryModes,maxDamageRecord,maxDamageMemoryName,stackClassification,battleMusicTracks,battleMusicForEncounter,instantMoveModes,instantMoveDirections,instantMoveOffsets,instantMoveAnchors,instantMoveOrders,instantMoveStackTests,instantMoveStackMetrics,maxInstantMove,maxPortraitDataLength,maxConceptTools,keywordOwnedZones,keywordScanModes,keywordScanPeriods,stackScanScopes,stackScanMetrics,stackGainLimits,stackGainLimitMax,durationPolicies,durationPolicyKinds,maxDurationCap,shieldGrantEffects,shieldStackModes,locationTags,locationTagAliases,revealThresholds,trainReturnMind,baseHp,characterCombatStats,lifeStealDamageTypes,lifeStealVictims,lifeStealHealers,lifeStealDamageResources,lifeStealBases,lifeStealShieldModes,lifeStealRecoveryResources,shieldConversionOutputs,damageConversionFormulaModes,damageConversionUnits,stackRatioBases,stackRatioEffects,effectNumberBounds,conceptStacks,basicStacks,planningTimings,cardZoneTimings,zoneCardFilters,zoneOwnerFilters,heldStackEffectKinds,hitTargetModes, hitResultTests, flowGates, maxGateInputs, maxGateTests, maxCustomStacks, maxStackNameLength, effectStackNames, effectCardReferences, mapEffectCardReferences, maxFlowDepth, maxFlowRepeat, maxFlowActivations, maxExpressionDepth, maxMathTerms, maxMathParts, flowMathTerms, flowArithmetic, flowComparisons, flowStats, flagConditions, replacementConditions, maxPassives, maxPassiveEffects, passiveRoundTimings, passiveEffectKinds, passiveTimingsFor, baseActions, maxActions, statuses, effects, effectSettings, temptationLimit, temptationStrain, mentalCrisisThreshold, awakeningPower, crisisRecovery, signedEffects, percentageDefaults, ratioEffects, effectRatioBases, configurableRatioEffects, ratioBasisAvailable, maxStatusRounds, healthBases, healthRatioEffects, maxDeferralRounds, applyPowerRatio, effectRecipients, diceConditions, diceConditionTimings, maxDiceTotal, effectConditions, maxStatusStacks, maxStackPotency, stackPotency, maxCollectiveStackConsume, bossDamageModifiers, stackGrantEffects, stackConsumeAmounts, stackConsumeScopes, stackConsumePriorities, taggedEffects, discardCosts, resourceCosts, resourceScales, teamEffects, copyEffects, unnumberedEffects, stagedPowerEffects, stagedPowerTimings, amplifyHitTargets, effectLimitPeriods, maxEffectActivations, timings, maxCardHits, maxCardEffects, hitEffectTimings, cardHitPowers, maxOverloadCost, defaultOverloadCost, roles, cardStates, cardState, crisisRounds, crisisVows, artForms, artPoses, effectiveCardCost, applauseAttack, cardUsable, deckSize, deckCopyLimit, cardFileFormat, passiveFileFormat, characterFileFormat, parsePower, mentalPower} from '../public/rules.js';
 
@@ -213,11 +213,17 @@ function gameCard(input,id=gameId(),owned=[],passive=false,stack=false) {
   for(const kind of resourceCosts){
     if(rows.filter(row=>row?.kind===kind).length>1)gameFail('체력과 정신력 지불은 각각 카드당 하나만 넣을 수 있어요.');
   }
-  const entries=rows.map(row=>{
+  const entries=rows.map(inputEffect=>{
+    const row=normalizeDamageTiming(inputEffect);
+    const pendingResource=row?.pendingResource||'any',pendingType=row?.pendingType||'any';
+    const pendingKeyword=gameText(row?.pendingKeyword,maxStackNameLength);
+    if(row?.when==='beforeDamage'&&(!Object.hasOwn(pendingDamageResources,pendingResource)||
+      !Object.hasOwn(pendingDamageTypes,pendingType)||Object.hasOwn(Object.prototype,pendingKeyword)))
+      gameFail('피해 적용 직전의 조건을 확인하세요.');
     if (!row || !Object.hasOwn(effects,row.kind) || !Object.hasOwn(timings,row.when) || !Object.hasOwn(effectRecipients,row.to)) gameFail('효과 항목을 확인하세요.');
     if(row.kind==='allDamageBonus'&&(!stack||row.when!=='held')||
       !passive&&Object.hasOwn(passiveCombatEvents,row.when)||
-      ['damageFloor','damageStasis','adjustStackGrant'].includes(row.kind)&&
+      ['damageFloor','mindDamageFloor','damageStasis','adjustStackGrant'].includes(row.kind)&&
       (!passive||row.to!=='self'||!passiveTimingsFor(row.kind).includes(row.when)))
       gameFail('해당 패시브 이벤트와 효과 대상을 확인하세요.');
     if(row?.when==='held'&&(!stack||!heldStackEffectKinds.includes(row.kind)||row.to!=='self'||
@@ -324,7 +330,7 @@ function gameCard(input,id=gameId(),owned=[],passive=false,stack=false) {
     if(independent&&([axisPower,axisCount].every(value=>value==null)&&!row.numberExprs?.axisPower&&!row.numberExprs?.axisCount||axisPower!=null&&!gameInt(axisPower,row.kind==='consume'?1:0,maxStackPotency)||axisCount!=null&&!gameInt(axisCount,1,maxStatusStacks)))gameFail('중첩 위력 또는 횟수를 입력하세요.');
     const amount=consumeAll||independent?1:row.amount;
     const maxAmount=consuming?(consumeScope==='total'?maxCollectiveStackConsume:maxStatusStacks):
-      ['awakenBody','inscribeMeaning'].includes(row.kind)?10000:row.kind==='blockAction'?maxStatusRounds:row.kind==='reduceActions'?maxActions:amplify&&ratio?300:100;
+      ['awakenBody','inscribeMeaning'].includes(row.kind)?10000:row.kind==='blockAction'?maxStatusRounds:row.kind==='reduceActions'?maxActions:row.kind==='damageFloor'?999:amplify&&ratio?300:100;
     if(!gameInt(amount,signed?-100:1,maxAmount)||amount===0&&row.kind!=='adjustStackGrant')gameFail('효과 수치를 확인하세요.');
     const grantsStacks=stackGrantEffects.includes(row.kind);
     const stackCap=grantsStacks?row.stackCap:undefined;
@@ -436,7 +442,7 @@ function gameCard(input,id=gameId(),owned=[],passive=false,stack=false) {
       !['self','target','recipient'].includes(damageFrom)))gameFail('저장할 피해 기록 이름과 방식을 확인하세요.');
     const damageRead=row.kind==='saveDamageRecord'?gameDamageRead(row.damageRead,false):null;
     const recipientKeyword=row.to==='keywordHolders'?gameFlowTest({...row.recipientKeyword,type:'condition',condition:'keywordOwned'},row,id,owned):null;
-    return {...axisOptions,...(recipientScan?{recipientScan}:{}),...(combatCondition?{conditionScan:combatCondition}:{}),...(damageRead?{damageRead,damageMode,damageName,damageFrom}:{}),...(ratioStackTag?{ratioStackTag}:{}),...(independent?{stackAxes:true,...(axisPower!=null?{axisPower}:{}),...(axisCount!=null?{axisCount}:{})}:{}),...(recipientKeyword?{recipientKeyword}:{}),...settings,...gainLimits,...(limitGroup?{limitGroup}:{}),...gameVisibility(row),...(Object.keys(numberExprs).length?{numberExprs}:{}),...(gameText(row.flavor,180)?{flavor:gameText(row.flavor,180)}:{}),...(flow.length?{flow}:{}),...(amountExpr?{amountExpr}:{}),...(ratioBasis?{ratioBasis}:{}),...(dotRounds!=null?{dotRounds}:{}),kind:row.kind,when:row.when,amount,to:row.to,tag,condition,threshold:gameInt(row.threshold,1,diceCondition?maxDiceTotal:100)?row.threshold:1,
+    return {...axisOptions,...(row.when==='beforeDamage'?{pendingResource,pendingType,...(pendingKeyword?{pendingKeyword}:{})}:{}),...(recipientScan?{recipientScan}:{}),...(combatCondition?{conditionScan:combatCondition}:{}),...(damageRead?{damageRead,damageMode,damageName,damageFrom}:{}),...(ratioStackTag?{ratioStackTag}:{}),...(independent?{stackAxes:true,...(axisPower!=null?{axisPower}:{}),...(axisCount!=null?{axisCount}:{})}:{}),...(recipientKeyword?{recipientKeyword}:{}),...settings,...gainLimits,...(limitGroup?{limitGroup}:{}),...gameVisibility(row),...(Object.keys(numberExprs).length?{numberExprs}:{}),...(gameText(row.flavor,180)?{flavor:gameText(row.flavor,180)}:{}),...(flow.length?{flow}:{}),...(amountExpr?{amountExpr}:{}),...(ratioBasis?{ratioBasis}:{}),...(dotRounds!=null?{dotRounds}:{}),kind:row.kind,when:row.when,amount,to:row.to,tag,condition,threshold:gameInt(row.threshold,1,diceCondition?maxDiceTotal:100)?row.threshold:1,
       ...(grantsShield?{shieldDuration,shieldCap,stackMode,...(shieldSource?{shieldSource}:{}),
         ...(row.refreshDuration===false?{refreshDuration:false}:{})}:{}),
       ...(durationPolicy!=='default'?{durationPolicy}:{}),...(durationCap?{durationCap}:{}),
@@ -472,7 +478,7 @@ function gamePassive(input,id=gameId(),owned=[],stack=false){
   if(!gameInt(input.effects.length,1,limit)){
     gameFail('패시브에는 효과를 1~'+maxPassiveEffects+'개 넣어 주세요.');
   }
-  const rows=input.effects;
+  const rows=input.effects.map(normalizeDamageTiming);
   for(const effect of rows){
     if(!effect||!passiveEffectKinds.includes(effect.kind)||!(stack&&effect.when==='held'||passiveTimingsFor(effect.kind).includes(effect.when))||
       effect.hitIndex||effect.scaleCost||effect.scaleDiscard||effect.scaleResource){
@@ -521,7 +527,7 @@ const gameEquippedEffects=profile=>[
   ...[...(profile?.passives||[]),...(profile?.conceptTools||[])].filter(entry=>entry.enabled),
   ...gameMindSources(profile?.mindRules)
 ];
-const gamePassiveSource=passive=>({id:'passive:'+passive.id,name:passive.name,effects:migrateHanPassives(passive).effects,passive:true});
+const gamePassiveSource=passive=>({id:'passive:'+passive.id,name:passive.name,effects:migrateHanPassives(passive).effects.map(normalizeDamageTiming),passive:true});
 function gamePassives(b,actor,when,target,source){
   if(!gameAlive(actor))return;
   const sources=[...(actor.passives||[]).map(gamePassiveSource),...gameHeldStackSources(actor)];
@@ -580,7 +586,7 @@ const gameStackActive=(unit,name)=>!!(unit.stacks[name]||
   (unit.stackDefinitions?.[name]||unit.stackTraits?.[name])?.stackAxesMode==='power'&&stackPotency(unit,name));
 function gameHeldStackSources(unit){
   return Object.entries(gameStackTraits(unit)).filter(([name])=>gameStackActive(unit,name)).map(([name,trait])=>({
-    id:'stack:'+name,name,effects:trait.effects,passive:true,stackCount:unit.stacks[name]||stackPotency(unit,name),...gameVisibility(trait)
+    id:'stack:'+name,name,effects:trait.effects.map(normalizeDamageTiming),passive:true,stackCount:unit.stacks[name]||stackPotency(unit,name),...gameVisibility(trait)
   }));
 }
 function gameStackGainLimits(input){
@@ -2648,15 +2654,20 @@ function gamePreventCollapse(b,u){
   gameLog(b,u.name+' · '+(immune?'붕괴 불가':'붕괴 저항')+'로 위기 방지');
   return true;
 }
-function gameMental(b,u,delta,unmodified=false) {
+function gameMental(b,u,delta,unmodified=false,damage=null) {
   if(u.enemy||u.collapsed||!delta)return 0;
-  const old=u.mind;
   if(delta>0&&b.encounter?.id==='artist01'&&b.encounter.aura==='black')delta=Math.floor(delta/2);
   if(!unmodified){
     const resist=bounded(gameMindStatus(b,u,delta<0?'mindGuard':'mindRecoveryCut')+(delta<0?u.combat?.mindGuard||0:0),0,100);
     delta=Math.sign(delta)*Math.floor(Math.abs(delta)*(100-resist)/100);
     if(!delta)return 0;
   }
+  if(damage&&delta<0){
+    const event=gameBeforeDamage(b,u,damage.actor,-delta,'mind',damage.origin);
+    delta=-event.damage;
+    if(!delta)return 0;
+  }
+  const old=u.mind;
   u.mind=bounded(old+delta,gameBrightSafe(b,u)?1:0,100);
   if(u.mind===0){
     if(!gamePreventCollapse(b,u)){
@@ -2925,9 +2936,8 @@ function gameDamage(b,u,amount,actor,piercing=false,attack=false,fixedDamage=fal
   let actual=Math.min(u.hp,healthDamage);
   if(u.damageStasis?.until>b.round)actual=0;
   else if(actual>0){
-    const event={damage:actual};
-    gamePassiveEvent(b,u,'beforeHealthDamage',actor,event);
-    if(origin.bleeding&&event.damage>0)gamePassiveEvent(b,u,'beforeBleedHealthDamage',actor,event);
+    const event=gameBeforeDamage(b,u,actor,healthDamage,'hp',{...origin,piercing,fixed:fixedDamage});
+    event.damage=Math.min(u.hp,event.damage);
     if(event.damage>=u.hp)gamePassiveEvent(b,u,'lethalHealthDamage',actor,event);
     actual=event.damage;
   }
@@ -3004,9 +3014,29 @@ function gameDamage(b,u,amount,actor,piercing=false,attack=false,fixedDamage=fal
   }
   return actual;
 }
+function gameBeforeDamage(b,victim,actor,damage,resource,origin){
+  const keyword=origin.keyword||(origin.bleeding?'출혈':'');
+  return gamePassiveEvent(b,victim,'beforeDamage',actor,{damage,resource,
+    kind:origin.kind,ongoing:origin.ongoing,piercing:origin.piercing,fixed:origin.fixed,
+    keyword,actionCard:origin.actionCard});
+}
+function gamePendingDamageMatches(effect,event){
+  if(!event||event.damage<=0)return false;
+  if(effect.kind==='damageFloor'&&event.resource!=='hp'||effect.kind==='mindDamageFloor'&&event.resource!=='mind')return false;
+  if(effect.pendingResource&&effect.pendingResource!=='any'&&effect.pendingResource!==event.resource)return false;
+  if(effect.pendingKeyword&&effect.pendingKeyword!==event.keyword)return false;
+  switch(effect.pendingType){
+    case 'ongoing':return !!event.ongoing;
+    case 'fixed':return !!event.fixed;
+    case 'piercing':return !!event.piercing;
+    case 'piercingFixed':return !!(event.fixed&&event.piercing);
+    case 'card':return ['card','strike'].includes(event.kind);
+    default:return !effect.pendingType||effect.pendingType==='any'||effect.pendingType===event.kind;
+  }
+}
 function gameMentalDamage(b,victim,amount,actor,origin){
   if(victim.enemy||victim.collapsed||!gameAlive(victim)||amount<=0)return 0;
-  const actual=Math.max(0,-gameMental(b,victim,-amount));
+  const actual=Math.max(0,-gameMental(b,victim,-amount,false,{actor,origin}));
   gameDamageLedger(b,actor,victim,{mind:actual});
   gameTriggerLifeSteal(b,victim,{actual,raw:amount,resource:'mind'},actor,origin);
   return actual;
@@ -4684,7 +4714,7 @@ function gameBasicStackDamage(b,unit,when){
     if(!amount)continue;
     gameLog(b,unit.name+' · '+name+' '+amount+' '+labels[stack.damage]);
     const sources=gameStackRuns(unit,name).map(run=>({dealer:run.dealer,amount:run.count*run.power}));
-    const origin={kind:'stack',ongoing:when==='turnEnd',sources,bleeding:name==='출혈'};
+    const origin={kind:'stack',keyword:name,ongoing:when==='turnEnd',sources,bleeding:name==='출혈'};
     if(stack.damage==='mental')gameMentalDamage(b,unit,amount,unit,origin);
     else {
       const pierce=stack.damage==='piercing'||stack.damage==='piercingFixed';
@@ -5269,6 +5299,7 @@ function gameApplyVisibleEffect(b,ctx,when,target,depth,effect,u,applied,consume
   if(effect.kind==='bossDamage'&&(!gameBoss(u)||u.enemy===actor.enemy))return;
   if(effect.kind==='replayHit'&&(ctx.replayingHit||ctx.hitRepeat))return;
   if(effect.kind==='amplifyHit'&&(!ctx.hitAmplifiers||ctx.replayingHit))return;
+  if(when==='beforeDamage'&&!gamePendingDamageMatches(effect,ctx.combatEvent))return;
   if(!gameEffectCondition(b,ctx,u,effect,target,effect.when))return;
   const limit=effect.limit;
   const key=limit?card.id+':'+(effect.limitGroup?'group:'+effect.limitGroup+':'+limit.period:card.effects.indexOf(sourceEffect.flowSource||sourceEffect)):null;
@@ -5325,10 +5356,10 @@ function gameApplyVisibleEffect(b,ctx,when,target,depth,effect,u,applied,consume
       ctx[key]=(ctx[key]||0)+n;
       return;
     }
-    const origin=card.stackCount?{kind:'stack',ongoing:['turnStart','turnEnd'].includes(when),
+    const origin=card.stackCount?{kind:'stack',keyword:card.name,ongoing:['turnStart','turnEnd'].includes(when),
       sources:gameStackRuns(actor,card.name).map(run=>({dealer:run.dealer,amount:run.count*run.power})),
       bleeding:card.name==='출혈'}:
-      {kind:card.passive?'passive':'card'};
+      {kind:card.passive?'passive':'card',actionCard:ctx.actionCard||card};
     const shieldKey=actor.id+':'+card.id+'#'+card.effects.indexOf(sourceEffect.flowSource||sourceEffect);
     const gainShield=(unit,amount,temporary=false)=>gameGainShield(b,unit,amount,effect,shieldKey,temporary);
     const damage=(amount,piercing=false,fixed=false)=>gameDamage(b,u,amount,
@@ -5695,6 +5726,9 @@ function gameApplyVisibleEffect(b,ctx,when,target,depth,effect,u,applied,consume
       case 'percent': damage((ctx.base||0)*n/100); break;
       case 'damageFloor':
         ctx.combatEvent.damage=Math.min(ctx.combatEvent.damage,Math.max(0,u.hp-n));
+        break;
+      case 'mindDamageFloor':
+        ctx.combatEvent.damage=Math.min(ctx.combatEvent.damage,Math.max(0,u.mind-n));
         break;
       case 'damageStasis':
         if(ctx.combatEvent.damage<u.hp)break;
@@ -6067,7 +6101,7 @@ function gameStrike(b,ctx,target,roll){
   gameInk(b,'magenta',3);
   if(actor.inkBuff?.includes('magenta'))roll+=3;
   const priorMind=target.mind;
-  const origin={kind:'strike',ignoreReduction:plummet||faces>=3,doubleShield:ctx.card.id==='conceptStitchSeam',ignoreOutgoingCuts:blind};
+  const origin={kind:'strike',actionCard:ctx.card,ignoreReduction:plummet||faces>=3,doubleShield:ctx.card.id==='conceptStitchSeam',ignoreOutgoingCuts:blind};
   let dealt;
   if(gameIsJudge(b)&&actor.enemy){
     const id=ctx.card.id;
@@ -7490,7 +7524,7 @@ async function gameApi(db,room,actor,input,artQuery,account=null,collectionId=nu
     }
   }
   const collectionEdit=['card','deck','cardClone','cardDelete','cardImport','cardTake','stackCreate','stackEdit','stackImport','stackDelete'].includes(input.action);
-  if(['characterAccountSave','characterAccountSelect'].includes(input.action)&&!account)
+  if(['characterAccountSave','characterAccountSelect','characterAccountDelete','characterAccountClone'].includes(input.action)&&!account)
     return error('캐릭터 보관함을 사용하려면 ChatGPT로 로그인하세요.',401);
   if(collectionEdit?input.collectionRevision!==ownCollection.revision:input.revision!==revision){
     return error('저장 데이터가 먼저 변경됐어요. 다시 시도해 주세요.',409);
@@ -7799,6 +7833,31 @@ async function gameApi(db,room,actor,input,artQuery,account=null,collectionId=nu
         gameLoadCharacter(profile,JSON.parse(saved.data));
         profile.accountCharacterId=input.id;
         break;
+      }
+      case 'characterAccountDelete':
+      case 'characterAccountClone': {
+        if(gameActive(b)&&b.units[actor])gameFail('전투가 끝난 후 저장된 캐릭터를 관리할 수 있어요.');
+        if(typeof input.id!=='string'||!gameInt(input.characterRevision,1,Number.MAX_SAFE_INTEGER))
+          gameFail('관리할 캐릭터를 확인하세요.');
+        if(input.action==='characterAccountDelete'){
+          const removed=await query(db,'DELETE FROM account_characters WHERE id=? AND owner_id=? AND revision=?',
+            input.id,account,input.characterRevision).run();
+          if(!removed.meta.changes)return error('캐릭터가 이미 변경됐거나 이 계정에 없어요.',409);
+          return view();
+        }
+        const source=await query(db,'SELECT name,country,data FROM account_characters WHERE id=? AND owner_id=? AND revision=?',
+          input.id,account,input.characterRevision).first();
+        if(!source)return error('캐릭터가 이미 변경됐거나 이 계정에 없어요.',409);
+        const snapshot=JSON.parse(source.data);
+        const name=source.name.slice(0,31)+' (복제)';
+        snapshot.character.name=name;
+        const copied=await query(db,`INSERT INTO account_characters (id,owner_id,name,country,data,updated_at)
+          SELECT ?,?,?,?,?,? WHERE (SELECT COUNT(*) FROM account_characters WHERE owner_id=?)<?
+          AND EXISTS (SELECT 1 FROM account_characters WHERE id=? AND owner_id=? AND revision=?)`,
+          gameId(),account,name,source.country,JSON.stringify(snapshot),Date.now(),account,maxAccountCharacters,
+          input.id,account,input.characterRevision).run();
+        if(!copied.meta.changes)return error('캐릭터가 변경됐거나 계정 보관 한도에 도달했어요.',409);
+        return view();
       }
       case 'conceptToolImport': {
         if(gameActive(b)&&b.units[actor])gameFail('전투가 끝난 후 파일을 가져올 수 있어요.');

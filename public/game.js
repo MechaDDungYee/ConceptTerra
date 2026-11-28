@@ -115,10 +115,10 @@ function searchableSelect(label,control){
   return box;
 }
 function fillStackSelect(control,value){
-  const names=new Set([...Object.keys(basicStacks),...Object.keys(conceptStacks),...(state.profile.customStacks||[]),...(state.profile.stackNames||[])]);
+  const names=new Set([...Object.keys(basicStacks),...Object.keys(conceptStacks),...(state.profile.customStacks||[])]);
   if(value)names.add(value);
   control.replaceChildren(el('option','중첩 선택',{value:''}),
-    ...[...names].map(name=>el('option',Object.hasOwn(basicStacks,name)?name+(basicStacks[name].sub?' · 기본 부 키워드':' · 기본'):Object.hasOwn(conceptStacks,name)?name+' · 개념물':name,{value:name})));
+    ...[...names].map(name=>el('option',Object.hasOwn(basicStacks,name)?name+(basicStacks[name].sub?' · 기본 부 키워드':' · 주 키워드'):Object.hasOwn(conceptStacks,name)?name+' · 개념물':name,{value:name})));
   control.value=value||'';
   selectSearches.get(control)?.();
 }
@@ -141,8 +141,8 @@ function updateStackControls(){
 function fillStackTraitSelect(control){
   const value=control.value;
   control.replaceChildren(el('option','효과를 편집할 중첩 선택',{value:''}),
-    ...[...new Set([...Object.keys(blockStackDefaults),...(state.profile.customStacks||[])])].map(name=>el('option',name,{value:name})));
-  control.value=value;
+    ...(state.profile.customStacks||[]).map(name=>el('option',name,{value:name})));
+  control.value=state.profile.customStacks?.includes(value)?value:'';
 }
 function stackGainFields(values={}){
   const limits=el('details',undefined,{class:'stack-gain-limits'});
@@ -1409,7 +1409,7 @@ function renderCardFace(preview,card,ownerStacks){
   const description=el('div',undefined,{class:'forge-description',tabindex:0,role:'region','aria-label':'카드 설명'});
   const custom=ownerStacks??Object.fromEntries((state.profile?.stackTraits||[]).map(trait=>[trait.name,trait]));
   const definitions=new Map(Object.entries({...encounterKeywordTraits,...basicStacks,...conceptStacks,...blockStackDefaults,...cardBodyKeywordTraits(card.id),...custom,...card.keywordDefinitions,
-    ...(card.concept?conceptStacks:{})}));
+    ...(card.concept?conceptStacks:{}),'출혈':blockStackDefaults['출혈']}));
   const references=new Set(rows.flatMap(effectStackNames));
   const matches=cardKeywordPattern([...definitions.keys(),...references]);
   const inline=(node,text)=>{

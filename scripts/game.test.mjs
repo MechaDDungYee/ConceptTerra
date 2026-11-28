@@ -3143,6 +3143,9 @@ test('indulgence always attempts mind recovery and grants the bonus only when al
 
 test('each attack hit triggers bleeding, and turn end only reduces count',async()=>{
   const f=await fixture();
+  const exported=await f.send(f.endpoint,{action:'stackExport',name:'출혈'},f.host.cookie);
+  const edited={...exported.body.stacks[0],holdCount:1,effects:[]};
+  await f.act('stackImport',{file:{...exported.body,stacks:[edited]}});
   await f.act('card',{card:{name:'출혈 검증',role:'normal',hitPowers:['1','1'],range:'1~4',target:1,effects:[
     {kind:'stack',when:'use',tag:'출혈',to:'self',amount:1,stackAxes:true,axisPower:5,axisCount:2},
     {kind:'stack',when:'use',tag:'심상 출혈',to:'self',amount:1,stackAxes:true,axisPower:4,axisCount:2}

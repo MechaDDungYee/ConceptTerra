@@ -565,11 +565,14 @@ function gamePassiveEvent(b,actor,when,target=null,event={},only=null){
   }
   return event;
 }
+const gameBlockStackDefinition=(unit,name)=>name==='출혈'?blockStackDefaults[name]:
+  unit.stackDefinitions?.[name]||blockStackDefaults[name];
 function gameStackTraits(unit){
   const traits={...unit.stackTraits};
   for(const [name,definition] of Object.entries(blockStackDefaults)){
     if(!unit.stacks[name]&&!stackPotency(unit,name))continue;
-    traits[name]=unit.stackDefinitions?.[name]?migrateBlockStackTrait(unit.stackDefinitions[name]):definition;
+    const selected=gameBlockStackDefinition(unit,name);
+    traits[name]=selected===definition?definition:migrateBlockStackTrait(selected);
   }
   return traits;
 }
@@ -4030,7 +4033,7 @@ function gameCardKeywordDefinitions(card,traits,manager){
   const references=new Set(rows.flatMap(effectStackNames));
   const text=[visible.notes,visible.flavor,...(visible.hitFlavors||[]),...(visible.publicHints||[]),
     ...rows.flatMap(effect=>[effect.publicLabel,effect.flavor])].filter(Boolean);
-  return Object.fromEntries(traits.filter(trait=>references.has(trait.name)||text.some(line=>line.includes(trait.name)))
+  return Object.fromEntries(traits.filter(trait=>trait.name!=='출혈'&&(references.has(trait.name)||text.some(line=>line.includes(trait.name))))
     .map(trait=>[trait.name,trait]));
 }
 function gameCardPreview(card,tier,unit,manager){
@@ -4613,7 +4616,8 @@ function gameTakeStacks(unit,tag,count){
 function gameGrantStacks(b,unit,effect,amount,trait,sourceRuns,dealer){
   const tag=effect.tag;
   const independent=effect.stackAxes;
-  const builtin=Object.hasOwn(blockStackDefaults,tag)?unit.stackDefinitions?.[tag]||blockStackDefaults[tag]:null;
+  const builtin=Object.hasOwn(blockStackDefaults,tag)?gameBlockStackDefinition(unit,tag):null;
+  if(tag==='출혈')trait=builtin;
   const definitions=builtin?[builtin]:[trait,unit.stackTraits?.[tag],unit.stackDefinitions?.[tag]];
   const cap=Math.min(effect.stackCap??maxStatusStacks,(builtin?undefined:!basicStacks[tag]?.sub?basicStacks[tag]?.cap:trait?.cap)??maxStatusStacks,
     ...definitions.map(entry=>Math.min(entry?.cap??maxStatusStacks,entry?.holdCount??maxStatusStacks)));

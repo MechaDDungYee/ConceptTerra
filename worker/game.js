@@ -2,7 +2,7 @@ import {gridCanAimTile,gridIndex,gridValid, gridSize, gridTileGroups, gridDistan
 import {displacementOrigins} from '../public/rules.js';
 import {battleVisualLimits} from '../public/rules.js';
 import {conceptToolFileFormat} from '../public/rules.js';
-import {innatePassiveDefaults,migrateHanPassives,passiveCombatEvents,blockStackDefaults,migrateBlockStackTrait,normalizeDamageTiming,pendingDamageResources,pendingDamageTypes} from '../public/rules.js';
+import {innatePassiveDefaults,migrateHanPassives,passiveCombatEvents,blockStackDefaults,migrateBlockStackTrait,normalizeDamageTiming,pendingDamageResources,pendingDamageTypes,damageFilterTimings} from '../public/rules.js';
 import {enemyCardNotes,enemyPassiveNotes,enemyPassiveLists} from './enemy-intel.js';
 import {statNames,statCheckValue,stackClasses,stackClassScanMetrics,combatScanConditions,combatScanResults,damageRecordDirections,damageRecordResources,damageRecordPeriods,damageMemoryModes,maxDamageRecord,maxDamageMemoryName,stackClassification,battleMusicTracks,battleMusicForEncounter,instantMoveModes,instantMoveDirections,instantMoveOffsets,instantMoveAnchors,instantMoveOrders,instantMoveStackTests,instantMoveStackMetrics,maxInstantMove,maxPortraitDataLength,maxConceptTools,keywordOwnedZones,keywordScanModes,keywordScanPeriods,stackScanScopes,stackScanMetrics,stackGainLimits,stackGainLimitMax,durationPolicies,durationPolicyKinds,maxDurationCap,shieldGrantEffects,shieldStackModes,locationTags,locationTagAliases,revealThresholds,trainReturnMind,baseHp,characterCombatStats,lifeStealDamageTypes,lifeStealVictims,lifeStealHealers,lifeStealDamageResources,lifeStealBases,lifeStealShieldModes,lifeStealRecoveryResources,shieldConversionOutputs,damageConversionFormulaModes,damageConversionUnits,stackRatioBases,stackRatioEffects,effectNumberBounds,conceptStacks,basicStacks,planningTimings,cardZoneTimings,zoneCardFilters,zoneOwnerFilters,heldStackEffectKinds,hitTargetModes, hitResultTests, flowGates, maxGateInputs, maxGateTests, maxCustomStacks, maxStackNameLength, effectStackNames, effectCardReferences, mapEffectCardReferences, maxFlowDepth, maxFlowRepeat, maxFlowActivations, maxExpressionDepth, maxMathTerms, maxMathParts, flowMathTerms, flowArithmetic, flowComparisons, flowStats, flagConditions, replacementConditions, maxPassives, maxPassiveEffects, passiveRoundTimings, passiveEffectKinds, passiveTimingsFor, baseActions, maxActions, statuses, effects, effectSettings, temptationLimit, temptationStrain, mentalCrisisThreshold, awakeningPower, crisisRecovery, signedEffects, percentageDefaults, ratioEffects, effectRatioBases, configurableRatioEffects, ratioBasisAvailable, maxStatusRounds, healthBases, healthRatioEffects, maxDeferralRounds, applyPowerRatio, effectRecipients, diceConditions, diceConditionTimings, maxDiceTotal, effectConditions, maxStatusStacks, maxStackPotency, stackPotency, maxCollectiveStackConsume, bossDamageModifiers, stackGrantEffects, stackConsumeAmounts, stackConsumeScopes, stackConsumePriorities, taggedEffects, discardCosts, resourceCosts, resourceScales, teamEffects, copyEffects, unnumberedEffects, stagedPowerEffects, stagedPowerTimings, amplifyHitTargets, effectLimitPeriods, maxEffectActivations, timings, maxCardHits, maxCardEffects, hitEffectTimings, cardHitPowers, maxOverloadCost, defaultOverloadCost, roles, cardStates, cardState, crisisRounds, crisisVows, artForms, artPoses, effectiveCardCost, applauseAttack, cardUsable, deckSize, deckCopyLimit, cardFileFormat, passiveFileFormat, characterFileFormat, parsePower, mentalPower} from '../public/rules.js';
 
@@ -217,7 +217,7 @@ function gameCard(input,id=gameId(),owned=[],passive=false,stack=false) {
     const row=normalizeDamageTiming(inputEffect);
     const pendingResource=row?.pendingResource||'any',pendingType=row?.pendingType||'any';
     const pendingKeyword=gameText(row?.pendingKeyword,maxStackNameLength);
-    if(row?.when==='beforeDamage'&&(!Object.hasOwn(pendingDamageResources,pendingResource)||
+    if(damageFilterTimings.includes(row?.when)&&(!Object.hasOwn(pendingDamageResources,pendingResource)||
       !Object.hasOwn(pendingDamageTypes,pendingType)||Object.hasOwn(Object.prototype,pendingKeyword)))
       gameFail('피해 적용 직전의 조건을 확인하세요.');
     if (!row || !Object.hasOwn(effects,row.kind) || !Object.hasOwn(timings,row.when) || !Object.hasOwn(effectRecipients,row.to)) gameFail('효과 항목을 확인하세요.');
@@ -442,7 +442,7 @@ function gameCard(input,id=gameId(),owned=[],passive=false,stack=false) {
       !['self','target','recipient'].includes(damageFrom)))gameFail('저장할 피해 기록 이름과 방식을 확인하세요.');
     const damageRead=row.kind==='saveDamageRecord'?gameDamageRead(row.damageRead,false):null;
     const recipientKeyword=row.to==='keywordHolders'?gameFlowTest({...row.recipientKeyword,type:'condition',condition:'keywordOwned'},row,id,owned):null;
-    return {...axisOptions,...(row.when==='beforeDamage'?{pendingResource,pendingType,...(pendingKeyword?{pendingKeyword}:{})}:{}),...(recipientScan?{recipientScan}:{}),...(combatCondition?{conditionScan:combatCondition}:{}),...(damageRead?{damageRead,damageMode,damageName,damageFrom}:{}),...(ratioStackTag?{ratioStackTag}:{}),...(independent?{stackAxes:true,...(axisPower!=null?{axisPower}:{}),...(axisCount!=null?{axisCount}:{})}:{}),...(recipientKeyword?{recipientKeyword}:{}),...settings,...gainLimits,...(limitGroup?{limitGroup}:{}),...gameVisibility(row),...(Object.keys(numberExprs).length?{numberExprs}:{}),...(gameText(row.flavor,180)?{flavor:gameText(row.flavor,180)}:{}),...(flow.length?{flow}:{}),...(amountExpr?{amountExpr}:{}),...(ratioBasis?{ratioBasis}:{}),...(dotRounds!=null?{dotRounds}:{}),kind:row.kind,when:row.when,amount,to:row.to,tag,condition,threshold:gameInt(row.threshold,1,diceCondition?maxDiceTotal:100)?row.threshold:1,
+    return {...axisOptions,...(damageFilterTimings.includes(row.when)?{pendingResource,pendingType,...(pendingKeyword?{pendingKeyword}:{})}:{}),...(recipientScan?{recipientScan}:{}),...(combatCondition?{conditionScan:combatCondition}:{}),...(damageRead?{damageRead,damageMode,damageName,damageFrom}:{}),...(ratioStackTag?{ratioStackTag}:{}),...(independent?{stackAxes:true,...(axisPower!=null?{axisPower}:{}),...(axisCount!=null?{axisCount}:{})}:{}),...(recipientKeyword?{recipientKeyword}:{}),...settings,...gainLimits,...(limitGroup?{limitGroup}:{}),...gameVisibility(row),...(Object.keys(numberExprs).length?{numberExprs}:{}),...(gameText(row.flavor,180)?{flavor:gameText(row.flavor,180)}:{}),...(flow.length?{flow}:{}),...(amountExpr?{amountExpr}:{}),...(ratioBasis?{ratioBasis}:{}),...(dotRounds!=null?{dotRounds}:{}),kind:row.kind,when:row.when,amount,to:row.to,tag,condition,threshold:gameInt(row.threshold,1,diceCondition?maxDiceTotal:100)?row.threshold:1,
       ...(grantsShield?{shieldDuration,shieldCap,stackMode,...(shieldSource?{shieldSource}:{}),
         ...(row.refreshDuration===false?{refreshDuration:false}:{})}:{}),
       ...(durationPolicy!=='default'?{durationPolicy}:{}),...(durationCap?{durationCap}:{}),
@@ -2663,7 +2663,7 @@ function gameMental(b,u,delta,unmodified=false,damage=null) {
     if(!delta)return 0;
   }
   if(damage&&delta<0){
-    const event=gameBeforeDamage(b,u,damage.actor,-delta,'mind',damage.origin);
+    const event=gameDamageEvent(b,u,damage.actor,'beforeDamage',-delta,'mind',damage.origin);
     delta=-event.damage;
     if(!delta)return 0;
   }
@@ -2936,7 +2936,7 @@ function gameDamage(b,u,amount,actor,piercing=false,attack=false,fixedDamage=fal
   let actual=Math.min(u.hp,healthDamage);
   if(u.damageStasis?.until>b.round)actual=0;
   else if(actual>0){
-    const event=gameBeforeDamage(b,u,actor,healthDamage,'hp',{...origin,piercing,fixed:fixedDamage});
+    const event=gameDamageEvent(b,u,actor,'beforeDamage',healthDamage,'hp',{...origin,piercing,fixed:fixedDamage});
     event.damage=Math.min(u.hp,event.damage);
     if(event.damage>=u.hp)gamePassiveEvent(b,u,'lethalHealthDamage',actor,event);
     actual=event.damage;
@@ -2950,9 +2950,7 @@ function gameDamage(b,u,amount,actor,piercing=false,attack=false,fixedDamage=fal
   if(gameBrightSafe(b,u)&&u.id!=='conceptDawn'||gameIsBright(b)&&u.enemy&&b.encounter.stage<3&&b.encounter.holder&&gameAlive(b.units[b.encounter.holder]))
     actual=Math.min(actual,u.hp-1);
   u.hp-=actual;
-  if(actual&&origin.bleeding){
-    gamePassiveEvent(b,u,'bleedHealthDamage',actor,{damage:actual});
-  }
+  if(actual)gameDamageEvent(b,u,actor,'afterDamage',actual,'hp',{...origin,piercing,fixed:fixedDamage});
   if(u.hp===0&&hostile){
     gamePassiveEvent(b,actor,'enemyDefeated',u);
     gamePassiveEvent(b,actor,'enemyStopped',u);
@@ -3014,9 +3012,9 @@ function gameDamage(b,u,amount,actor,piercing=false,attack=false,fixedDamage=fal
   }
   return actual;
 }
-function gameBeforeDamage(b,victim,actor,damage,resource,origin){
+function gameDamageEvent(b,victim,actor,when,damage,resource,origin){
   const keyword=origin.keyword||(origin.bleeding?'출혈':'');
-  return gamePassiveEvent(b,victim,'beforeDamage',actor,{damage,resource,
+  return gamePassiveEvent(b,victim,when,actor,{damage,resource,
     kind:origin.kind,ongoing:origin.ongoing,piercing:origin.piercing,fixed:origin.fixed,
     keyword,actionCard:origin.actionCard});
 }
@@ -3037,6 +3035,7 @@ function gamePendingDamageMatches(effect,event){
 function gameMentalDamage(b,victim,amount,actor,origin){
   if(victim.enemy||victim.collapsed||!gameAlive(victim)||amount<=0)return 0;
   const actual=Math.max(0,-gameMental(b,victim,-amount,false,{actor,origin}));
+  if(actual)gameDamageEvent(b,victim,actor,'afterDamage',actual,'mind',origin);
   gameDamageLedger(b,actor,victim,{mind:actual});
   gameTriggerLifeSteal(b,victim,{actual,raw:amount,resource:'mind'},actor,origin);
   return actual;
@@ -5299,7 +5298,7 @@ function gameApplyVisibleEffect(b,ctx,when,target,depth,effect,u,applied,consume
   if(effect.kind==='bossDamage'&&(!gameBoss(u)||u.enemy===actor.enemy))return;
   if(effect.kind==='replayHit'&&(ctx.replayingHit||ctx.hitRepeat))return;
   if(effect.kind==='amplifyHit'&&(!ctx.hitAmplifiers||ctx.replayingHit))return;
-  if(when==='beforeDamage'&&!gamePendingDamageMatches(effect,ctx.combatEvent))return;
+  if(damageFilterTimings.includes(when)&&!gamePendingDamageMatches(effect,ctx.combatEvent))return;
   if(!gameEffectCondition(b,ctx,u,effect,target,effect.when))return;
   const limit=effect.limit;
   const key=limit?card.id+':'+(effect.limitGroup?'group:'+effect.limitGroup+':'+limit.period:card.effects.indexOf(sourceEffect.flowSource||sourceEffect)):null;

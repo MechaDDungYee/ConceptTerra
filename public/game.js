@@ -3,7 +3,7 @@ import {blockWorkspace,describeFlow,describeValue,damageRecordEditor,combatScanE
 import {bindBattleBoardControls} from './battle-camera.js';
 import {accountPanel} from './account.js';
 import {conceptToolFileFormat} from './rules.js';
-import {blockStackDefaults,passiveCombatEvents,normalizeDamageTiming,pendingDamageResources,pendingDamageTypes} from './rules.js';
+import {blockStackDefaults,passiveCombatEvents,normalizeDamageTiming,pendingDamageResources,pendingDamageTypes,damageFilterTimings} from './rules.js';
 import {cardBodyKeywordTraits,cardKeywordPattern,encounterKeywordTraits,explainCardEffect} from './effect-help.js';
 import {battleVisualLimits,displacementOrigins,stackClassification} from './rules.js';
 import {gridCanAimTile,gridSize,gridValid,gridTileGroups,gridPoint,gridPaths,gridTravelCost,gridLineOfSight,gridCardInRange,gridCardHasReach,gridCardRangeLabel,gridTargetLimit,gridSplashTargets,gridShapeAt,rangeShapes,maxRangeX,maxRangeY,customRangeRadius,maxRangeRadius,gridRangeAt,collapseTargets} from './grid.js';
@@ -677,7 +677,7 @@ function effectSentence(e,extra=[]){
 }
 function effectConditionText(e,extra=[]){
   let flow=describeFlow(e.flow);
-  if(e.when==='beforeDamage'){
+  if(damageFilterTimings.includes(e.when)){
     const filters=[e.pendingResource&&e.pendingResource!=='any'?pendingDamageResources[e.pendingResource]:'',
       e.pendingType&&e.pendingType!=='any'?pendingDamageTypes[e.pendingType]:'',e.pendingKeyword].filter(Boolean);
     if(filters.length)flow+='['+filters.join(' · ')+'] ';
@@ -780,7 +780,7 @@ function readEffect(row){
     delete effect.durationCap;
   }
   if(!effect.durationCap)delete effect.durationCap;
-  if(effect.when!=='beforeDamage'){
+  if(!damageFilterTimings.includes(effect.when)){
     delete effect.pendingResource;delete effect.pendingType;delete effect.pendingKeyword;
   }
   if(!cardZoneTimings.includes(effect.when)){
@@ -1101,7 +1101,7 @@ function effectRow(row,refresh,scoped,passive,stack,mindKind){
   if(isCost){when.disabled=true;condition.disabled=true;}
   if(staged||amplify||isCost||row.kind==='replayHit'||copyEffects.includes(row.kind)||teamEffects.includes(row.kind))to.disabled=true;
   const show=()=>{
-    damageFilters.hidden=when.value!=='beforeDamage';
+    damageFilters.hidden=!damageFilterTimings.includes(when.value);
     syncMoveFields();
     const timed=grantsShield||durationPolicyKinds.includes(row.kind)||!passive&&!scoped&&['struck','hurt'].includes(when.value);
     durationPolicyField.hidden=durationCapField.hidden=!timed;

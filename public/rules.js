@@ -587,16 +587,18 @@ export const zoneCardFilters={same:'이 카드',other:'이 카드 이외의 카�
 export const zoneOwnerFilters={self:'자신',ally:'아군 (자신 제외)',party:'자신 또는 아군',enemy:'적',other:'자신을 제외한 전원',any:'누구든',named:'이름으로 지정한 캐릭터'};
 export const passiveCombatEvents={
   hitUsed:'개별 타격 사용 시',firstTurn:'전투 첫 턴 시작 시',actionRestored:'행동 불가 해제 시',
-  basicAttackHit:'기본 공격 적중 시',bleedHealthDamage:'출혈로 체력 피해를 받은 후',
+  basicAttackHit:'기본 공격 적중 시',
   enemyDefeated:'적 처치 시',enemyStopped:'적을 처치하거나 행동 불가로 만들었을 때',
-  beforeDamage:'피해 적용 직전',
+  beforeDamage:'피해 적용 직전',afterDamage:'피해 적용 후',
   lethalHealthDamage:'치명 체력 피해 적용 직전',stasisEnded:'체력 고정 종료 시',
   beforeStackGrant:'카드로 상대에게 중첩을 부여하기 직전'
 };
 Object.assign(timings,passiveCombatEvents);
 export const pendingDamageResources={any:'체력·정신력',hp:'체력',mind:'정신력'};
 export const pendingDamageTypes={...lifeStealDamageTypes,fixed:'고정 피해',piercing:'보호막 관통 피해',piercingFixed:'보호막 관통 고정 피해'};
+export const damageFilterTimings=['beforeDamage','afterDamage'];
 export function normalizeDamageTiming(effect){
+  if(effect?.when==='bleedHealthDamage')return {...effect,when:'afterDamage',pendingResource:'hp',pendingKeyword:'출혈'};
   if(effect?.when!=='beforeHealthDamage'&&effect?.when!=='beforeBleedHealthDamage')return effect;
   return {...effect,when:'beforeDamage',pendingResource:'hp',
     ...(effect.when==='beforeBleedHealthDamage'?{pendingKeyword:'출혈'}:{})};
@@ -768,9 +770,10 @@ export function migrateHanPassives(passive){
         math('multiply',stat('selfLostHp'),number(100)),math('multiply',stat('selfMaxHp'),number(opening.lostStep)))))});
     const instinct=settings('instinct');
     if(instinct){
-      const gain=(when,amount,flow)=>add(when,'stack',amount,{tag:'본능',stackTurnCount:instinct.turnCap,...(flow?{flow}:{})});
+      const gain=(when,amount,flow)=>add(when,'stack',amount,{tag:'본능',stackTurnCount:instinct.turnCap,
+        ...(when==='afterDamage'?{pendingResource:'hp',pendingKeyword:'출혈'}:{}),...(flow?{flow}:{})});
       gain('clash',instinct.clash);
-      for(const [when,amount] of [['basicAttackHit',instinct.hit],['bleedHealthDamage',instinct.bleed]]){
+      for(const [when,amount] of [['basicAttackHit',instinct.hit],['afterDamage',instinct.bleed]]){
         const low=compare('lt',stat('selfHp'),math('multiply',stat('selfMaxHp'),{type:'percent',value:instinct.hp}));
         gain(when,amount+instinct.bonus,branch(1,low));
         gain(when,amount,branch(1,low,'else'));

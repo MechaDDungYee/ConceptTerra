@@ -3098,6 +3098,8 @@ test('legacy passives migrate to standard blocks and preserve editable expressio
   assert.ok(!passive.effects.some(row=>row.when==='battleStart'));
   const floor=passive.effects.find(row=>row.kind==='damageFloor');
   assert.deepEqual([floor.when,floor.pendingResource,floor.pendingKeyword,floor.amountExpr.value],['beforeDamage','hp','출혈',5]);
+  assert.equal(passive.effects.filter(row=>row.when==='afterDamage'&&row.pendingResource==='hp'&&
+    row.pendingKeyword==='출혈'&&row.tag==='본능').length,2);
   assert.equal(passive.effects.find(row=>row.when==='clash').kind,'stack');
   assert.equal(passive.effects.find(row=>row.when==='firstTurn'&&row.tag==='출혈').axisCount,6);
   const effects=passive.effects.map(row=>row.when==='firstTurn'&&row.tag==='출혈'?

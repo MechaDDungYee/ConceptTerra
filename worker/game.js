@@ -4783,6 +4783,12 @@ function gameForceKeyword(b,ctx,holder,effect,count){
         if(when==='hit'&&target)gameTriggerHit(b,reaction,target);
         else gameTriggers(b,reaction,when,target);
       }
+      if(effect.keywordTriggerSpend>0&&holder.stacks[tag]>0){
+        const left=Math.max(0,holder.stacks[tag]-effect.keywordTriggerSpend);
+        if(!left)gameWriteStacks(holder,tag,[]);
+        else if(gameStackTraits(holder)[tag]?.stackAxesMode==='count')gameTakeStacks(holder,tag,effect.keywordTriggerSpend);
+        else gameSetStackAxes(holder,tag,left,stackPotency(holder,tag),gameStackRuns(holder,tag)[0]?.dealer);
+      }
     }
   } finally {
     chain.active.delete(key);

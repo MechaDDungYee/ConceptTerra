@@ -627,6 +627,8 @@ function effectSentence(e,extra=[]){
   if(e.kind==='triggerKeyword'){
     return (target||'대상')+'의 '+(e.tag||'지정 키워드')+' · '+
       keywordTriggerTimings[e.keywordTriggerWhen||'turnEnd']+' 효과 '+number+'회 강제 발동'+
+      (e.numberExprs?.keywordTriggerSpend||e.keywordTriggerSpend?' · 1회당 횟수 '+(e.numberExprs?.keywordTriggerSpend?
+        describeValue(e.numberExprs.keywordTriggerSpend):e.keywordTriggerSpend)+' 즉시 차감':'')+
       (e.limit?' · '+effectLimitPeriods[e.limit.period]+' '+e.limit.count+'회':'');
   }
   const fixed=e.kind==='copyFixed'?effectCards(extra).find(c=>c.id===e.copyId)?.name:null;
@@ -912,7 +914,7 @@ function effectRow(row,refresh,scoped,passive,stack,mindKind){
   const keywordTriggerFields=row.kind==='triggerKeyword'?[
     field('실행할 키워드 이벤트',select('keywordTriggerWhen',Object.entries(keywordTriggerTimings),row.keywordTriggerWhen||'turnEnd')),
     field('키워드 효과의 상대',select('keywordTriggerTarget',Object.entries(keywordTriggerTargets),row.keywordTriggerTarget||'source')),
-    note('키워드가 해당 이벤트에 연결한 효과만 실행해요. 예를 들어 출혈의 개별 타격 사용 효과를 강제하면 피해만 발생해요.')
+    note('지정한 이벤트의 효과만 실행해요. 차감량을 설정하면 발동 직후마다 횟수를 줄이고, 남은 중첩이 없으면 반복을 멈춰요.')
   ]:[];
   const moveFields=[];
   let syncMoveFields=()=>{};

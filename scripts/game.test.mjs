@@ -3325,7 +3325,7 @@ test('forced keyword activation repeats only the chosen event on the holder',asy
   await f.act('card',{card:{name:'강제 발동 검증',role:'normal',hitPowers:['1','1','1','1'],range:'1~4',target:1,effects:[
     {kind:'stack',when:'hit',hitIndex:1,to:'target',tag:'출혈',amount:1,stackAxes:true,axisPower:5,axisCount:4},
     {kind:'stack',when:'hit',hitIndex:1,to:'target',tag:'강제 발동 표식',amount:1},
-    {kind:'triggerKeyword',when:'hit',hitIndex:4,to:'target',tag:'출혈',keywordTriggerWhen:'hitUsed',amount:3},
+    {kind:'triggerKeyword',when:'hit',hitIndex:4,to:'target',tag:'출혈',keywordTriggerWhen:'hitUsed',amount:3,keywordTriggerSpend:1},
     {kind:'triggerKeyword',when:'hit',hitIndex:4,to:'target',tag:'강제 발동 표식',keywordTriggerWhen:'hitUsed',
       keywordTriggerTarget:'source',amount:2,amountExpr:{type:'stat',stat:'rank'}}
   ]}});
@@ -3338,7 +3338,7 @@ test('forced keyword activation repeats only the chosen event on the holder',asy
   await f.act('plan',{card:id,targets:['enemy']});
   await f.act('round');
   assert.equal(livingForm(f,'enemy').hp,81);
-  assert.equal(livingForm(f,'enemy').stacks['출혈'],3);
+  assert.equal(livingForm(f,'enemy').stacks['출혈'],0);
   assert.equal(f.state.battle.log.filter(line=>line.includes('출혈 강제 발동')).length,3);
   assert.equal(livingForm(f).stacks['발동 결과'],4);
 });

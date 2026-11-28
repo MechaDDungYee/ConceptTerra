@@ -242,6 +242,7 @@ export const instantMoveStackTests={any:'중첩 필터 없음',present:'보유 �
 export const instantMoveStackMetrics={count:'횟수',power:'위력 합계'};
 export const maxInstantMove=12;
 export const effectSettings = {
+  triggerKeyword:{keywordTriggerSpend:['발동 1회당 차감할 중첩 횟수',0,0,999]},
   damageStasis:{guardRounds:['피해 무효화 라운드 수',1,1,20]},
   adjustStackGrant:{
     powerDelta:['위력 보정',0,-39960,39960],

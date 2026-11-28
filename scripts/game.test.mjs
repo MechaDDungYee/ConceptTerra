@@ -51,6 +51,22 @@ test('a saved collection follows the browser into a new room and the exact deck 
   assert.equal(other.body.profile.deck.length,10);
 });
 
+test('cards save and execute more than 64 effect blocks',async()=>{
+  const f=await fixture();
+  const effects=Array.from({length:70},()=>({kind:'mind',when:'use',to:'self',amount:1}));
+  await f.act('card',{card:{name:'Many effects',power:'0',role:'normal',range:'0',target:'self',effects}});
+  const card=f.state.profile.cards[0];
+  assert.equal(card.effects.length,70);
+  await f.act('start',{solo:true,bots:0});
+  configureBattle(f,(b,self)=>{
+    Object.assign(self,{hand:[card.id],mind:0});
+    b.units.enemy.blockedRounds=1;
+  });
+  await f.act('plan',{card:card.id,targets:[]});
+  await f.act('round');
+  assert.ok(livingForm(f).mind>=70);
+});
+
 test('planning events apply once at resolution and a marked card spends its mark on use',async()=>{
   const f=await fixture();
   await f.act('card',{card:{name:'표식 카드',power:'0',role:'normal',range:'0',target:'self',effects:[

@@ -487,7 +487,6 @@ export const maxOverloadCost=100;
 export const defaultOverloadCost=20;
 export const roles = {normal:'일반', chain:'연계', assist:'원호 공격', guard:'원호 방어', counter:'반격', evade:'회피', overload:'혹사'};
 export const maxCardHits = 8;
-export const maxCardEffects = 36;
 export const maxPassives = 8;
 export const maxConceptTools = 10;
 export const stackScanScopes={self:'자신',allies:'다른 아군',party:'아군 전체(자신 포함)',enemies:'적',everyone:'전장 전체',targets:'현재 카드의 대상들',named:'이름으로 지정한 유닛들'};

@@ -2,7 +2,7 @@ import {gridCanAimTile,gridIndex,gridValid, gridSize, gridTileGroups, gridDistan
 import {displacementOrigins} from '../public/rules.js';
 import {battleVisualLimits} from '../public/rules.js';
 import {conceptToolFileFormat} from '../public/rules.js';
-import {innatePassiveDefaults,migrateHanPassives,passiveCombatEvents,blockStackDefaults,migrateBlockStackTrait,normalizeDamageTiming,pendingDamageResources,pendingDamageTypes,damageFilterTimings,normalizeStackGrantAdjustment,stackGrantAdjustModes} from '../public/rules.js';
+import {innatePassiveDefaults,migrateHanPassives,passiveCombatEvents,blockStackDefaults,migrateBlockStackTrait,normalizeDamageTiming,pendingDamageResources,pendingDamageTypes,damageFilterTimings,normalizeStackGrantAdjustment,stackGrantAdjustModes,stackGrantSources,stackGrantRecipients} from '../public/rules.js';
 import {enemyCardNotes,enemyPassiveNotes,enemyPassiveLists} from './enemy-intel.js';
 import {statNames,statCheckValue,stackClasses,stackClassScanMetrics,combatScanConditions,combatScanResults,damageRecordDirections,damageRecordResources,damageRecordPeriods,damageMemoryModes,maxDamageRecord,maxDamageMemoryName,stackClassification,battleMusicTracks,battleMusicForEncounter,instantMoveModes,instantMoveDirections,instantMoveOffsets,instantMoveAnchors,instantMoveOrders,instantMoveStackTests,instantMoveStackMetrics,maxInstantMove,maxPortraitDataLength,maxConceptTools,keywordOwnedZones,keywordScanModes,keywordScanPeriods,stackScanScopes,stackScanMetrics,stackGainLimits,stackGainLimitMax,durationPolicies,durationPolicyKinds,maxDurationCap,shieldGrantEffects,shieldStackModes,locationTags,locationTagAliases,revealThresholds,trainReturnMind,baseHp,characterCombatStats,lifeStealDamageTypes,lifeStealVictims,lifeStealHealers,lifeStealDamageResources,lifeStealBases,lifeStealShieldModes,lifeStealRecoveryResources,shieldConversionOutputs,damageConversionFormulaModes,damageConversionUnits,stackRatioBases,stackRatioEffects,effectNumberBounds,conceptStacks,basicStacks,planningTimings,cardZoneTimings,zoneCardFilters,zoneOwnerFilters,heldStackEffectKinds,hitTargetModes, hitResultTests, flowGates, maxGateInputs, maxGateTests, maxCustomStacks, maxStackNameLength, effectStackNames, effectCardReferences, mapEffectCardReferences, maxFlowDepth, maxFlowRepeat, maxFlowActivations, maxExpressionDepth, maxMathTerms, maxMathParts, flowMathTerms, flowArithmetic, flowComparisons, flowStats, flagConditions, replacementConditions, maxPassives, maxPassiveEffects, passiveRoundTimings, passiveEffectKinds, passiveTimingsFor, baseActions, maxActions, statuses, effects, effectSettings, temptationLimit, temptationStrain, mentalCrisisThreshold, awakeningPower, crisisRecovery, signedEffects, percentageDefaults, ratioEffects, effectRatioBases, configurableRatioEffects, ratioBasisAvailable, maxStatusRounds, healthBases, healthRatioEffects, maxDeferralRounds, applyPowerRatio, effectRecipients, diceConditions, diceConditionTimings, maxDiceTotal, effectConditions, maxStatusStacks, maxStackPotency, stackPotency, maxCollectiveStackConsume, bossDamageModifiers, stackGrantEffects, stackConsumeAmounts, stackConsumeScopes, stackConsumePriorities, taggedEffects, discardCosts, resourceCosts, resourceScales, teamEffects, copyEffects, unnumberedEffects, stagedPowerEffects, stagedPowerTimings, amplifyHitTargets, effectLimitPeriods, maxEffectActivations, timings, maxCardHits, maxCardEffects, hitEffectTimings, cardHitPowers, maxOverloadCost, defaultOverloadCost, roles, cardStates, cardState, crisisRounds, crisisVows, artForms, artPoses, effectiveCardCost, applauseAttack, cardUsable, deckSize, deckCopyLimit, cardFileFormat, passiveFileFormat, characterFileFormat, parsePower, mentalPower} from '../public/rules.js';
 
@@ -215,6 +215,11 @@ function gameCard(input,id=gameId(),owned=[],passive=false,stack=false) {
   }
   const entries=rows.map(inputEffect=>{
     const row=normalizeStackGrantAdjustment(normalizeDamageTiming(inputEffect));
+    const grantSource=row?.grantSource||'card',grantRecipient=row?.grantRecipient||'enemy';
+    const grantKeyword=gameText(row?.grantKeyword,maxStackNameLength);
+    if(row?.when==='beforeStackGrant'&&(!Object.hasOwn(stackGrantSources,grantSource)||
+      !Object.hasOwn(stackGrantRecipients,grantRecipient)||Object.hasOwn(Object.prototype,grantKeyword)))
+      gameFail('중첩 부여 직전의 출처와 대상을 확인하세요.');
     const pendingResource=row?.pendingResource||'any',pendingType=row?.pendingType||'any';
     const pendingKeyword=gameText(row?.pendingKeyword,maxStackNameLength);
     if(damageFilterTimings.includes(row?.when)&&(!Object.hasOwn(pendingDamageResources,pendingResource)||
@@ -449,7 +454,7 @@ function gameCard(input,id=gameId(),owned=[],passive=false,stack=false) {
       !['self','target','recipient'].includes(damageFrom)))gameFail('저장할 피해 기록 이름과 방식을 확인하세요.');
     const damageRead=row.kind==='saveDamageRecord'?gameDamageRead(row.damageRead,false):null;
     const recipientKeyword=row.to==='keywordHolders'?gameFlowTest({...row.recipientKeyword,type:'condition',condition:'keywordOwned'},row,id,owned):null;
-    return {...axisOptions,...(damageFilterTimings.includes(row.when)?{pendingResource,pendingType,...(pendingKeyword?{pendingKeyword}:{})}:{}),...(recipientScan?{recipientScan}:{}),...(combatCondition?{conditionScan:combatCondition}:{}),...(damageRead?{damageRead,damageMode,damageName,damageFrom}:{}),...(ratioStackTag?{ratioStackTag}:{}),...(independent?{stackAxes:true,...(axisPower!=null?{axisPower}:{}),...(axisCount!=null?{axisCount}:{})}:{}),...(recipientKeyword?{recipientKeyword}:{}),...settings,...gainLimits,...(limitGroup?{limitGroup}:{}),...gameVisibility(row),...(Object.keys(numberExprs).length?{numberExprs}:{}),...(gameText(row.flavor,180)?{flavor:gameText(row.flavor,180)}:{}),...(flow.length?{flow}:{}),...(amountExpr?{amountExpr}:{}),...(ratioBasis?{ratioBasis}:{}),...(dotRounds!=null?{dotRounds}:{}),kind:row.kind,when:row.when,amount,to:row.to,tag,condition,threshold:gameInt(row.threshold,1,diceCondition?maxDiceTotal:100)?row.threshold:1,
+    return {...axisOptions,...(row.when==='beforeStackGrant'?{grantSource,grantRecipient,...(grantKeyword?{grantKeyword}:{})}:{}),...(damageFilterTimings.includes(row.when)?{pendingResource,pendingType,...(pendingKeyword?{pendingKeyword}:{})}:{}),...(recipientScan?{recipientScan}:{}),...(combatCondition?{conditionScan:combatCondition}:{}),...(damageRead?{damageRead,damageMode,damageName,damageFrom}:{}),...(ratioStackTag?{ratioStackTag}:{}),...(independent?{stackAxes:true,...(axisPower!=null?{axisPower}:{}),...(axisCount!=null?{axisCount}:{})}:{}),...(recipientKeyword?{recipientKeyword}:{}),...settings,...gainLimits,...(limitGroup?{limitGroup}:{}),...gameVisibility(row),...(Object.keys(numberExprs).length?{numberExprs}:{}),...(gameText(row.flavor,180)?{flavor:gameText(row.flavor,180)}:{}),...(flow.length?{flow}:{}),...(amountExpr?{amountExpr}:{}),...(ratioBasis?{ratioBasis}:{}),...(dotRounds!=null?{dotRounds}:{}),kind:row.kind,when:row.when,amount,to:row.to,tag,condition,threshold:gameInt(row.threshold,1,diceCondition?maxDiceTotal:100)?row.threshold:1,
       ...(grantsShield?{shieldDuration,shieldCap,stackMode,...(shieldSource?{shieldSource}:{}),
         ...(row.refreshDuration===false?{refreshDuration:false}:{})}:{}),
       ...(durationPolicy!=='default'?{durationPolicy}:{}),...(durationCap?{durationCap}:{}),
@@ -4646,7 +4651,22 @@ function gameTakeStacks(unit,tag,count){
   if(taken.length)gameWriteStacks(unit,tag,remaining);
   return taken.reduce((total,run)=>total+run.count*run.power,0);
 }
-function gameGrantStacks(b,unit,effect,amount,trait,sourceRuns,dealer){
+function gameGrantStacks(b,unit,effect,amount,trait,sourceRuns,dealer,source){
+  const actor=source?.actor||b.units[dealer]||unit;
+  const card=source?.card;
+  if(amount>0&&gameAlive(actor)&&!b.activePassiveEvents?.has(actor.id+':beforeStackGrant')){
+    const tag=effect.tag;
+    const count=effect.stackAxes?effect.axisCount??(effect.axisPower&&!unit.stacks[tag]?1:0):amount;
+    const runs=sourceRuns?gameSplitStacks(sourceRuns,amount).taken:[{count:amount,power:1}];
+    const power=effect.stackAxes?effect.axisPower??(count&&!stackPotency(unit,tag)?1:0):
+      runs.reduce((sum,run)=>sum+run.count*Math.min(effect.stackPower??run.power,effect.stackPowerCap??maxStackPotency),0);
+    const event={tag,power,count,actionCard:card?.passive?source.actionCard:card,
+      source:card?.stackCount?'keyword':card?.passive?'passive':card?'card':source?.kind||'other',
+      keyword:card?.stackCount?card.name:source?.keyword,
+      recipient:actor===unit?'self':actor.enemy===unit.enemy?'ally':'enemy'};
+    if(power||count)gamePassiveEvent(b,actor,'beforeStackGrant',unit,event);
+    if(event.power!==power||event.count!==count)effect={...effect,stackAxes:true,axisPower:event.power,axisCount:event.count};
+  }
   const tag=effect.tag;
   const independent=effect.stackAxes;
   const builtin=Object.hasOwn(blockStackDefaults,tag)?gameBlockStackDefinition(unit,tag):null;
@@ -5297,7 +5317,13 @@ function gameApplyVisibleEffect(b,ctx,when,target,depth,effect,u,applied,consume
   if(effect.kind.startsWith('field:')){gameFieldEffect(b,ctx,u,effect.kind.slice(6));return;}
   if(effect.kind.startsWith('defense:')){gameDefenseEffect(b,ctx,u,effect.kind.slice(8));return;}
   if(effect.kind.startsWith('bright:')){gameBrightHit(b,ctx,u,effect.kind.slice(7));return;}
-  if(effect.kind==='adjustStackGrant'&&ctx.combatEvent?.tag!==effect.tag)return;
+  if(when==='beforeStackGrant'){
+    const event=ctx.combatEvent;
+    if(!event||effect.kind==='adjustStackGrant'&&event.tag!==effect.tag||
+      effect.grantSource!=='any'&&(effect.grantSource||'card')!==event.source||
+      effect.grantRecipient!=='any'&&(effect.grantRecipient||'enemy')!==event.recipient||
+      effect.grantKeyword&&effect.grantKeyword!==event.keyword)return;
+  }
   if(effect.kind==='giveCard'&&(u.enemy||!gameAlive(u)||!actor.library[effect.givenCardId]||u.hand.length>=12))return;
   if(stagedPowerEffects.includes(effect.kind)&&ctx.once.has(sourceEffect))return;
   if(effect.kind==='consume'&&!(u.stacks[effect.tag]>0)&&!((effect.stackAxes||effect.consumeAmount==='all')&&stackPotency(u,effect.tag)>0))return;
@@ -5781,14 +5807,9 @@ function gameApplyVisibleEffect(b,ctx,when,target,depth,effect,u,applied,consume
         break;
       }
       case 'stack': {
-        const power=effect.stackAxes?effect.axisPower??0:n*(effect.stackPower??1);
-        const count=effect.stackAxes?effect.axisCount??0:n;
-        const event={tag,power,count,actionCard:card};
-        if(actor.enemy!==u.enemy&&!card.passive)
-          gamePassiveEvent(b,actor,'beforeStackGrant',u,event);
-        const grant=event.power!==power||event.count!==count?
-          {...effect,stackAxes:true,axisPower:event.power,axisCount:event.count}:effect;
-        const gained=gameGrantStacks(b,u,grant,n,card.concept?gameConceptTraits[tag]:actor.stackDefinitions?.[tag]??gameConceptTraits[tag]??(basicStacks[tag]?.effects?{...basicStacks[tag],name:tag}:undefined),undefined,actor.id);
+        const trait=card.concept?gameConceptTraits[tag]:actor.stackDefinitions?.[tag]??gameConceptTraits[tag]??
+          (basicStacks[tag]?.effects?{...basicStacks[tag],name:tag}:undefined);
+        const gained=gameGrantStacks(b,u,effect,n,trait,undefined,actor.id,ctx);
         if(gained&&card.passive&&!card.stackCount)gamePassiveVisual(b,actor,card.name,'passive',tag+' +'+gained);
         break;
       }
@@ -5888,10 +5909,10 @@ function gameApplyVisibleEffect(b,ctx,when,target,depth,effect,u,applied,consume
         }
         break;
       }
-      case 'doubleStack': gameGrantStacks(b,u,effect,Math.min(n,u.stacks[tag]||0),u.stackTraits?.[tag],gameStackRuns(u,tag)); break;
+      case 'doubleStack': gameGrantStacks(b,u,effect,Math.min(n,u.stacks[tag]||0),u.stackTraits?.[tag],gameStackRuns(u,tag),undefined,ctx); break;
       case 'stealStack': {
         if(u===actor)break;
-        const count=gameGrantStacks(b,actor,effect,Math.min(n,u.stacks[tag]||0),u.stackTraits?.[tag],gameStackRuns(u,tag));
+        const count=gameGrantStacks(b,actor,effect,Math.min(n,u.stacks[tag]||0),u.stackTraits?.[tag],gameStackRuns(u,tag),undefined,ctx);
         if(count)gameTakeStacks(u,tag,count);
         break;
       }

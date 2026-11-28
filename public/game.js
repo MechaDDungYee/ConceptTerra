@@ -3,7 +3,7 @@ import {blockWorkspace,describeFlow,describeValue,damageRecordEditor,combatScanE
 import {bindBattleBoardControls} from './battle-camera.js';
 import {accountPanel} from './account.js';
 import {conceptToolFileFormat} from './rules.js';
-import {blockStackDefaults,passiveCombatEvents,normalizeDamageTiming,pendingDamageResources,pendingDamageTypes,damageFilterTimings,normalizeStackGrantAdjustment,stackGrantAdjustModes} from './rules.js';
+import {blockStackDefaults,passiveCombatEvents,normalizeDamageTiming,pendingDamageResources,pendingDamageTypes,damageFilterTimings,normalizeStackGrantAdjustment,stackGrantAdjustModes,stackGrantSources,stackGrantRecipients} from './rules.js';
 import {cardBodyKeywordTraits,cardKeywordPattern,encounterKeywordTraits,explainCardEffect} from './effect-help.js';
 import {battleVisualLimits,displacementOrigins,stackClassification} from './rules.js';
 import {gridCanAimTile,gridSize,gridValid,gridTileGroups,gridPoint,gridPaths,gridTravelCost,gridLineOfSight,gridCardInRange,gridCardHasReach,gridCardRangeLabel,gridTargetLimit,gridSplashTargets,gridShapeAt,rangeShapes,maxRangeX,maxRangeY,customRangeRadius,maxRangeRadius,gridRangeAt,collapseTargets} from './grid.js';
@@ -684,6 +684,10 @@ function effectSentence(e,extra=[]){
 }
 function effectConditionText(e,extra=[]){
   let flow=describeFlow(e.flow);
+  if(e.when==='beforeStackGrant'){
+    flow+='['+stackGrantSources[e.grantSource||'card']+' · '+stackGrantRecipients[e.grantRecipient||'enemy']+
+      (e.grantKeyword?' · '+e.grantKeyword:'')+'] ';
+  }
   if(damageFilterTimings.includes(e.when)){
     const filters=[e.pendingResource&&e.pendingResource!=='any'?pendingDamageResources[e.pendingResource]:'',
       e.pendingType&&e.pendingType!=='any'?pendingDamageTypes[e.pendingType]:'',e.pendingKeyword].filter(Boolean);
@@ -711,7 +715,7 @@ function effectConditionKey(effect){
     value&&typeof value==='object'?Object.fromEntries(Object.keys(value).sort().map(key=>[key,canonical(value[key])])):value;
   const timing=['when','hitIndex','reactionRounds','durationPolicy','durationCap'];
   const condition=['condition','threshold','thresholdExpr','conditionCardId','conditionStackTag','conditionScan',
-    'zoneCard','zoneOwner','zoneCardId','zoneCardName','zoneOwnerName','pendingResource','pendingType','pendingKeyword'];
+    'zoneCard','zoneOwner','zoneCardId','zoneCardName','zoneOwnerName','pendingResource','pendingType','pendingKeyword','grantSource','grantRecipient','grantKeyword'];
   const fields=Object.fromEntries([...timing,...condition].map(key=>[key,effect[key]])
     .filter(([key,value])=>value!=null&&value!==''&&!(key==='threshold'&&!effect.condition)&&
       !(value===0&&['hitIndex','reactionRounds','durationCap'].includes(key))&&!(key==='durationPolicy'&&value==='default')));
@@ -787,6 +791,9 @@ function readEffect(row){
     delete effect.durationCap;
   }
   if(!effect.durationCap)delete effect.durationCap;
+  if(effect.when!=='beforeStackGrant'){
+    delete effect.grantSource;delete effect.grantRecipient;delete effect.grantKeyword;
+  }
   if(!damageFilterTimings.includes(effect.when)){
     delete effect.pendingResource;delete effect.pendingType;delete effect.pendingKeyword;
   }
@@ -842,7 +849,7 @@ function effectWorkspace(initial,{scoped=false,passive=false,stack=false,role,mi
     defaultEffect(kind,when){
       const config=newEffects[kind];
       const preferred=config?.[1]||suggestedTiming[kind]||'hit';
-      return {kind,when:when||(legacyHitEvents.includes(preferred)?'hit':preferred),
+      return {kind,...(when==='beforeStackGrant'?{grantSource:'any',grantRecipient:'any'}:{}),when:when||(legacyHitEvents.includes(preferred)?'hit':preferred),
         to:mindKind||cardZoneTimings.includes(when)||['replayHit','amplifyHit',...stagedPowerEffects].includes(kind)?'self':config?.[2]||(selfEffects.has(kind)?'self':'target'),
         amount:['amplifyHit','healCut','hitLeech','lifeSteal','shieldConversion'].includes(kind)?50:1,...(kind==='poison'?{dotRounds:2}:{}),
         ...(kind==='amplifyHit'?{amountMode:'percent'}:{})};
@@ -864,6 +871,12 @@ function effectRow(row,refresh,scoped,passive,stack,mindKind){
   pendingKeyword.required=false;
   const damageFilters=group(field('피해 자원',pendingResource),field('피해 유형',pendingType),
     searchableSelect('피해를 일으킨 키워드 (선택)',pendingKeyword));
+  const grantSource=select('grantSource',Object.entries(stackGrantSources),row.grantSource||'card');
+  const grantRecipient=select('grantRecipient',Object.entries(stackGrantRecipients),row.grantRecipient||'enemy');
+  const grantKeyword=stackSelect(row.grantKeyword||'',undefined,'grantKeyword');
+  grantKeyword.required=false;
+  const grantKeywordField=searchableSelect('부여 효과를 낸 키워드 (선택)',grantKeyword);
+  const grantFilters=group(field('부여 출처',grantSource),field('중첩을 받는 대상',grantRecipient),grantKeywordField);
   const reactionRounds=input('reactionRounds',row.reactionRounds??0,'number',{min:0,max:maxStatusRounds,required:true});
   const reactionField=field('카드 발동 후 지속 라운드 (0이면 예약·대기 중만)',reactionRounds);
   const stackScale=stack?[field('효과 수치',select('scaleStack',[['fixed','입력한 수치'],['count','입력한 수치 × 보유 중첩 수']],row.scaleStack||'fixed'))]:[];
@@ -1116,6 +1129,9 @@ function effectRow(row,refresh,scoped,passive,stack,mindKind){
   if(staged||amplify||isCost||row.kind==='replayHit'||copyEffects.includes(row.kind)||teamEffects.includes(row.kind))to.disabled=true;
   const show=()=>{
     damageFilters.hidden=!damageFilterTimings.includes(when.value);
+    grantFilters.hidden=when.value!=='beforeStackGrant';
+    grantKeywordField.hidden=grantSource.value!=='keyword'&&grantSource.value!=='any';
+    if(grantKeywordField.hidden)grantKeyword.value='';
     syncMoveFields();
     const timed=grantsShield||durationPolicyKinds.includes(row.kind)||!passive&&!scoped&&['struck','hurt'].includes(when.value);
     durationPolicyField.hidden=durationCapField.hidden=!timed;
@@ -1257,7 +1273,7 @@ function effectRow(row,refresh,scoped,passive,stack,mindKind){
     x.amountPart=partNode;
   }
   fields.append(input('kind',row.kind,'hidden'),when,...(x.amountPart?[]:[amount]),
-    zoneFields,damageFilters,part('대상','target',field(leech?'누가 피해를 줄 때?':replace?'조건을 확인할 대상':'누구에게?',to),recipientFields,...Object.values(recipientScans)),
+    zoneFields,damageFilters,grantFilters,part('대상','target',field(leech?'누가 피해를 줄 때?':replace?'조건을 확인할 대상':'누구에게?',to),recipientFields,...Object.values(recipientScans)),
     ...(row.kind==='stack'?[part('중첩 부여','effect',tag)]:[]),
     part('효과 옵션','effect',...replacementFields,...consumeFields,...(row.kind==='giveCard'?[giveField]:[]),
       ...(dualAxes&&stackGrantEffects.includes(row.kind)?[input('stackPower',row.stackPower??'','hidden')]:[]),...capFields,...ampFields,...shieldFields,...leechFields,...duration,...(adjustmentFields?[adjustmentFields]:settings),...moveFields,...saveDamageFields,durationPolicyField,durationCapField,...stackScale,reactionField,...(row.kind==='stack'?[]:[tag]),fixedField),
@@ -1273,6 +1289,9 @@ function effectRow(row,refresh,scoped,passive,stack,mindKind){
   x.addEventListener('input',show);
   x.addEventListener('change',show);
   x.addEventListener('block-phase-change',event=>{
+    if(when.value!=='beforeStackGrant'&&event.detail==='beforeStackGrant'){
+      grantSource.value=grantRecipient.value='any';
+    }
     when.value=event.detail;
     show();
   });

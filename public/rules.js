@@ -594,11 +594,13 @@ export const passiveCombatEvents={
   enemyDefeated:'적 처치 시',enemyStopped:'적을 처치하거나 행동 불가로 만들었을 때',
   beforeDamage:'피해 적용 직전',afterDamage:'피해 적용 후',
   lethalHealthDamage:'치명 체력 피해 적용 직전',stasisEnded:'체력 고정 종료 시',
-  beforeStackGrant:'카드로 상대에게 중첩을 부여하기 직전'
+  beforeStackGrant:'중첩 부여 직전'
 };
 Object.assign(timings,passiveCombatEvents);
 export const pendingDamageResources={any:'체력·정신력',hp:'체력',mind:'정신력'};
 export const pendingDamageTypes={...lifeStealDamageTypes,fixed:'고정 피해',piercing:'보호막 관통 피해',piercingFixed:'보호막 관통 고정 피해'};
+export const stackGrantSources={any:'모든 출처',card:'카드',passive:'패시브·개념 도구',keyword:'키워드 효과',other:'기타 전투 규칙'};
+export const stackGrantRecipients={any:'모든 대상',self:'자신',ally:'다른 아군',enemy:'적'};
 export const stackGrantAdjustModes={add:'더하기 / 빼기',set:'지정 값으로 바꾸기'};
 export function normalizeStackGrantAdjustment(effect){
   if(effect?.kind!=='adjustStackGrant'||effect.powerDelta!=null)return effect;

@@ -3257,6 +3257,27 @@ test('stack grant adjustment can calculate power and count independently',async(
   assert.equal(enemy.stackRuns['보정 표식'].reduce((sum,run)=>sum+run.count*run.power,0),8);
 });
 
+test('stack grant filters distinguish passive, keyword and all sources',async()=>{
+  const f=await fixture();
+  await f.act('stackCreate',{name:'부여 원천'});
+  await f.act('stackEdit',{name:'부여 원천',effects:[
+    {kind:'stack',when:'turnEnd',to:'self',tag:'중첩 시험',amount:1}
+  ]});
+  await f.act('passive',{passive:{name:'부여 출처 시험',effects:[
+    {kind:'adjustStackGrant',when:'beforeStackGrant',to:'self',tag:'중첩 시험',grantSource:'passive',grantRecipient:'self',powerDelta:0,countDelta:2},
+    {kind:'adjustStackGrant',when:'beforeStackGrant',to:'self',tag:'중첩 시험',grantSource:'keyword',grantRecipient:'self',
+      grantKeyword:'부여 원천',powerDelta:0,countDelta:4},
+    {kind:'adjustStackGrant',when:'beforeStackGrant',to:'self',tag:'중첩 시험',grantSource:'any',grantRecipient:'any',powerDelta:0,countDelta:1},
+    {kind:'stack',when:'battleStart',to:'self',tag:'부여 원천',amount:1},
+    {kind:'stack',when:'battleStart',to:'self',tag:'중첩 시험',amount:1}
+  ]}});
+  await f.act('start',{solo:true,bots:0});
+  configureBattle(f,b=>{b.units.enemy.blockedRounds=4;});
+  await f.act('plan',{});
+  await f.act('round');
+  assert.equal(livingForm(f).stacks['중첩 시험'],10);
+});
+
 test('instinct scales outgoing damage and movement with the held count',async()=>{
   for(const count of [9,20]){
     const f=await fixture();

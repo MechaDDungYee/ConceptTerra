@@ -4112,7 +4112,7 @@ function gameImportPassives(file,existing,cards,enabled,includeTools=false,ids=n
   if(!Array.isArray(file.passives)||existing.length+file.passives.length>maxPassives||
     !Array.isArray(file.cards)||cards.length+file.cards.length>48||
     file.cards.some(card=>!card||typeof card.id!=='string'))gameFail('패시브 또는 참조 카드 수를 확인하세요.');
-  for(const card of file.cards)ids.set(card.id,gameId());
+  for(const card of file.cards)if(!ids.has(card.id))ids.set(card.id,gameId());
   const imported=file.cards.length?gameImportCards(file.cards,cards,false,ids,48):[];
   const owned=[...gameCatalogue,...cards,...imported];
   const read=passive=>{
@@ -7403,7 +7403,7 @@ async function gameApi(db,room,actor,input,artQuery,account=null,collectionId=nu
   }
   const ownCollection=gameCollection(legacy,ownRow);
   let importedCollection;
-  const characterSnapshot=()=>{
+  const characterSnapshot=(includeCollection=false)=>{
     const saved=gameView(state,revision,actor,manager,members).profile;
     const conceptTools=saved.conceptTools||[];
     const passives=saved.passives||[];
@@ -7424,14 +7424,18 @@ async function gameApi(db,room,actor,input,artQuery,account=null,collectionId=nu
         for(const dependency of gameShareBundle(entry,owned).slice(1))collect(dependency);
       }
     };
-    for(const source of [...sources,...deckCards]){
+    const collectionCards=includeCollection?ownCollection.cards:[];
+    for(const source of [...sources,...deckCards,...collectionCards]){
       collect(source);
       for(const dependency of gameShareBundle(source,owned).slice(1))collect(dependency);
     }
-    const {cards}=gameExportPassives([...sources,...usedStacks.values()],owned);
+    const {cards:references}=gameExportPassives([...sources,...usedStacks.values(),...collectionCards],owned);
+    const cards=[...new Map([...collectionCards,...references].map(card=>[card.id,card])).values()];
     const stacks=[...usedStacks.values()].map(({id,...trait})=>trait);
     return {character:{...gameProfileFields({...saved,name:saved.name||self.name},saved.mind),art:saved.art||{}},
-      passives:passives.map(migrateHanPassives),conceptTools,mindRules,cards,...(stacks.length?{stacks}:{})};
+      passives:passives.map(migrateHanPassives),conceptTools,mindRules,cards,...(stacks.length?{stacks}:{}),
+      ...(includeCollection?{collectionCardIds:collectionCards.map(card=>card.id),
+        ...(ownCollection.deck.length===deckSize?{deck:[...ownCollection.deck]}:{})}:{})};
   };
   if(input?.action==='stackExport'){
     try{
@@ -7464,7 +7468,7 @@ async function gameApi(db,room,actor,input,artQuery,account=null,collectionId=nu
         const data={format:passiveFileFormat,version:1,...gameExportPassives(passives,owned)};
         return json(manager?data:gamePublicView(data));
       }
-      const data={format:characterFileFormat,version:1,...characterSnapshot()};
+      const data={format:characterFileFormat,version:1,...characterSnapshot(true)};
       return json(manager?data:gamePublicView(data));
     }catch(e){if(e instanceof GameInputError)return error(e.message);throw e;}
   }
@@ -7950,16 +7954,38 @@ async function gameApi(db,room,actor,input,artQuery,account=null,collectionId=nu
         if(file?.format!==(character?characterFileFormat:passiveFileFormat)||file.version!==1)gameFail('파일 종류 또는 버전을 확인하세요.');
         if(character){
           const ids=new Map();
+          const incomingCards=file.collectionCardIds??[];
+          if(!Array.isArray(incomingCards)||new Set(incomingCards).size!==incomingCards.length||
+            incomingCards.some(id=>typeof id!=='string'||!Array.isArray(file.cards)||!file.cards.some(card=>card?.id===id)))
+            gameFail('캐릭터 파일의 제작 카드 목록을 확인하세요.');
+          const content=({id,shareOrigin,...card})=>JSON.stringify(card);
+          for(const card of (Array.isArray(file.cards)?file.cards:[])){
+            if(!card||!incomingCards.includes(card.id)||!Array.isArray(card.effects)||
+              card.effects.some(effect=>effectCardReferences(effect).length))continue;
+            const normalized=gameCard(card,card.id,[...gameCatalogue,...ownCollection.cards]);
+            const reusable=ownCollection.cards.find(existing=>!Array.from(ids.values()).includes(existing.id)&&content(existing)===content(normalized));
+            if(reusable)ids.set(card.id,reusable.id);
+          }
           gameLoadCharacter(profile,file,ids);
-          if(file.stacks!=null){
-            if(!Array.isArray(file.stacks)||file.stacks.length>maxCustomStacks)gameFail('캐릭터 파일의 중첩 목록을 확인하세요.');
+          if(file.stacks!=null||incomingCards.length||file.deck!=null){
+            const incomingStacks=file.stacks??[];
+            if(!Array.isArray(incomingStacks)||incomingStacks.length>maxCustomStacks)gameFail('캐릭터 파일의 중첩 목록을 확인하세요.');
             const names=new Set(ownCollection.stackNames);
             const stackTraits=[...ownCollection.stackTraits];
             const cards=[...ownCollection.cards];
             const owned=[...gameUnlockedCards(profile),...cards,...profile.passiveCards];
             const importedCards=new Map();
+            for(const id of incomingCards){
+              const mapped=ids.get(id);
+              const card=profile.passiveCards.find(entry=>entry.id===mapped);
+              if(!cards.some(existing=>existing.id===mapped)){
+                importedCards.set(mapped,card);
+                for(const dependency of gameShareBundle(card,owned).slice(1))
+                  if(!cards.some(existing=>existing.id===dependency.id))importedCards.set(dependency.id,dependency);
+              }
+            }
             const seen=new Set();
-            for(const entry of file.stacks){
+            for(const entry of incomingStacks){
               const name=gameStackName(entry?.name);
               if(seen.has(name)||!Array.isArray(entry.effects))gameFail('캐릭터 파일의 중첩 목록을 확인하세요.');
               seen.add(name);
@@ -7973,12 +7999,29 @@ async function gameApi(db,room,actor,input,artQuery,account=null,collectionId=nu
                 if(!cards.some(existing=>existing.id===card.id))importedCards.set(card.id,card);
             }
             if(names.size>maxCustomStacks||cards.length+importedCards.size>24)gameFail('가져올 중첩이나 참조 카드가 보관 한도를 넘었어요.');
-            if(names.size!==ownCollection.stackNames.length){
+            const mergedCards=[...cards,...importedCards.values()];
+            let deck=ownCollection.deck;
+            if(file.deck!=null){
+              const available=new Set([...gameCatalogue,...gameUnlockedCards(profile),...mergedCards].map(card=>card.id));
+              if(!Array.isArray(file.deck)||file.deck.length!==deckSize||
+                file.deck.some(id=>typeof id!=='string'||!available.has(ids.get(id)||id)))
+                gameFail('캐릭터 파일의 덱에는 사용할 수 있는 카드 '+deckSize+'장이 필요해요.');
+              deck=file.deck.map(id=>ids.get(id)||id);
+              if(deck.some(id=>deck.filter(entry=>entry===id).length>deckCopyLimit))gameFail('캐릭터 파일의 덱에 같은 카드가 너무 많아요.');
+            }
+            if(names.size!==ownCollection.stackNames.length||importedCards.size||deck!==ownCollection.deck){
               const stackNames=[...names];
               const stackData=JSON.stringify(stackNames.map(name=>stackTraits.find(trait=>trait.name===name)||name));
               if(stackData.length>150000)gameFail('중첩 효과 보관함 용량을 초과했어요.');
+              if(JSON.stringify([...mergedCards,...ownCollection.deleted]).length>900000)gameFail('카드 보관함 용량을 초과했어요.');
               importedCollection={...ownCollection,stackNames,stackTraits,stackData,
-                cards:[...cards,...importedCards.values()],revision:ownCollection.revision+1};
+                cards:mergedCards,deck,revision:ownCollection.revision+1};
+            }
+            if(incomingCards.length){
+              const references=new Set(gameExportPassives([
+                ...profile.passives,...profile.conceptTools,...gameMindSources(profile.mindRules)
+              ],owned).cards.map(card=>card.id));
+              profile.passiveCards=profile.passiveCards.filter(card=>references.has(card.id));
             }
           }
           delete profile.accountCharacterId;
@@ -8530,8 +8573,8 @@ async function gameApi(db,room,actor,input,artQuery,account=null,collectionId=nu
     const stateGuard='EXISTS (SELECT 1 FROM game_states WHERE room_code=? AND revision=? AND state=?)';
     const stateArgs=[room.code,revision+1,serialized];
     statements.push(ownRow?
-      query(db,'UPDATE player_collections SET cards=?, stack_names=?, revision=revision+1 WHERE id=? AND revision=? AND '+stateGuard,
-        cardData,importedCollection.stackData,collectionId,expected,...stateArgs):
+      query(db,'UPDATE player_collections SET cards=?, deck=?, stack_names=?, revision=revision+1 WHERE id=? AND revision=? AND '+stateGuard,
+        cardData,JSON.stringify(importedCollection.deck),importedCollection.stackData,collectionId,expected,...stateArgs):
       query(db,'INSERT OR IGNORE INTO player_collections(id,cards,deck,stack_names,revision) SELECT ?,?,?,?,1 WHERE '+stateGuard,
         collectionId,cardData,JSON.stringify(importedCollection.deck),importedCollection.stackData,...stateArgs));
   }

@@ -1424,7 +1424,49 @@ function rangeEditor(card,changed,{origin='시전자',prefix='range',label='사�
   update();
   return {node,value,range};
 }
-function cardKeywordHelp(preview){
+function placeAnchoredPopup(popup,trigger,boundary){
+  const viewport=window.visualViewport;
+  const margin=8,gap=6;
+  let left=(viewport?.offsetLeft??0)+margin;
+  let top=(viewport?.offsetTop??0)+margin;
+  let right=left+(viewport?.width??innerWidth)-2*margin;
+  let bottom=top+(viewport?.height??innerHeight)-2*margin;
+  if(boundary){
+    const rect=boundary.getBoundingClientRect();
+    left=Math.max(left,rect.left+boundary.clientLeft+margin);
+    top=Math.max(top,rect.top+boundary.clientTop+margin);
+    right=Math.min(right,rect.left+boundary.clientLeft+boundary.clientWidth-margin);
+    bottom=Math.min(bottom,rect.top+boundary.clientTop+boundary.clientHeight-margin);
+  }
+  popup.style.maxWidth=Math.max(0,right-left)+'px';
+  popup.style.maxHeight=Math.max(0,bottom-top)+'px';
+  const anchor=trigger.getBoundingClientRect();
+  const {offsetWidth:width,offsetHeight:height}=popup;
+  const above=anchor.top-gap-height, below=anchor.bottom+gap;
+  const preferredTop=above>=top||below+height>bottom&&anchor.top-top>=bottom-anchor.bottom?above:below;
+  popup.style.left=Math.max(left,Math.min(anchor.left,right-width))+'px';
+  popup.style.top=Math.max(top,Math.min(preferredTop,bottom-height))+'px';
+}
+
+const keywordPopupTriggers=new WeakMap();
+let keywordPopupFrame=0;
+function updateKeywordPopup(){
+  if(keywordPopupFrame||!document.querySelector('.card-keyword-help:popover-open'))return;
+  keywordPopupFrame=requestAnimationFrame(()=>{
+    keywordPopupFrame=0;
+    const popup=document.querySelector('.card-keyword-help:popover-open');
+    const trigger=keywordPopupTriggers.get(popup);
+    if(trigger)placeAnchoredPopup(popup,trigger,popup.closest('dialog'));
+  });
+}
+window.addEventListener('scroll',event=>{
+  if(!event.target.closest?.('.card-keyword-help'))updateKeywordPopup();
+},true);
+window.addEventListener('resize',updateKeywordPopup);
+window.visualViewport?.addEventListener('resize',updateKeywordPopup);
+window.visualViewport?.addEventListener('scroll',updateKeywordPopup);
+
+function cardKeywordHelp(){
   const popup=el('aside',undefined,{class:'card-keyword-help',popover:'auto','aria-label':'키워드 설명'});
   const title=el('strong');
   const description=el('div',undefined,{class:'card-keyword-description',tabindex:0});
@@ -1447,27 +1489,18 @@ function cardKeywordHelp(preview){
       }
       active?.setAttribute('aria-expanded','false');
       active=trigger;
+      keywordPopupTriggers.set(popup,trigger);
       title.textContent=name;
       description.replaceChildren(...content().map(line=>typeof line==='string'?el('p',line):line));
       description.scrollTop=0;
       if(!popup.matches(':popover-open'))popup.showPopover({source:trigger});
       trigger.setAttribute('aria-expanded','true');
-      const anchor=trigger.getBoundingClientRect();
-      const gap=6,margin=8,above=anchor.top-gap-margin;
-      popup.style.maxHeight=Math.max(72,above>=96?above:innerHeight-anchor.bottom-gap-margin)+'px';
-      const {offsetWidth:width,offsetHeight:height}=popup;
-      popup.style.left=Math.max(margin,Math.min(anchor.left,innerWidth-width-margin))+'px';
-      popup.style.top=(above>=96?anchor.top-height-gap:Math.max(margin,Math.min(anchor.bottom+gap,innerHeight-height-margin)))+'px';
+      placeAnchoredPopup(popup,trigger,popup.closest('dialog'));
     });
     trigger.className='card-keyword '+kind;
     trigger.setAttribute('aria-expanded','false');
     return trigger;
   };
-  preview.keywordHelpController?.abort();
-  preview.keywordHelpController=new AbortController();
-  preview.addEventListener('scroll',event=>{
-    if(event.target.matches('.forge-description')&&popup.matches(':popover-open'))popup.hidePopover();
-  },{capture:true,signal:preview.keywordHelpController.signal});
   return {popup,keyword};
 }
 function renderCardFace(preview,card,ownerStacks){
@@ -1498,7 +1531,7 @@ function renderCardFace(preview,card,ownerStacks){
   if(role==='counter')body.append(note(counterHelp));
   if(role==='evade')body.append(note(evadeHelp));
   if(!(card.revealHidden||[]).includes('cost')&&(role==='overload'||cost&&card.concept))body.append(note('정신력 −'+cost+(card.concept?' · 부족하면 사용 불가':'')));
-  const {popup,keyword}=cardKeywordHelp(preview);
+  const {popup,keyword}=cardKeywordHelp();
   const description=el('div',undefined,{class:'forge-description',tabindex:0,role:'region','aria-label':'카드 설명'});
   const custom=ownerStacks??Object.fromEntries((state.profile?.stackTraits||[]).map(trait=>[trait.name,trait]));
   const definitions=new Map(Object.entries({...encounterKeywordTraits,...basicStacks,...conceptStacks,...blockStackDefaults,...cardBodyKeywordTraits(card.id),...custom,...card.keywordDefinitions,
@@ -2599,9 +2632,9 @@ function battleGrid(b,self,openKeyword){
       }
     });
   };
-  bindBattleBoardControls(field,camera,tools,positionSprites,compactBattleScreen.matches);
-  if(sprites.length){
-    battleSpriteObserver=new ResizeObserver(positionSprites);
+  const resizeProjection=bindBattleBoardControls(field,camera,tools,positionSprites,compactBattleScreen.matches);
+  if(sprites.length||compactBattleScreen.matches){
+    battleSpriteObserver=new ResizeObserver(()=>resizeProjection(grid));
     battleSpriteObserver.observe(field);
   }
   return {frame,tools,tiles,overlay,tokens,nodes};
@@ -2617,19 +2650,38 @@ function enemyIntelGauge(unit){
 }
 function unitIntelInspection(unit){
   const info=(unit.enemy?unit.enemyIntel:unit.allyIntel)||{};
-  const content=el('div',undefined,{class:'stack'});
+  const content=el('div',undefined,{class:'unit-intel stack'});
   if(unit.enemy)content.append(enemyIntelGauge(unit));
+  const tabs=el('div',undefined,{class:'unit-intel-tabs',role:'group','aria-label':'대상 정보'});
+  const overview=el('div',undefined,{class:'unit-intel-pane stack'});
+  const actions=el('div',undefined,{class:'unit-intel-pane stack'});
+  const passivePane=el('div',undefined,{class:'unit-intel-pane stack'});
+  const mind=el('div',undefined,{class:'unit-intel-pane stack'});
+  const views=[['상태',overview],['대상 카드',actions],['패시브',passivePane],['정신력 조건',mind]].map(([label,pane])=>{
+    const trigger=button(label,()=>selectPane(pane));
+    tabs.append(trigger);
+    return {trigger,pane};
+  });
+  function selectPane(selected){
+    for(const {trigger,pane} of views){
+      pane.hidden=pane!==selected;
+      trigger.setAttribute('aria-pressed',String(pane===selected));
+    }
+    content.closest('dialog')?.scrollTo({top:0});
+  }
+  content.append(tabs,overview,actions,passivePane,mind);
+  selectPane(overview);
   const group=(title,unlock)=>section(title,note('관찰도 '+unlock+'에서 해금'));
   if(info.stats){
     const {hp,maxHp,move,actions}=info.stats;
-    content.append(section('능력치',note(unitHealthText(hp,maxHp,unit.shield)+' · 이동력 '+move+' · 행동력 '+actions),
+    overview.append(section('능력치',note(unitHealthText(hp,maxHp,unit.shield)+' · 이동력 '+move+' · 행동력 '+actions),
       ...(!unit.enemy?[note('정신력 '+unit.mind+'/100 · 위력 '+signed(mentalPower(unit.mind)))]:[])));
-  }else content.append(group('능력치',25));
+  }else overview.append(group('능력치',25));
   const keywords=activeKeywords(unit);
   if(keywords.length){
     const area=section('적용된 키워드');
     const list=el('div',undefined,{class:'active-keyword-list'});
-    const {popup,keyword}=cardKeywordHelp(area);
+    const {popup,keyword}=cardKeywordHelp();
     for(const item of keywords){
       const {name,trait}=item;
       const trigger=formatKeywordBadge(keyword(name,
@@ -2639,7 +2691,7 @@ function unitIntelInspection(unit){
       list.append(trigger);
     }
     area.append(list,popup);
-    content.append(area);
+    overview.append(area);
   }
   if(info.actions){
     const cards=el('div',undefined,{class:'enemy-intel-cards'});
@@ -2648,8 +2700,8 @@ function unitIntelInspection(unit){
       renderCardFace(face,card,unit.stackDefinitions||{});
       cards.append(face);
     }
-    content.append(section('행동 목록',info.actions.length?cards:note('공개된 행동이 없어요.')));
-  }else content.append(group('행동 목록',50));
+    actions.append(info.actions.length?cards:note('공개된 카드가 없어요.'));
+  }else actions.append(group('대상 카드',50));
   if(info.passives){
     const passives=section('패시브');
     for(const passive of info.passives){
@@ -2670,10 +2722,14 @@ function unitIntelInspection(unit){
       '카드의 정신력 소모, 정신 피해, 지속 정신 피해 적용'
     ]:[info.mind?.managed===false?'이 적은 정신 피해나 정신력 감소 효과를 받아도 정신력이 줄지 않습니다. 정신력 0으로 인한 붕괴도 발생하지 않습니다.':'공개된 조건이 없어요.'];
     const mindConditions=kind=>effectDetails((info.mind?.rules||[]).filter(effect=>effect.kind===kind));
-    content.append(passives,section('정신력 회복 조건',...recover.map(note),...mindConditions('mind')),
+    passivePane.append(passives);
+    mind.append(section('정신력 회복 조건',...recover.map(note),...mindConditions('mind')),
       section('정신력 감소 조건',...loss.map(note),...mindConditions('drain')));
-  }else content.append(group('패시브',100),group('정신력 회복 조건',100),group('정신력 감소 조건',100));
-  return content;
+  }else{
+    passivePane.append(group('패시브',100));
+    mind.append(group('정신력 조건',100));
+  }
+  return {content,overview};
 }
 function battleSettingsButton(){
   return button('⚙ 설정',()=>{
@@ -3081,14 +3137,16 @@ function battlePanel(){
       const target=[...modal.querySelectorAll('[data-active-keyword]')].find(node=>node.dataset.activeKeyword===keywordName);
       target?.focus({preventScroll:true});
       target?.scrollIntoView({block:'nearest'});
+      target?.click();
     };
     if(b.paper&&u.enemy){
       if(state.battle.paper.intelSealed){paperOverlay('notice','더 볼 것이 없습니다.',1700);return;}
       paperIntel?.remove();
       const present=state.battle.units.find(unit=>unit.id===u.id);
       const detail=el('div',undefined,{class:'paper-intel-content'});
-      detail.append(unitIntelInspection(present));
+      detail.append(unitIntelInspection(present).content);
       const modal=battleDialog(present.enemyIntel?.displayName||present.name,detail);
+      modal.classList.add('unit-inspection');
       modal.dataset.stage=state.battle.paper.intelStage;
       modal.classList.toggle('paper-intel-distorted',state.battle.paper.intelStage>0);
       paperIntel=modal;
@@ -3096,7 +3154,7 @@ function battlePanel(){
       document.body.append(modal);modal.showModal();focusKeyword(modal);paperHeartbeat();
       return;
     }
-    const detail=unitIntelInspection(u);
+    const {content,overview:detail}=unitIntelInspection(u);
     const portrait=battleArt(u,u.pose||'idle');
     if(portrait)detail.prepend(el('img',undefined,{src:portrait,alt:u.name,class:'character-art-preview-image'}));
     if(u.lethalGuard)detail.append(note('치명상 방지 '+u.lethalGuard));
@@ -3129,7 +3187,7 @@ function battlePanel(){
     }
     const old=board.querySelector('.unit-inspection');
     old?.remove();
-    const dialog=battleDialog(u.name,detail);
+    const dialog=battleDialog(u.name,content);
     dialog.classList.add('unit-inspection');
     board.append(dialog);dialog.showModal();focusKeyword(dialog);
   };
@@ -3440,9 +3498,10 @@ function battlePanel(){
   });
   setup.append(moveInfo,tileMode,clashLabel,foeIntentLabel,discardLabel,copyLabel);
   if(crisis)setup.prepend(vowLabel);
+  const planning=el('div',undefined,{class:'battle-planning-controls'});
+  planning.append(queue,setup);
+  dock.insertBefore(planning,footer);
   dock.insertBefore(hand,footer);
-  dock.insertBefore(setup,hand);
-  dock.insertBefore(queue,setup);
   if(editable)controls.prepend(cancel,commit);
   else controls.prepend(button('확정 취소 · 수정',()=>send('unplan')));
   clash.onchange=()=>{draft.stance=clash.value;draft.clash=draft.stance!=='unopposed';refresh();};

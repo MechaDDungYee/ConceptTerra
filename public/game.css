@@ -27,10 +27,10 @@
 .battle-camera-tools>div button+button{border-left:0}
 .battle-camera-tools button[aria-pressed=true]{background:#6c562d;color:#ffe4a2;border-color:#d4b56b}
 .battle-board-3d{
-  --tile-w:clamp(28px,9cqw,79px);--tile-h:var(--tile-w);--battle-zoom:1;
+  --tile-w:clamp(28px,9cqw,79px);--tile-h:var(--tile-w);
   position:absolute;left:50%;top:54%;width:calc(var(--tile-w)*8);height:calc(var(--tile-h)*5);
   grid-template-columns:repeat(8,var(--tile-w));grid-template-rows:repeat(5,var(--tile-h));gap:0;
-  transform:translate(-50%,-50%) scale(var(--battle-zoom)) rotateX(var(--battle-tilt,60deg)) rotateZ(var(--battle-rot,0deg));
+  transform:translate(-50%,-50%) scale(var(--battle-fit,1)) rotateX(var(--battle-tilt,60deg)) rotateZ(var(--battle-rot,0deg));
   transform-origin:center;transform-style:preserve-3d;border:1px solid rgba(240,212,138,.2);
   background:radial-gradient(circle at 50% 45%,rgba(126,175,255,.16),transparent 60%),linear-gradient(135deg,#11151af2,#080a0ceb);
   box-shadow:0 3.2rem 5.4rem rgba(0,0,0,.55)
@@ -415,7 +415,17 @@ body:has(.battle-dummy) > main > :is(#error,#feedback):not(:empty){
 .battle-board-3d .battle-cell:nth-child(even):not(.wall,.sanctuary-zone,.spring-tile,.slime-trail,.pit-elevator,.maze-entry){--tile-shade:#101b23a3}
 .battle-board-3d .battle-cell.in-range:not(.wall,.sanctuary-zone,.spring-tile,.slime-trail,.pit-elevator,.maze-entry){--tile-shade:#693d2a9c}
 .battle-board-3d .battle-cell.path-cell:not(.wall,.sanctuary-zone,.spring-tile,.slime-trail,.pit-elevator,.maze-entry){--tile-shade:#276857ad}
-.enemy-intel-gauge{display:grid;grid-template-columns:auto minmax(55px,1fr);gap:7px;align-items:center}.enemy-intel-gauge progress{width:100%;accent-color:#c5e587}.enemy-intel-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(170px,100%),1fr));gap:10px}.enemy-intel-cards .forge-preview{width:100%;align-self:start}.enemy-intel-cards .forge-art{min-height:62px}.enemy-intel-cards .forge-art span{font-size:2.2rem}
+.enemy-intel-gauge{display:grid;grid-template-columns:auto minmax(55px,1fr);gap:7px;align-items:center}.enemy-intel-gauge progress{width:100%;accent-color:#c5e587}
+.unit-inspection .vn-log-window > h3{overflow-wrap:anywhere}
+.unit-intel{clear:both}
+.unit-intel-tabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;padding:4px;background:#101923;border:1px solid #546777;border-radius:7px}
+.unit-intel-tabs button{min-height:44px;padding:4px 2px;color:#d6e2e9;background:#1c2936;border:1px solid transparent;border-radius:4px;font-size:.875rem}
+.unit-intel-tabs button[aria-pressed=true]{color:#ffe5a4;background:#3f3422;border-color:#c0a162}
+.unit-intel-pane[hidden]{display:none}
+.enemy-intel-cards{display:grid;grid-template-columns:minmax(0,1fr);gap:10px}
+.enemy-intel-cards .forge-preview{width:100%;margin:0}
+.enemy-intel-cards .forge-art{min-height:62px}
+.enemy-intel-cards .forge-art span{font-size:2.2rem}
 
 .dialogue-compose{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:start}.dialogue-compose:has(.dialogue-gm-controls[hidden]){grid-template-columns:1fr}.dialogue-gm-controls{display:grid;gap:6px;width:min(260px,36vw)}.dialogue-gm-controls[hidden],.dialogue-gm-controls [hidden]{display:none}.dialogue-gm-controls select,.dialogue-gm-controls input{width:100%}@media(max-width:620px){.dialogue-compose{grid-template-columns:1fr}.dialogue-gm-controls{width:100%}}
 
@@ -515,7 +525,7 @@ body:has(.battle-dummy) > main > :is(#error,#feedback):not(:empty){
   .battle-zone-count{min-width:19px;height:19px;font-size:.68rem}
 }
 
-.battle-stage-view,.battle-field-actions,.battle-camera-actions,.battle-dock-footer{display:contents}
+.battle-stage-view,.battle-field-actions,.battle-camera-actions,.battle-dock-footer,.battle-planning-controls{display:contents}
 .battle-dock-footer > .battle-footer-controls{max-width:100%;pointer-events:auto}
 .battle-session-links{display:flex;align-items:center;gap:5px}
 .battle-mobile-toggle{display:none}
@@ -656,20 +666,52 @@ body:has(.battle-dummy) > main > :is(#error,#feedback):not(:empty){
 }
 
 @media (orientation:landscape) and (max-width:1000px) and (max-height:540px){
-  .battle-dummy{
-    grid-template-columns:minmax(0,1.22fr) minmax(270px,1fr);
-    grid-template-rows:auto minmax(0,1fr)
-  }
+  .battle-dummy{grid-template-rows:auto minmax(128px,1fr) auto}
   .battle-topbar{grid-column:1/-1;grid-template-columns:minmax(155px,auto) minmax(0,1fr) auto}
   .battle-menu{grid-column:3}
   .battle-meters{grid-column:2;grid-row:1}
-  .battle-stage-view{grid-column:1;min-height:0}
-  .battle-dummy .battle-board-3d{--tile-w:11.25cqw;--tile-h:min(var(--tile-w),14cqh)}
+  .battle-dummy .battle-board-3d{--tile-w:min(11cqw,27cqh,85px);--tile-h:min(var(--tile-w),14cqh);top:51%}
+  .battle-token .battle-unit-sprite{height:clamp(28px,26cqh,68px)}
   .battle-dock,.has-card-zones .battle-dock{
-    grid-column:2;grid-row:2;min-height:0;overflow:auto;align-content:safe end;
-    border-top:0;border-left:1px solid #475968
+    grid-column:1;grid-row:3;gap:2px 7px;padding-top:3px
   }
-  .battle-card-fan .battle-skill,.battle-card-fan .battle-skill:is(:hover,[aria-pressed=true]){width:99px;height:103px}
-  .battle-zone-stack{align-self:end}
-  .battle-footer-controls{max-height:96px}
+  .has-card-zones .battle-dock{grid-template-columns:auto minmax(0,1fr) minmax(0,max-content) auto}
+  .battle-dock > :is(.battle-turn-status,.battle-planning-controls){width:100%}
+  .battle-turn-status{padding:2px 6px;font-size:.74rem}
+  .battle-planning-controls{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:3px 7px}
+  .battle-action-queue[hidden]{display:none}
+  .battle-action-queue{justify-content:safe start}
+  .battle-selection{min-height:0}
+  .battle-selection :is(button,select),.battle-discard summary,.battle-action-queue button{min-height:36px}
+  .battle-selection select{max-width:min(43vw,260px)}
+  .battle-selection .battle-discard summary{padding:0 4px}
+  .battle-discard[open] summary{color:#ffe4a2}
+  .has-card-zones .battle-dock-footer{display:contents}
+  .has-card-zones .battle-dock > :is(.battle-hand,.battle-hand-readonly){grid-column:2;align-self:end}
+  .has-card-zones .battle-footer-controls{
+    grid-column:3;align-self:end;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));
+    width:clamp(112px,19vw,152px);max-height:96px;align-content:start
+  }
+  .has-card-zones .battle-footer-controls button{min-height:36px;padding:3px;font-size:.75rem}
+  .has-card-zones .battle-footer-controls :is(label,.minor){grid-column:1/-1}
+  .battle-footer-controls:empty{display:none}
+  .battle-zone-stack{grid-template-columns:repeat(2,44px);align-self:end;margin-bottom:2px}
+  .battle-zone-left{grid-column:1}
+  .battle-zone-right{grid-column:4}
+  .has-card-zones .battle-dock > :is(.battle-hand,.battle-hand-readonly),
+  .has-card-zones .battle-dock-footer > *{grid-row:var(--battle-hud-row,2)}
+  .has-card-zones .battle-dock:has(.battle-planning-controls){--battle-hud-row:3}
+  .has-card-zones .battle-dock:has(.battle-turn-status + .battle-turn-status){--battle-hud-row:4}
+  .battle-zone-button svg{width:17px;height:17px}
+  .battle-zone-name{font-size:.65rem}
+  .battle-zone-count{top:-4px;right:-4px;min-width:17px;height:17px;font-size:.65rem}
+  .battle-hand legend{font-size:.73rem}
+  .battle-card-fan{justify-content:safe start;gap:4px;padding-block:2px}
+  .battle-card-fan .battle-skill,.battle-card-fan .battle-skill:is(:hover,[aria-pressed=true]){
+    width:88px;height:84px;padding:3px;gap:1px;font-size:.72rem
+  }
+  .compact-card-header img{width:12px;height:12px}
+  .compact-card-name{-webkit-line-clamp:1}
+  .compact-card-power{font-size:.85rem}
+  .battle-hand-detail{padding:0 3px;width:44px;font-size:.65rem}
 }

@@ -211,9 +211,14 @@ body:has(.battle-dummy,.dialogue-screen) > main > :is(#error,#feedback):not(:emp
 .forge .deck-card-controls,.library-file-actions{flex-wrap:wrap}
 .character-json-import{min-width:0}
 .character-json-import summary{cursor:pointer;width:fit-content;padding:6px 0}
-.character-json-import label{display:grid;gap:5px;margin:6px 0 8px}
-.character-json-import textarea{min-width:0;max-width:100%;font:1rem/1.45 monospace}
-.character-json-import .error{margin:8px 0 0}
+.authoring-json-editor{display:grid;grid-template-columns:auto minmax(0,1fr);margin:6px 0 8px;font:1rem/1.45 monospace}
+.authoring-json-editor textarea{min-width:0;max-width:100%;font:inherit;white-space:pre;border-radius:0 4px 4px 0;tab-size:2}
+.authoring-json-gutter{align-self:stretch;position:relative;overflow:hidden;border:1px solid #48564a;border-right:0;border-radius:4px 0 0 4px;background:#202a22;color:#b4c0b5;text-align:right;user-select:none}
+.authoring-json-gutter pre{position:absolute;inset:0 0 auto;margin:0;padding:8px 7px 24px 0;font:inherit}
+.authoring-json-report:empty{display:none}
+.authoring-json-report .error{margin:0 0 6px}
+.authoring-json-report li{overflow-wrap:anywhere}
+.authoring-json-report li button{margin-right:8px;padding:2px 7px}
 @media(max-width:650px){.forge .deck-row{align-items:flex-start;flex-wrap:wrap}.forge .deck-row .deck-card-controls{flex-basis:100%}}
 .range-editor [hidden],.forge-display [hidden]{display:none!important}
 .range-map{display:grid;grid-template-columns:repeat(15,minmax(0,1fr));gap:2px;width:min(100%,440px);min-width:0}

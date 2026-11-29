@@ -27,6 +27,8 @@ for(const name of ['census','maze','flesh','scribe']){
   assets['/'+path]={type:'audio/mpeg',base64:track.toString('base64')};
 }
 const worker = await readFile('worker/index.js','utf8');
+execFileSync(process.execPath,['--check','public/authoring-json.js'],{stdio:'inherit'});
+assets['/authoring-json.js']={type:'text/javascript; charset=utf-8',body:await readFile('public/authoring-json.js','utf8')};
 await mkdir('dist/server', {recursive:true});
 await mkdir('dist/.openai', {recursive:true});
 await copyFile('.openai/hosting.json','dist/.openai/hosting.json');

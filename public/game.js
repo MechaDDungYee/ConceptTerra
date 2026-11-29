@@ -3,6 +3,7 @@ import {blockWorkspace,describeFlow,describeValue,damageRecordEditor,combatScanE
 import {bindBattleBoardControls} from './battle-camera.js';
 import {dialoguePages} from './dialogue-text.js';
 import {accountPanel} from './account.js';
+import {jsonSyntaxMessage,jsonDiagnosticLines} from './authoring-json.js';
 import {conceptToolFileFormat,effectiveCardCost} from './rules.js';
 import {blockStackDefaults,passiveCombatEvents,evadeTimings,normalizeDamageTiming,pendingDamageResources,pendingDamageTypes,damageFilterTimings,normalizeStackGrantAdjustment,normalizeStackTransfer,stackGrantAdjustModes,stackGrantSources,stackGrantRecipients,keywordTriggerTimings,keywordTriggerTargets,maxKeywordTriggers,actionPreparationEffects} from './rules.js';
 import {cardBodyKeywordTraits,cardKeywordPattern,encounterKeywordTraits,explainCardEffect} from './effect-help.js';
@@ -56,7 +57,7 @@ async function request(body){
     (body?.action==='start'&&body.mode==='custom'&&body.visuals);
   const r=await fetch(endpoint+(large?'?import=1':''),body===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
   const data=await r.json().catch(()=>({}));
-  if(!r.ok)throw Object.assign(new Error(data.error||'세션 연결을 확인하세요.'),{status:r.status});
+  if(!r.ok)throw Object.assign(new Error(data.error||'세션 연결을 확인하세요.'),{status:r.status,importDiagnostics:data.importDiagnostics});
   return data;
 }
 let feedbackTimer;
@@ -65,7 +66,7 @@ function showFeedback(message=''){
   feedback.textContent=message;
   if(message)feedbackTimer=setTimeout(()=>{feedback.textContent='';},2500);
 }
-async function send(action,payload={}){
+async function send(action,payload={},reportImport=false){
   if(busy)return;
   busy=true;errors.textContent='';showFeedback();
   try{
@@ -85,7 +86,7 @@ async function send(action,payload={}){
     if(['stackCreate','stackEdit','stackImport'].includes(action)){
       updateStackControls();
       showFeedback(action==='stackCreate'?'중첩을 만들었어요.':action==='stackImport'?'파일의 중첩을 보관함에 가져왔어요.':'중첩 효과를 저장했어요.');
-      return true;
+      return reportImport?state:true;
     }
     if(action==='card'||action==='cardDelete'&&payload.id===edit)edit=null;
     if(action==='cardClone')edit=state.editedCardId;
@@ -102,10 +103,11 @@ async function send(action,payload={}){
     if(action==='cardClone')panel.querySelector('input[name="name"]')?.focus();
     showFeedback({plan:'행동을 확정했어요.',unplan:'행동을 수정할 수 있어요.',card:'카드 보관함에 저장했어요.',deck:'전투 덱을 저장했어요.',cardClone:'카드 사본을 만들었어요.',cardDelete:'카드를 삭제했어요.',cardShare:'이 방에 카드를 공유했어요.',cardUnshare:'공유를 해제했어요.',cardTake:'공유 카드를 보관함에 가져왔어요.',cardImport:'파일의 카드를 보관함에 가져왔어요.',passive:'패시브를 저장했어요.',passiveClone:'패시브 사본을 만들었어요.',passiveShare:'이 방에 패시브를 공유했어요.',passiveUnshare:'패시브 공유를 해제했어요.',passiveTake:'패시브를 가져왔어요. 장착하면 전투에서 발동해요.',
       dialogue:'메시지를 보냈어요.',characterImport:'캐릭터를 가져왔어요.',passiveImport:'패시브를 가져왔어요.',conceptToolImport:'개념 도구를 가져왔어요.',characterAccountSave:'계정에 캐릭터를 저장했어요.',characterAccountSelect:'캐릭터를 불러왔어요.',requestEdit:'GM에게 변경 적용을 요청했어요.'}[action]);
-    return true;
+    return reportImport?state:true;
   }catch(err){
     errors.textContent=err.message;
     if(err.status===409){state=await request().catch(()=>state);if(['stackCreate','stackEdit','stackImport'].includes(action))updateStackControls();else if(!draftDirty||tab==='battle')render();}
+    if(reportImport)throw err;
   }finally{busy=false;}
 }
 const selectSearches=new WeakMap();
@@ -1669,104 +1671,156 @@ async function downloadCharacterFile(kind,id){
   }catch(err){errors.textContent=err.message;}
 }
 const characterJsonDrafts=new Map();
+const authoringReports=new Map();
+function authoringJsonEditor(kind,label,format,locked,importJson){
+  const draft=characterJsonDrafts.get(kind)||'';
+  const paste=el('details',undefined,{class:'character-json-import'});
+  paste.open=!!draft;
+  const json=el('textarea',draft,{rows:7,wrap:'off',spellcheck:'false',autocapitalize:'off',autocomplete:'off',
+    'aria-label':label+' JSON',placeholder:'{ "format": "'+format+'", "version": 1, … }'});
+  json.disabled=locked;
+  const box=el('div',undefined,{class:'authoring-json-editor'});
+  const gutter=el('div',undefined,{class:'authoring-json-gutter','aria-hidden':'true'});
+  const numbers=el('pre');
+  gutter.append(numbers);
+  box.append(gutter,json);
+  let lineCount=0;
+  const syncNumbers=()=>{
+    const lines=(json.value.match(/\n/g)?.length??0)+1;
+    if(lines!==lineCount){
+      lineCount=lines;
+      numbers.textContent=Array.from({length:lines},(_,i)=>i+1).join('\n');
+      gutter.style.minWidth=Math.max(2,String(lines).length)+2+'ch';
+    }
+    gutter.scrollTop=json.scrollTop;
+  };
+  const report=el('div',undefined,{class:'authoring-json-report','aria-live':'polite'});
+  function selectLine(line,text){
+    text=text.replace(/\r\n?/g,'\n');
+    if(json.value&&json.value!==text){
+      showFeedback('로그의 줄 번호는 가져올 때 사용한 JSON 원본을 기준으로 해요.');
+      return;
+    }
+    paste.open=true;
+    if(json.value!==text){
+      json.value=text;
+      characterJsonDrafts.set(kind,json.value);
+    }
+    const lines=json.value.split('\n');
+    let start=0;
+    for(let i=0;i<line-1;i++)start+=lines[i].length+1;
+    json.focus({preventScroll:true});
+    json.setSelectionRange(start,start+lines[line-1].length);
+    syncNumbers();
+    json.scrollTop=(line-1)*parseFloat(getComputedStyle(json).lineHeight);
+    syncNumbers();
+    json.scrollIntoView({block:'nearest'});
+  }
+  function showReport(){
+    report.replaceChildren();
+    const result=authoringReports.get(kind);
+    if(!result)return;
+    if(result.error)report.append(el('p',result.error,{class:'error'}));
+    if(!result.rows.length)return;
+    report.append(el('strong',result.error?'JSON 검증 로그 · 가져오기 실패':'JSON 가져오기 로그'));
+    const list=el('ul',undefined,{class:'log'});
+    for(const row of result.rows){
+      const path=row.path.map((part,index)=>typeof part==='number'?'['+part+']':(index?'.':'')+part).join('');
+      const location=row.line?button(row.line+'줄',()=>selectLine(row.line,result.text)):el('span','위치');
+      const meta=[row.action==='normalized'?(result.error?'변환 예정':'변환'):'건너뜀',row.name,
+        path,row.kind,row.when===undefined&&row.kind?'when 누락':row.when].filter(Boolean).join(' · ');
+      const item=el('li');
+      item.append(location,el('span',meta+' — '+row.message));
+      list.append(item);
+    }
+    report.append(list);
+  }
+  paste.dataset.authoringEditor=kind;
+  paste.addEventListener('authoring-refresh',()=>{
+    json.value=characterJsonDrafts.get(kind)||'';
+    if(json.value)paste.open=true;
+    syncNumbers();
+    showReport();
+  });
+  json.addEventListener('scroll',syncNumbers,{passive:true});
+  json.addEventListener('input',()=>{
+    characterJsonDrafts.set(kind,json.value);
+    syncNumbers();
+  });
+  const save=button('JSON 저장',async()=>{
+    save.disabled=true;
+    try{await importJson(json.value,new Blob([json.value]).size);}
+    finally{save.disabled=locked;}
+  },true);
+  save.disabled=locked;
+  paste.append(el('summary','JSON 직접 입력'),box,save);
+  if(locked)paste.append(note('현재는 JSON을 가져올 수 없어요. 전투 상태 또는 보관 한도를 확인하세요.'));
+  syncNumbers();
+  showReport();
+  return {paste,report};
+}
 function characterFileControls(kind,locked,empty=false){
   const {label,format}={
+    card:{label:'카드 목록',format:cardFileFormat},
     character:{label:'캐릭터 전체',format:characterFileFormat},
     stack:{label:'중첩',format:stackFileFormat},
     passive:{label:'패시브',format:passiveFileFormat},
     conceptTool:{label:'개념 도구',format:conceptToolFileFormat}
   }[kind];
   const actions=el('div',undefined,{class:'row library-file-actions'});
-  const download=button((kind==='stack'?'전체 중첩':label)+' 다운로드',()=>downloadCharacterFile(kind));
+  const download=button((kind==='stack'?'전체 중첩':label)+' 다운로드',()=>{
+    if(kind!=='card')return downloadCharacterFile(kind);
+    const data=JSON.stringify({format,version:1,cards:state.profile.cards},null,2);
+    const url=URL.createObjectURL(new Blob([data],{type:'application/json'}));
+    const link=el('a',undefined,{href:url,download:'conceptterra-cards.json'});
+    document.body.append(link);link.click();link.remove();
+    setTimeout(()=>URL.revokeObjectURL(url),1000);
+  });
   download.disabled=empty;
   if(kind==='stack')download.dataset.downloadStacks='';
   const file=input(undefined,'','file',{accept:'.json,application/json',hidden:true});
   const upload=button(label+' 업로드',()=>file.click());
   upload.disabled=locked;
+  const refresh=()=>panel.querySelector('[data-authoring-editor="'+kind+'"]')?.dispatchEvent(new Event('authoring-refresh'));
   const importJson=async(text,size)=>{
-    if(size>maxCardFileBytes)throw new Error('JSON은 1.2MB 이하여야 해요.');
-    const data=JSON.parse(text);
-    if(data?.format!==format||data.version!==1)
-      throw new Error('콘셉트테라 '+label+' JSON 형식과 버전(1)을 확인하세요.');
-    if(kind==='character'&&!confirm('현재 캐릭터 시트, 일러스트, 패시브를 입력 내용으로 교체할까요?'))return;
-    return send(kind+'Import',{file:data});
+    if(busy)return;
+    const draft=characterJsonDrafts.get(kind)||'';
+    const source=text.replace(/^\uFEFF/,'');
+    try{
+      if(size>maxCardFileBytes)throw new Error('JSON은 1.2MB 이하여야 해요.');
+      if(!source.trim())throw new Error('저장할 JSON을 입력하세요.');
+      const data=JSON.parse(source);
+      if(data?.format!==format||data.version!==1)
+        throw new Error('콘셉트테라 '+label+' JSON 형식과 버전(1)을 확인하세요.');
+      if(kind==='character'&&!confirm('현재 캐릭터 시트, 일러스트, 패시브를 입력 내용으로 교체할까요?'))return;
+      const saved=await send(kind+'Import',{file:data},true);
+      if(!saved)return;
+      const rows=jsonDiagnosticLines(source,saved.importDiagnostics||[]);
+      authoringReports.set(kind,{rows,text:rows.length?source:''});
+      if((characterJsonDrafts.get(kind)||'')===draft){
+        if(rows.length)characterJsonDrafts.set(kind,source.replace(/\r\n?/g,'\n'));
+        else if(draft===text)characterJsonDrafts.delete(kind);
+      }
+    }catch(err){
+      authoringReports.set(kind,{rows:jsonDiagnosticLines(source,err.importDiagnostics||[]),text:source,
+        error:err instanceof SyntaxError?jsonSyntaxMessage(source,err):err.message});
+    }
+    refresh();
   };
   file.onchange=async()=>{
     const selected=file.files?.[0];
     file.value='';
     if(!selected)return;
     try{
-      if(selected.size>maxCardFileBytes)throw new Error('JSON은 1.2MB 이하여야 해요.');
+      if(selected.size>maxCardFileBytes){await importJson(' ',selected.size);return;}
       await importJson(await selected.text(),selected.size);
-    }catch(err){errors.textContent=err instanceof SyntaxError?'JSON 파일 형식을 확인하세요.':err.message;}
+    }catch(err){errors.textContent=err.message;}
   };
   actions.append(file,download,upload);
-  const jsonDraft=characterJsonDrafts.get(kind)||'';
-  const paste=el('details',undefined,{class:'character-json-import'});
-  paste.open=!!jsonDraft;
-  const json=el('textarea',jsonDraft,{rows:7,spellcheck:'false',autocapitalize:'off',autocomplete:'off',
-    placeholder:'{ "format": "'+format+'", "version": 1, … }'});
-  json.dataset.characterJson=kind;
-  json.disabled=locked;
-  json.oninput=()=>characterJsonDrafts.set(kind,json.value);
-  const status=el('p','',{class:'error',role:'alert'});
-  status.hidden=true;
-  const save=button('JSON 저장',async()=>{
-    const draft=json.value;
-    const text=draft.trim();
-    status.hidden=true;
-    save.disabled=true;
-    try{
-      if(!text)throw new Error('저장할 JSON을 입력하세요.');
-      if(await importJson(text,new Blob([text]).size)){
-        if(characterJsonDrafts.get(kind)===draft){
-          characterJsonDrafts.delete(kind);
-          const current=panel.querySelector('[data-character-json="'+kind+'"]');
-          if(current)current.value='';
-        }
-      }else if(errors.textContent)throw new Error(errors.textContent);
-    }catch(err){
-      const error=panel.querySelector('[data-character-json="'+kind+'"]')?.closest('details')?.querySelector('[role="alert"]')||status;
-      error.textContent=err instanceof SyntaxError?'JSON 문법을 확인하세요.':err.message;
-      error.hidden=false;
-    }finally{
-      save.disabled=locked;
-    }
-  },true);
-  save.disabled=locked;
-  paste.append(el('summary','JSON 직접 입력'),field(label+' JSON',json),save,status);
-  if(locked)paste.append(note('현재는 JSON을 가져올 수 없어요. 전투 상태 또는 보관 한도를 확인하세요.'));
+  const {paste,report}=authoringJsonEditor(kind,label,format,locked,importJson);
   const root=el('div',undefined,{class:'stack'});
-  root.append(actions,paste);
+  root.append(actions,paste,report);
   return root;
-}
-function cardFileControls(cards){
-  const actions=el('div',undefined,{class:'row library-file-actions'});
-  const download=button('카드 목록 다운로드',()=>{
-    const file=new Blob([JSON.stringify({format:cardFileFormat,version:1,cards})],{type:'application/json'});
-    const url=URL.createObjectURL(file);
-    const link=el('a',undefined,{href:url,download:'conceptterra-cards.json'});
-    document.body.append(link);link.click();link.remove();
-    setTimeout(()=>URL.revokeObjectURL(url),1000);
-  });
-  download.disabled=!cards.length;
-  const file=input('cardFile','','file',{accept:'.json,application/json','aria-label':'카드 목록 JSON 파일'});
-  file.hidden=true;
-  file.onchange=async()=>{
-    const source=file.files[0];
-    file.value='';
-    if(!source)return;
-    try{
-      if(source.size>maxCardFileBytes)throw new Error('카드 목록 파일은 1.2MB 이하여야 해요.');
-      const imported=JSON.parse(await source.text());
-      if(imported?.format!==cardFileFormat||imported.version!==1||!Array.isArray(imported.cards)){
-        throw new Error('콘셉트테라 카드 목록 JSON 파일을 선택하세요.');
-      }
-      await send('cardImport',{file:imported});
-    }catch(err){errors.textContent=err instanceof SyntaxError?'JSON 파일을 읽을 수 없어요.':err.message;}
-  };
-  actions.append(download,button('카드 목록 업로드',()=>file.click()),file);
-  return actions;
 }
 let previewFolded=matchMedia('(max-width: 690px)').matches;
 function cardLibraryFilter(entries){
@@ -2181,7 +2235,7 @@ function cards(){
   syncPreview();
   preview.insertBefore(previewToggle,live);
   const editor=section(c.id?'카드 다듬기':'새 카드 만들기',stackManager(),makeCard,...(c.id?[button('새 카드 제작',()=>{edit=null;render();})]:[]));
-  const library=section('카드 보관함 · 전투 덱',note('카드 목록 파일에는 제작 카드와 이미지가 들어가요. 가져온 카드는 보관함에 추가돼요.'),cardFileControls(p.cards),cardLibraryFilter(libraryEntries),deck);library.classList.add('full');
+  const library=section('카드 보관함 · 전투 덱',note('카드 목록 파일에는 제작 카드와 이미지가 들어가요. 가져온 카드는 보관함에 추가돼요.'),characterFileControls('card',false,!p.cards.length),cardLibraryFilter(libraryEntries),deck);library.classList.add('full');
   library.insertBefore(note('개념물 카드는 정신력을 소모하고 전용 중첩을 부여해요. 카드 미리보기에서 중첩 이름을 누르면 지속 효과를 확인할 수 있어요. 중첩은 제거되거나 전투가 끝날 때 해제돼요.'),library.children[1]);
   const shared=section('이 방의 공유 카드');
   shared.classList.add('full');

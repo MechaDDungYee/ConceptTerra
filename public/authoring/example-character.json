@@ -3,12 +3,12 @@
   "version": 1,
   "character": {
     "name": "윤서린 · 신호 점검원",
-    "country": "제6국",
+    "country": "제7국",
     "status": "하위층 시민",
     "wall": "",
     "activityLocations": [
-      "제6국 루스",
-      "제6국 외곽"
+      "제7국 카예트",
+      "제7국 외곽"
     ],
     "job": "신호 점검원",
     "goal": "어긋난 신호를 찾아 객차를 안전하게 돌려보낸다.",

@@ -377,7 +377,15 @@ export const locationTagGroups={
   전체:['전 구역']
 };
 export const locationTags=Object.values(locationTagGroups).flat();
-export const locationTagAliases=Object.fromEntries(locationTagGroups.국가.map((tag,i)=>['제'+(i+1)+'국',tag]));
+export const locationTagAliases=Object.fromEntries(locationTagGroups.국가.flatMap((tag,i)=>{
+  const country='제'+(i+1)+'국';
+  return [[country,tag],[country+' 중심',tag]];
+}));
+export function canonicalActivityLocation(value){
+  if(typeof value!=='string')return null;
+  const tag=value.normalize('NFKC').trim().replace(/\s+/g,' ');
+  return locationTags.includes(tag)?tag:Object.hasOwn(locationTagAliases,tag)?locationTagAliases[tag]:null;
+}
 export const revealThresholds=[25,50,100];
 export const trainReturnMind=25;
 export const baseHp=100;

@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import worker from '../dist/server/index.js';
 import {localDb} from './local-db.mjs';
+import {jsonDiagnosticLines,jsonSyntaxMessage} from '../public/authoring-json.js';
 
 async function fixture(){
   const DB=localDb();
@@ -4812,6 +4813,41 @@ test('homepage authoring downloads import each format and execute the character 
   await f.act('round');
   assert.equal(livingForm(f).stacks[stack],1);
   assert.equal(livingForm(f).shield,4,JSON.stringify(f.state.battle.log));
+});
+
+test('authoring imports keep valid effects and report original paths and canonical activities',async()=>{
+  const f=await fixture();
+  const response=await worker.fetch(new Request('https://game.test/authoring/example-character.json'),{DB:f.DB});
+  const file=await response.json();
+  file.character.activityLocations=['제7국 중심','제7국 무대','제7국 외곽','제7국 방벽 너머','제7국 카예트'];
+  const shield={kind:'shield',to:'self',amount:3};
+  file.cards[0].effects.push({...shield,when:'evadeSuccess'});
+  const badCardIndex=file.cards[0].effects.length-1;
+  file.passives.push({name:'발동 조합',effects:[
+    {...shield,when:'counter'}, {...shield,when:'turnStart',to:'target'}
+  ]},{name:'실행할 효과 없음',effects:[{...shield,when:'턴 시작 시'}]});
+  const state=await f.act('characterImport',{file});
+  assert.deepEqual(state.profile.activityLocations,['제7국 카예트','제7국 외곽','제7국 방벽 너머']);
+  assert.equal(state.profile.cards.find(card=>card.name===file.cards[0].name).effects.length,badCardIndex);
+  assert.deepEqual(state.profile.passives.at(-1).effects.map(effect=>effect.when),['counter']);
+  assert.equal(state.profile.passives.some(entry=>entry.name==='실행할 효과 없음'),false);
+  const source='\r\n'+JSON.stringify(file,null,2).replaceAll('\n','\r\n');
+  const logs=jsonDiagnosticLines(source,state.importDiagnostics);
+  const lines=source.split('\r\n');
+  const timings=logs.filter(entry=>entry.kind);
+  assert.deepEqual(timings.map(row=>row.path),[
+    ['cards',0,'effects',badCardIndex,'when'],['passives',1,'effects',1,'when'],['passives',2,'effects',0,'when']
+  ]);
+  for(const row of timings)assert.ok(lines[row.line-1].includes('"when"'));
+  assert.ok(lines[logs.find(row=>row.path.at(-1)===1&&row.name==='활동지').line-1].includes('제7국 무대'));
+  assert.ok(!(await f.send(f.endpoint,undefined,f.host.cookie)).body.importDiagnostics);
+  assert.equal(jsonSyntaxMessage('{\n',new SyntaxError('Unexpected end of JSON input')).startsWith('2줄'),true);
+  const missing=[{path:['effects',0,'when']}];
+  assert.equal(jsonDiagnosticLines('{\n "effects": [\n  {"kind":"shield"}\n ]\n}',missing)[0].line,3);
+  const rejected=await f.send(f.endpoint,{action:'passiveImport',revision:state.revision,
+    file:{format:'conceptterra-passives',version:1,cards:[],passives:[{name:'시점 오류',effects:[{...shield,when:'roll'}]}]}},f.host.cookie);
+  assert.equal(rejected.status,400);
+  assert.deepEqual(rejected.body.importDiagnostics[0].path,['passives',0,'effects',0,'when']);
 });
 
 test('overload pays the saved cost on each use and stays in the auxiliary hand',async()=>{

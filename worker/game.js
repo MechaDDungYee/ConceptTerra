@@ -2,12 +2,15 @@ import {gridCanAimTile,gridIndex,gridValid, gridSize, gridTileGroups, gridDistan
 import {displacementOrigins} from '../public/rules.js';
 import {battleVisualLimits} from '../public/rules.js';
 import {conceptToolFileFormat} from '../public/rules.js';
+import {canonicalActivityLocation,stackFileFormat} from '../public/rules.js';
 import {innatePassiveDefaults,migrateHanPassives,passiveCombatEvents,evadeTimings,blockStackDefaults,migrateBlockStackTrait,normalizeDamageTiming,pendingDamageResources,pendingDamageTypes,damageFilterTimings,normalizeStackGrantAdjustment,normalizeStackTransfer,stackGrantAdjustModes,stackGrantSources,stackGrantRecipients,keywordTriggerTimings,keywordTriggerTargets,maxKeywordTriggers,actionPreparationEffects} from '../public/rules.js';
 import {enemyCardNotes,enemyPassiveNotes,enemyPassiveLists} from './enemy-intel.js';
 import {statNames,statCheckValue,stackClasses,stackClassScanMetrics,combatScanConditions,combatScanResults,damageRecordDirections,damageRecordResources,damageRecordPeriods,damageMemoryModes,maxDamageRecord,maxDamageMemoryName,stackClassification,battleMusicTracks,battleMusicForEncounter,instantMoveModes,instantMoveDirections,instantMoveOffsets,instantMoveAnchors,instantMoveOrders,instantMoveStackTests,instantMoveStackMetrics,maxInstantMove,maxPortraitDataLength,maxConceptTools,keywordOwnedZones,keywordScanModes,keywordScanPeriods,stackScanScopes,stackScanMetrics,stackGainLimits,stackGainLimitMax,durationPolicies,durationPolicyKinds,maxDurationCap,shieldGrantEffects,shieldStackModes,locationTags,locationTagAliases,revealThresholds,trainReturnMind,baseHp,characterCombatStats,lifeStealDamageTypes,lifeStealVictims,lifeStealHealers,lifeStealDamageResources,lifeStealBases,lifeStealShieldModes,lifeStealRecoveryResources,shieldConversionOutputs,damageConversionFormulaModes,damageConversionUnits,stackRatioBases,stackRatioEffects,effectNumberBounds,conceptStacks,basicStacks,planningTimings,cardZoneTimings,zoneCardFilters,zoneOwnerFilters,heldStackEffectKinds,hitTargetModes, hitResultTests, flowGates, maxGateInputs, maxGateTests, maxCustomStacks, maxStackNameLength, effectStackNames, effectCardReferences, mapEffectCardReferences, maxFlowDepth, maxFlowRepeat, maxFlowActivations, maxExpressionDepth, maxMathTerms, maxMathParts, flowMathTerms, flowArithmetic, flowComparisons, flowStats, flagConditions, replacementConditions, maxPassives, maxPassiveEffects, passiveRoundTimings, passiveEffectKinds, passiveTimingsFor, baseActions, maxActions, statuses, effects, effectSettings, temptationLimit, temptationStrain, mentalCrisisThreshold, awakeningPower, crisisRecovery, signedEffects, percentageDefaults, ratioEffects, effectRatioBases, configurableRatioEffects, ratioBasisAvailable, maxStatusRounds, healthBases, healthRatioEffects, maxDeferralRounds, applyPowerRatio, effectRecipients, diceConditions, diceConditionTimings, maxDiceTotal, effectConditions, maxStatusStacks, maxStackPotency, stackPotency, maxCollectiveStackConsume, bossDamageModifiers, stackGrantEffects, stackConsumeAmounts, stackConsumeScopes, stackConsumePriorities, taggedEffects, discardCosts, resourceCosts, resourceScales, teamEffects, copyEffects, unnumberedEffects, stagedPowerEffects, stagedPowerTimings, amplifyHitTargets, effectLimitPeriods, maxEffectActivations, timings, maxCardHits,  hitEffectTimings, cardHitPowers, maxOverloadCost, defaultOverloadCost, roles, cardStates, cardState, crisisRounds, crisisVows, artForms, artPoses, effectiveCardCost, applauseAttack, cardUsable, deckSize, deckCopyLimit, cardFileFormat, passiveFileFormat, characterFileFormat, parsePower, mentalPower} from '../public/rules.js';
 
 const gameFail = message => { throw new GameInputError(message); };
 class GameInputError extends Error {}
+class GameTimingError extends GameInputError {}
+const gameTimingFail=message=>{throw new GameTimingError(message);};
 const bounded = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
 const gameInt = (x, lo, hi) => Number.isInteger(x) && x >= lo && x <= hi;
 const gameText = (x, n) => typeof x === 'string' ? x.trim().slice(0,n) : '';
@@ -95,7 +98,8 @@ function gameFlowTest(raw,row,id,owned,depth=0,budget={left:maxGateTests}){
   if(!raw||depth>maxExpressionDepth)gameFail('조건 블록의 연결이 너무 깊거나 비어 있어요.');
   const {type}=raw;
   if(type==='hitResult'){
-    if(row.when!=='hit'||!Object.hasOwn(hitResultTests,raw.result))gameFail('적중 결과 조건은 적중 시 이벤트 안에 연결하세요.');
+    if(row.when!=='hit')gameTimingFail('적중 결과 조건은 적중 시 이벤트 안에 연결하세요.');
+    if(!Object.hasOwn(hitResultTests,raw.result))gameFail('적중 결과 조건을 확인하세요.');
     return {type,result:raw.result};
   }
   if(type==='compare'&&Object.hasOwn(flowComparisons,raw.op)){
@@ -126,16 +130,17 @@ function gameFlowTest(raw,row,id,owned,depth=0,budget={left:maxGateTests}){
   if(type==='condition'&&raw.condition&&Object.hasOwn(effectConditions,raw.condition)&&['self','target'].includes(raw.subject)){
     const {condition,subject}=raw;
     if(row.when==='replace'&&condition!=='cardUsed'&&!replacementConditions.includes(condition))
-      gameFail('카드 교체 전에 확인할 수 있는 조건을 사용하세요.');
+      gameTimingFail('카드 교체 전에 확인할 수 있는 조건을 사용하세요.');
     const dice=Object.hasOwn(diceConditions,condition);
-    if(dice&&!diceConditionTimings.includes(row.when))gameFail('주사위 조건은 위력 판정 이후 이벤트에서 사용하세요.');
+    if(dice&&!diceConditionTimings.includes(row.when))gameTimingFail('주사위 조건은 위력 판정 이후 이벤트에서 사용하세요.');
     const threshold=flagConditions.includes(condition)?1:raw.threshold;
     if(!gameInt(threshold,dice?1:0,dice?maxDiceTotal:100))gameFail('조건 블록의 수치를 확인하세요.');
     const tag=condition==='stack'?gameText(raw.tag,22):'';
     if(condition==='stack'&&(!tag||Object.hasOwn(Object.prototype,tag)))gameFail('조건 블록에 중첩 이름을 입력하세요.');
     const conditionCardId=condition==='cardUsed'?raw.conditionCardId:undefined;
-    if(condition==='cardUsed'&&(!conditionCardId||!owned.some(card=>card.id===conditionCardId)&&conditionCardId!==id||
-      passiveRoundTimings.includes(row.when)))gameFail('조건 블록에서 사용할 카드를 확인하세요.');
+    if(condition==='cardUsed'&&passiveRoundTimings.includes(row.when))gameTimingFail('이 이벤트에서는 사용한 카드를 확인할 수 없어요.');
+    if(condition==='cardUsed'&&(!conditionCardId||!owned.some(card=>card.id===conditionCardId)&&conditionCardId!==id))
+      gameFail('조건 블록에서 사용할 카드를 확인하세요.');
     return {type,condition,subject,threshold,...(!flagConditions.includes(condition)&&raw.thresholdExpr?{thresholdExpr:gameExpression(raw.thresholdExpr)}:{}),...(tag?{tag}:{}),...(conditionCardId?{conditionCardId}:{})};
   }
   gameFail('조건 블록을 확인하세요.');
@@ -216,11 +221,13 @@ function gameCard(input,id=gameId(),owned=[],passive=false,stack=false) {
   }
   const entries=rows.map(inputEffect=>{
     const row=normalizeStackTransfer(normalizeStackGrantAdjustment(normalizeDamageTiming(inputEffect)));
+    if(!row||!Object.hasOwn(effects,row.kind)||!Object.hasOwn(effectRecipients,row.to))gameFail('효과 항목을 확인하세요.');
+    if(!Object.hasOwn(timings,row.when))gameTimingFail('등록된 발동 시점 키를 입력하세요.');
     if(row&&actionPreparationEffects.includes(row.kind)&&(passive||row.when!=='battleStart'||row.to!=='self'))
-      gameFail('타수 보정은 카드의 전투 시작 이벤트에서 자신에게 설정하세요.');
-    if(row?.kind==='breakHit'&&(passive||row.when!=='lose'||row.to!=='self'))gameFail('타수 파괴는 합 패배 시 자신에게 설정하세요.');
+      gameTimingFail('타수 보정은 카드의 전투 시작 이벤트에서 자신에게 설정하세요.');
+    if(row.kind==='breakHit'&&(passive||row.when!=='lose'||row.to!=='self'))gameTimingFail('타수 파괴는 합 패배 시 자신에게 설정하세요.');
     if(row?.kind==='replaceGrantedCard'&&(passive||row.when!=='handEntered'||row.to!=='self'||row.zoneCard&&row.zoneCard!=='same'))
-      gameFail('받는 카드 교체는 이 카드가 손패에 들어올 때 설정하세요.');
+      gameTimingFail('받는 카드 교체는 이 카드가 손패에 들어올 때 설정하세요.');
     const grantSource=row?.grantSource||'card',grantRecipient=row?.grantRecipient||'enemy';
     const grantKeyword=gameText(row?.grantKeyword,maxStackNameLength);
     if(row?.when==='beforeStackGrant'&&(!Object.hasOwn(stackGrantSources,grantSource)||
@@ -231,19 +238,18 @@ function gameCard(input,id=gameId(),owned=[],passive=false,stack=false) {
     if((damageFilterTimings.includes(row?.when)||row?.when==='keywordActivated')&&(!Object.hasOwn(pendingDamageResources,pendingResource)||
       !Object.hasOwn(pendingDamageTypes,pendingType)||Object.hasOwn(Object.prototype,pendingKeyword)))
       gameFail('피해 적용 직전의 조건을 확인하세요.');
-    if (!row || !Object.hasOwn(effects,row.kind) || !Object.hasOwn(timings,row.when) || !Object.hasOwn(effectRecipients,row.to)) gameFail('효과 항목을 확인하세요.');
     if(row.kind==='transferApplierStack'&&(!stack||row.to!=='self'))gameFail('부여자 중첩 이전은 중첩에서 보유자 자신에게 적용하세요.');
     if(row.kind==='allDamageBonus'&&(!stack||row.when!=='held')||
       !passive&&Object.hasOwn(passiveCombatEvents,row.when)&&!(input.role==='evade'&&Object.hasOwn(evadeTimings,row.when))||
       ['damageFloor','mindDamageFloor','damageStasis','adjustStackGrant'].includes(row.kind)&&
       (!passive||row.to!=='self'||!passiveTimingsFor(row.kind).includes(row.when)))
-      gameFail('해당 패시브 이벤트와 효과 대상을 확인하세요.');
+      gameTimingFail('이 효과의 발동 시점과 카드 유형 또는 효과 대상을 확인하세요.');
     if(row?.when==='held'&&(!stack||!heldStackEffectKinds.includes(row.kind)||row.to!=='self'||
-      row.limit||row.ratioBasis||row.condition==='cardUsed'))gameFail('보유 시 효과는 중첩 보유자에게 지속되는 보정만 설정할 수 있어요.');
+      row.limit||row.ratioBasis||row.condition==='cardUsed'))gameTimingFail('보유 시 효과는 중첩 보유자에게 지속되는 보정만 설정할 수 있어요.');
     if((planningTimings.includes(row?.when)||cardZoneTimings.includes(row?.when))&&(row.kind==='power'||row.scaleDiscard||row.scaleResource||row.scaleCost||
-      typeof row.ratioBasis==='string'&&row.ratioBasis.startsWith('card')))gameFail('이 이벤트에서는 사용 대가와 판정 위력을 참조할 수 없어요.');
+      typeof row.ratioBasis==='string'&&row.ratioBasis.startsWith('card')))gameTimingFail('이 이벤트에서는 사용 대가와 판정 위력을 참조할 수 없어요.');
     if(cardZoneTimings.includes(row?.when)&&['primary','secondary'].includes(row.to))
-      gameFail('카드 이동 이벤트의 효과 대상을 확인하세요.');
+      gameTimingFail('카드 이동 이벤트에서는 주 대상과 보조 대상을 지정할 수 없어요.');
     const grantsShield=shieldGrantEffects.includes(row.kind);
     const shieldDuration=grantsShield?(row.shieldDuration??row.duration??0):0;
     const shieldCap=grantsShield?(row.shieldCap??row.cap??null):null;
@@ -259,7 +265,7 @@ function gameCard(input,id=gameId(),owned=[],passive=false,stack=false) {
       gameFail('유지 라운드의 갱신 방식과 최대치를 확인하세요.');
     const reactionRounds=!passive&&['struck','hurt'].includes(row?.when)?row.reactionRounds??0:0;
     if(!gameInt(reactionRounds,0,maxStatusRounds))gameFail('피격 효과의 지속 라운드를 확인하세요.');
-    if(row?.when==='counter'&&!counter)gameFail('반격 발동 시 효과는 반격 카드에만 사용할 수 있어요.');
+    if(row.when==='counter'&&!passive&&!counter)gameTimingFail('카드의 반격 발동 시 효과는 반격 카드에서 사용할 수 있어요.');
     const zone=cardZoneTimings.includes(row.when);
     const zoneCard=zone?(row.zoneCard||(passive?'any':'same')):undefined;
     const zoneOwner=zone?(row.zoneOwner||'self'):undefined;
@@ -272,17 +278,17 @@ function gameCard(input,id=gameId(),owned=[],passive=false,stack=false) {
     const zoneOwnerName=zoneOwner==='named'?gameText(row.zoneOwnerName,80):'';
     if(zoneCard==='named'&&!zoneCardName||zoneOwner==='named'&&!zoneOwnerName)gameFail('카드 또는 캐릭터 이름을 입력하세요.');
     const hitIndex=row.hitIndex??0;
-    if(!gameInt(hitIndex,0,hitPowers.length)||hitIndex&&!hitEffectTimings.includes(row.when)){
-      gameFail('타격 번호와 효과의 발동 시점을 확인하세요.');
-    }
-    if(row.kind==='replayHit'&&(row.when==='roll'||!hitIndex||row.to!=='self'||row.scaleDiscard||row.scaleCost||row.scaleResource))gameFail('이 타격 재사용은 타격 효과에서만 설정해 주세요.');
+    if(!gameInt(hitIndex,0,hitPowers.length))gameFail('효과의 타격 번호를 확인하세요.');
+    if(hitIndex&&!hitEffectTimings.includes(row.when))gameTimingFail('이 이벤트에서는 개별 타격을 지정할 수 없어요.');
+    if(row.kind==='replayHit'&&(row.when==='roll'||!hitIndex||row.to!=='self'||row.scaleDiscard||row.scaleCost||row.scaleResource))gameTimingFail('이 타격 재사용은 주사위 판정 이후의 타격 효과로 설정하세요.');
     if(stagedPowerEffects.includes(row.kind)&&(hitIndex||row.to!=='self'||!stagedPowerTimings.includes(row.when))){
-      gameFail('위력 증가는 판정 전에 자신에게 적용되는 카드 효과로 설정하세요.');
+      gameTimingFail('위력 증가는 판정 전에 자신에게 적용되는 카드 효과로 설정하세요.');
     }
     const amplify=row.kind==='amplifyHit';
     const amplifyTarget=row.amplifyTarget??'next';
     const amplifyIndex=row.numberExprs?.amplifyIndex?hitIndex+1:row.amplifyIndex;
-    if(amplify&&(row.when==='roll'||!hitIndex||hitIndex>=hitPowers.length||row.to!=='self'||row.scaleDiscard||row.scaleCost||row.scaleResource||
+    if(amplify&&row.when==='roll')gameTimingFail('타격 증폭은 주사위 판정 이후에 설정하세요.');
+    if(amplify&&(!hitIndex||hitIndex>=hitPowers.length||row.to!=='self'||row.scaleDiscard||row.scaleCost||row.scaleResource||
       !Object.hasOwn(amplifyHitTargets,amplifyTarget)||amplifyTarget==='number'&&!gameInt(amplifyIndex,hitIndex+1,hitPowers.length))){
       gameFail('증폭할 타격은 이 효과를 발동하는 타격보다 뒤에 있어야 해요.');
     }
@@ -310,9 +316,11 @@ function gameCard(input,id=gameId(),owned=[],passive=false,stack=false) {
     if(row.amountMode!=null&&!['fixed','percent'].includes(row.amountMode))gameFail('수치 단위를 확인하세요.');
     const ratioBasis=ratio&&row.ratioBasis?row.ratioBasis:undefined;
     if(ratio&&stackRatioEffects.includes(row.kind)&&!Object.hasOwn(stackRatioBases,ratioBasis))gameFail('중첩 비율의 기준을 선택하세요.');
+    if(ratioBasis&&Object.hasOwn(effectRatioBases,ratioBasis)&&(!ratioBasisAvailable(ratioBasis,row.when)||
+      passive&&passiveRoundTimings.includes(row.when)&&ratioBasis.startsWith('card')))
+      gameTimingFail('이 발동 시점에 사용할 수 있는 비율 기준을 선택하세요.');
     if(ratioBasis&&(!configurableRatioEffects.includes(row.kind)||!Object.hasOwn(effectRatioBases,ratioBasis)||
-      Object.hasOwn(stackRatioBases,ratioBasis)!==stackRatioEffects.includes(row.kind)||
-      !ratioBasisAvailable(ratioBasis,row.when)||passive&&passiveRoundTimings.includes(row.when)&&ratioBasis.startsWith('card')))
+      Object.hasOwn(stackRatioBases,ratioBasis)!==stackRatioEffects.includes(row.kind)))
       gameFail('이 발동 시점에 사용할 수 있는 비율 기준을 선택하세요.');
     const dotRounds=row.kind==='poison'?row.dotRounds:undefined;
     if(dotRounds!=null&&!gameInt(dotRounds,1,maxStatusRounds))gameFail('지속 피해는 1~'+maxStatusRounds+'라운드로 설정하세요.');
@@ -364,8 +372,9 @@ function gameCard(input,id=gameId(),owned=[],passive=false,stack=false) {
     const condition=row.condition||'';
     if(!Object.hasOwn(effectConditions,condition)) gameFail('효과 조건을 확인하세요.');
     const conditionCardId=condition==='cardUsed'?row.conditionCardId:undefined;
-    if(condition==='cardUsed'&&(!conditionCardId||(!owned.some(card=>card.id===conditionCardId)&&conditionCardId!==id)||
-      ['battleStart','turnStart','turnEnd'].includes(row.when)))gameFail('사용 조건에 해당하는 카드를 지정하세요.');
+    if(condition==='cardUsed'&&['battleStart','turnStart','turnEnd'].includes(row.when))gameTimingFail('이 이벤트에서는 사용한 카드를 확인할 수 없어요.');
+    if(condition==='cardUsed'&&(!conditionCardId||(!owned.some(card=>card.id===conditionCardId)&&conditionCardId!==id)))
+      gameFail('사용 조건에 해당하는 카드를 지정하세요.');
     const givenCardId=row.kind==='giveCard'?row.givenCardId:undefined;
     if(row.kind==='giveCard'&&(!givenCardId||(!owned.some(card=>card.id===givenCardId)&&givenCardId!==id))){
       gameFail('지급할 카드를 지정하세요.');
@@ -374,7 +383,8 @@ function gameCard(input,id=gameId(),owned=[],passive=false,stack=false) {
     const replacementId=replace?row.replacementId:undefined;
     const fromCardId=replace&&passive?row.fromCardId:undefined;
     if(replace){
-      if(row.when!=='replace'||hitIndex||!['self','target'].includes(row.to)||!replacementConditions.includes(condition)||
+      if(row.when!=='replace')gameTimingFail('카드 교체 효과는 카드 교체 판정 시 이벤트에서 설정하세요.');
+      if(hitIndex||!['self','target'].includes(row.to)||!replacementConditions.includes(condition)||
         row.scaleCost||row.scaleDiscard||row.scaleResource)gameFail('카드가 발동하기 전에 확인할 교체 조건을 골라 주세요.');
       if(!replacementId||replacementId===id||!owned.some(card=>card.id===replacementId)){
         gameFail('발동할 다른 카드를 지정하세요.');
@@ -382,7 +392,8 @@ function gameCard(input,id=gameId(),owned=[],passive=false,stack=false) {
       if(fromCardId&&(!owned.some(card=>card.id===fromCardId)||fromCardId===replacementId))gameFail('교체할 원래 카드를 확인하세요.');
     }
     const diceCondition=Object.hasOwn(diceConditions,condition);
-    if(diceCondition&&(!diceConditionTimings.includes(row.when)||!gameInt(row.threshold,1,maxDiceTotal))){
+    if(diceCondition&&!diceConditionTimings.includes(row.when))gameTimingFail('주사위 조건은 위력 판정 이후 이벤트에서 사용하세요.');
+    if(diceCondition&&!gameInt(row.threshold,1,maxDiceTotal)){
       gameFail('주사위 조건은 판정 시점 이후에 설정하고 눈의 합을 1~'+maxDiceTotal+' 사이로 입력하세요.');
     }
     const conditionStackTag=condition==='stack'?gameText(row.conditionStackTag,maxStackNameLength)||tag:'';
@@ -521,12 +532,13 @@ function gamePassive(input,id=gameId(),owned=[],stack=false){
   }
   const rows=input.effects.map(effect=>normalizeStackTransfer(normalizeDamageTiming(effect)));
   for(const effect of rows){
-    if(!effect||!passiveEffectKinds.includes(effect.kind)||!(stack&&effect.when==='held'||passiveTimingsFor(effect.kind).includes(effect.when))||
-      effect.hitIndex||effect.scaleCost||effect.scaleDiscard||effect.scaleResource){
+    if(!effect||!passiveEffectKinds.includes(effect.kind)||effect.hitIndex||effect.scaleCost||effect.scaleDiscard||effect.scaleResource){
       gameFail('패시브에서 사용할 수 있는 효과와 발동 시점을 확인하세요.');
     }
+    if(!(stack&&effect.when==='held'||passiveTimingsFor(effect.kind).includes(effect.when)))
+      gameTimingFail('이 효과를 해당 발동 시점에 패시브로 사용할 수 없어요.');
     if(passiveRoundTimings.includes(effect.when)&&['target','primary','secondary'].includes(effect.to)){
-      gameFail('이 발동 시점에는 자신이나 자동 대상 옵션을 선택하세요.');
+      gameTimingFail('이 발동 시점에는 자신이나 자동 대상 옵션을 선택하세요.');
     }
   }
   const card=gameCard({name:input.name,role:'normal',target:'self',range:'0',power:'0',effects:rows},'passive:'+id,owned,true,stack);
@@ -4122,9 +4134,65 @@ function gameImportCards(source,owned,shared=false,ids=null,limit=24){
 function gameActivityLocations(input){
   if(input==null)return [];
   if(!Array.isArray(input)||input.some(tag=>typeof tag!=='string'))gameFail('활동지를 확인하세요.');
-  const tags=[...new Set(input.map(tag=>locationTagAliases[tag]||tag))];
-  if(tags.some(tag=>!locationTags.includes(tag)))gameFail('유효한 활동지를 선택하세요.');
+  const tags=gameStoredActivityLocations(input);
+  if(input.some(tag=>!canonicalActivityLocation(tag)))gameFail('유효한 활동지를 선택하세요.');
   return tags;
+}
+function gameStoredActivityLocations(input){
+  return Array.isArray(input)?[...new Set(input.map(canonicalActivityLocation).filter(Boolean))]:[];
+}
+
+const gameAuthoringFormats={cardImport:cardFileFormat,passiveImport:passiveFileFormat,
+  characterImport:characterFileFormat,conceptToolImport:conceptToolFileFormat,stackImport:stackFileFormat};
+function gameInspectAuthoringImport(file,diagnostics){
+  // Run the production validators with one effect at a time to isolate timing errors.
+  // Resolve ID existence provisionally here. The full import checks real references and limits.
+  const check=(effect,path,name,validate)=>{
+    try{
+      const known=effectCardReferences(effect).map(id=>({id}));
+      validate(effect,known);
+    }catch(err){
+      if(!(err instanceof GameInputError))throw err;
+      if(!(err instanceof GameTimingError))return true;
+      diagnostics.push({path,name,kind:effect?.kind,when:effect?.when,action:'skipped',message:err.message});
+      return false;
+    }
+    return true;
+  };
+  const inspect=(key,validate,omitEmpty=false)=>{
+    if(!Array.isArray(file[key]))return file[key];
+    return file[key].flatMap((entry,index)=>{
+      if(!Array.isArray(entry?.effects)||!entry.effects.length)return [entry];
+      const effects=entry.effects.filter((effect,n)=>check(effect,[key,index,'effects',n,'when'],entry.name,
+        (row,known)=>validate(entry,row,known)));
+      if(omitEmpty&&!effects.length)return [];
+      return [{...entry,effects}];
+    });
+  };
+  const passive=(entry,row,known)=>gamePassive({...entry,effects:[row]},'import-check',known);
+  const result={...file};
+  if(Object.hasOwn(file,'cards'))result.cards=inspect('cards',(entry,row,known)=>
+    gameCard({...entry,image:'',effects:[row]},entry.id,known));
+  const character=file.format===characterFileFormat;
+  if((character||file.format===passiveFileFormat)&&Object.hasOwn(file,'passives'))result.passives=inspect('passives',passive,true);
+  if((character||file.format===conceptToolFileFormat)&&Object.hasOwn(file,'conceptTools'))result.conceptTools=inspect('conceptTools',passive,true);
+  if((character||file.format===stackFileFormat)&&Object.hasOwn(file,'stacks'))result.stacks=inspect('stacks',(entry,row,known)=>
+    gameStackTrait({...entry,effects:[row]},known));
+  if(character&&Array.isArray(file.mindRules))result.mindRules=file.mindRules.filter((row,index)=>
+    check(row,['mindRules',index,'when'],'정신력 변동 조건',(effect,known)=>gameCharacterMindRules([effect],known)));
+  if(character&&Array.isArray(file.character?.activityLocations)){
+    const locations=file.character.activityLocations.map((tag,index)=>{
+      const canonical=canonicalActivityLocation(tag);
+      if(canonical!==tag)diagnostics.push({
+        path:['character','activityLocations',index],name:'활동지',action:canonical?'normalized':'skipped',
+        message:canonical?'「'+tag+'」 → 「'+canonical+'」로 저장해요.':
+          '「'+String(tag)+'」의 실제 구역을 확인해 공식 활동지 태그를 선택하세요.'
+      });
+      return canonical;
+    });
+    result.character={...file.character,activityLocations:[...new Set(locations.filter(Boolean))]};
+  }
+  return result;
 }
 const gameRevealTier=progress=>revealThresholds.filter(threshold=>progress>=threshold).length;
 function gameObserve(b,entity,increase){
@@ -4346,7 +4414,7 @@ function gameBegin(state,members,settings,actor,collections) {
     const collection=collections.get(m.id);
     const {owned,cards}=gameCampaignDeck(state,m.id,collection);
     units[m.id]=gameUnit(m.id,p?.name||m.name,gameSpawn(m.seat-1,units,walls),cards,false,false,[...owned,...(p?.passiveCards||[])],p?.stats);
-    units[m.id].activityLocations=gameActivityLocations(p?.activityLocations);
+    units[m.id].activityLocations=gameStoredActivityLocations(p?.activityLocations);
     units[m.id].passives=gameEquippedEffects(p);
     units[m.id].stackDefinitions=Object.fromEntries(collection.stackTraits.map(trait=>[trait.name,trait]));
     if(p?.mind!==undefined)units[m.id].mind=p.mind;
@@ -4359,7 +4427,7 @@ function gameBegin(state,members,settings,actor,collections) {
     const collection=collections.get(actor.id);
     const {owned,cards}=gameCampaignDeck(state,actor.id,collection);
     units[actor.id]=gameUnit(actor.id,p?.name||actor.name,gameSpawn(0,units,walls),cards,false,false,[...owned,...(p?.passiveCards||[])],p?.stats);
-    units[actor.id].activityLocations=gameActivityLocations(p?.activityLocations);
+    units[actor.id].activityLocations=gameStoredActivityLocations(p?.activityLocations);
     units[actor.id].passives=gameEquippedEffects(p);
     units[actor.id].stackDefinitions=Object.fromEntries(collection.stackTraits.map(trait=>[trait.name,trait]));
     if(p?.mind!==undefined)units[actor.id].mind=p.mind;
@@ -7772,8 +7840,11 @@ async function gameApi(db,room,actor,input,artQuery,account=null,collectionId=nu
   const {results:musicRows}=await query(db,'SELECT track FROM battle_music_unlocks WHERE collection_id = ?',self.collection_id).all();
   let unlockedMusic=musicRows.map(row=>row.track);
   const musicAwards=[];
+  const importDiagnostics=[];
   const view=async(version=revision,collection=ownCollection,editedCardId)=>{
     const data=gameView(state,version,actor,manager,members);
+    data.profile.activityLocations=gameStoredActivityLocations(data.profile.activityLocations);
+    if(importDiagnostics.length)data.importDiagnostics=importDiagnostics;
     data.roster=data.roster.map(({id,name,seat})=>({id,name,seat}));
     data.collectionRevision=collection.revision;
     data.canSetBattleMusic=canSetBattleMusic;
@@ -7908,6 +7979,9 @@ async function gameApi(db,room,actor,input,artQuery,account=null,collectionId=nu
   const lastDialogueId=state.dialogue?.at(-1)?.id;
   const profile=state.profiles[actor]??={cards:[],deck:[]};
   try{
+    if(Object.hasOwn(gameAuthoringFormats,input.action)&&input.file?.format===gameAuthoringFormats[input.action]&&input.file.version===1){
+      input={...input,file:gameInspectAuthoringImport(input.file,importDiagnostics)};
+    }
     switch(input.action){
       case 'grantReward': {
         if(!canGrantRewards)return error('GM석에 배정된 사람만 보상을 지급할 수 있어요.',403);
@@ -8231,7 +8305,7 @@ async function gameApi(db,room,actor,input,artQuery,account=null,collectionId=nu
         if(gameActive(b)&&b.units[actor])gameFail('전투가 끝난 후 파일을 가져올 수 있어요.');
         const file=input.file,existing=profile.conceptTools||[];
         if(file?.format!==conceptToolFileFormat||file.version!==1)gameFail('개념 도구 파일 종류 또는 버전을 확인하세요.');
-        if(!Array.isArray(file.conceptTools)||!file.conceptTools.length)gameFail('가져올 개념 도구가 없어요.');
+        if(!Array.isArray(file.conceptTools)||!file.conceptTools.length)gameFail('가져올 수 있는 개념 도구가 없어요.');
         if(existing.length+file.conceptTools.length>maxConceptTools)gameFail('개념 도구는 '+maxConceptTools+'개까지 저장할 수 있어요.');
         const {conceptTools,passiveCards}=gameImportPassives(
           {passives:[],conceptTools:file.conceptTools,cards:file.cards},[],profile.passiveCards||[],false,true);
@@ -8318,7 +8392,7 @@ async function gameApi(db,room,actor,input,artQuery,account=null,collectionId=nu
           }
           delete profile.accountCharacterId;
         }else{
-          if(!file.passives?.length)gameFail('가져올 패시브가 없어요.');
+          if(!file.passives?.length)gameFail('가져올 수 있는 패시브가 없어요.');
           Object.assign(profile,gameImportPassives(file,profile.passives||[],profile.passiveCards||[],false));
         }
         break;
@@ -8781,7 +8855,10 @@ async function gameApi(db,room,actor,input,artQuery,account=null,collectionId=nu
         profile.mind=Math.min(100,(profile.mind??50)+20);break;
       default:gameFail('알 수 없는 작업이에요.');
     }
-  }catch(e){if(e instanceof GameInputError)return error(e.message);throw e;}
+  }catch(e){
+    if(e instanceof GameInputError)return importDiagnostics.length?json({error:e.message,importDiagnostics},400):error(e.message);
+    throw e;
+  }
   if(['round','instantMove','confirmDiscard'].includes(input.action)&&b?.phase==='finished'&&b.result!==previousResult){
     if(b.mode!=='custom'&&gameIsSurvival(b))state.paperOrigin=b.outcome.kind==='survivalTalk'?'pioneer':b.outcome.kind==='survivalBreak'?'grind':'collapse';
     if(b.mode!=='custom'&&!gameIsPaper(b))gameReturnToTrain(b,state);

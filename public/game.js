@@ -4263,31 +4263,56 @@ function dialoguePanel(){
     controls.append(portraitControl);
     speakerSelect.onchange=()=>{portraitControl.hidden=!(state.dialogueFoes||[]).some(foe=>foe.id===speakerSelect.value);};
     const form=dialogueForm('대사','대사를 입력하세요',speakerSelect);
-    const compose=el('div',undefined,{class:'dialogue-compose dialogue-overlay-panel',id:'dialogue-compose',hidden:true});
+    form.querySelector('textarea').autofocus=true;
+    const compose=el('div',undefined,{class:'dialogue-compose'});
     compose.append(form,controls);
+    const composeDialog=el('dialog',undefined,{class:'dialogue-compose-modal',id:'dialogue-compose','aria-labelledby':'dialogue-compose-title'});
+    const composeHeader=el('div',undefined,{class:'dialogue-compose-header'});
+    composeHeader.append(el('h2','채팅 입력',{id:'dialogue-compose-title'}),button('닫기',()=>composeDialog.close()));
+    const composeStatus=el('p',undefined,{class:'dialogue-compose-status',role:'status'});
+    const composeBody=el('div',undefined,{class:'dialogue-compose-body'});
+    composeBody.append(compose,composeStatus);
+    composeDialog.append(composeHeader,composeBody);
+    const viewport=window.visualViewport;
+    const sizeCompose=()=>{
+      if(!viewport)return;
+      composeDialog.style.setProperty('--compose-height',viewport.height+'px');
+      composeDialog.style.setProperty('--compose-offset',viewport.offsetTop+'px');
+    };
+    const notices=new MutationObserver(()=>{
+      composeStatus.textContent=errors.textContent||feedback.textContent;
+    });
+    const openCompose=button('채팅 입력',()=>{
+      composeStatus.textContent='';
+      notices.observe(errors,{childList:true});
+      notices.observe(feedback,{childList:true});
+      sizeCompose();
+      viewport?.addEventListener('resize',sizeCompose);
+      viewport?.addEventListener('scroll',sizeCompose);
+      composeDialog.showModal();
+    });
+    openCompose.setAttribute('aria-haspopup','dialog');
+    openCompose.setAttribute('aria-controls',composeDialog.id);
+    composeDialog.addEventListener('close',()=>{
+      if(composeDialog.open)return;
+      notices.disconnect();
+      viewport?.removeEventListener('resize',sizeCompose);
+      viewport?.removeEventListener('scroll',sizeCompose);
+    });
     const transcript=el('div',undefined,{class:'dialogue-history dialogue-overlay-panel',id:'dialogue-history',hidden:true});
     const history=el('ol',undefined,{class:'log','aria-label':'세션 대화 기록'});
     transcript.append(history);
-    const toggle=(label,target,onExpand)=>{
-      const trigger=button(label,()=>{
-        target.hidden=!target.hidden;
-        trigger.setAttribute('aria-expanded',String(!target.hidden));
-        if(!target.hidden)onExpand?.();
-      });
-      trigger.setAttribute('aria-controls',target.id);
-      trigger.setAttribute('aria-expanded','false');
-      return trigger;
-    };
-    const overlays=el('div',undefined,{class:'dialogue-overlays'});
-    overlays.append(transcript,compose);
     const chatTools=el('div',undefined,{class:'dialogue-chat-tools','aria-label':'대화 도구'});
-    const historyToggle=toggle('대화 기록',transcript,()=>{
-      overlays.scrollTop=0;
-      history.scrollTop=history.scrollHeight;
+    const historyToggle=button('대화 기록',()=>{
+      transcript.hidden=!transcript.hidden;
+      historyToggle.setAttribute('aria-expanded',String(!transcript.hidden));
+      if(!transcript.hidden)history.scrollTop=history.scrollHeight;
     });
-    chatTools.append(historyToggle,toggle('채팅 입력',compose,()=>{overlays.scrollTop=overlays.scrollHeight;}));
+    historyToggle.setAttribute('aria-controls',transcript.id);
+    historyToggle.setAttribute('aria-expanded','false');
+    chatTools.append(historyToggle,openCompose);
     const dock=el('div',undefined,{class:'dialogue-dock'});
-    dock.append(overlays,chatTools,line);
+    dock.append(transcript,chatTools,line);
     const checkTools=el('div',undefined,{class:'row'});
     checkTools.append(button('능력치 판정 요청',()=>openDialogueCheck()),button('룰북',openStoryGuide),button('스토리 대본',openSessionStory));
     const rewardGrant=button('GM 보상 지급',openRewardGrant);
@@ -4310,8 +4335,8 @@ function dialoguePanel(){
     menuItems.append(navigation,checkTools,publicStory,checkHistory,inventory,download);
     menu.append(el('summary','세션 메뉴'),menuItems);
     const root=el('section',undefined,{class:'dialogue-screen','aria-label':'세션 대화'});
-    root.append(stage,dock,menu);
-    dialogue={root,stage,line,story,pager,prev,next,pageCount,checks,checkTools,rewardGrant,checkHistory,
+    root.append(stage,dock,menu,composeDialog);
+    dialogue={root,stage,line,story,pager,prev,next,pageCount,checks,checkTools,rewardGrant,checkHistory,composeDialog,
       checkSummary,checkArchive,download,publicStory,inventory,portraits,speaker,words,history,historyToggle,
       controls,speakerSelect,portraitControl,actors:new Map(),latest:null,page:0,pages:[]};
   }
@@ -4464,6 +4489,7 @@ function render(){
     paperVisuals();
     return;
   }
+  if(dialogue?.composeDialog.open)dialogue.composeDialog.close();
   panel.replaceChildren(tab==='battle'?battlePanel():tab==='character'?character():cards());
   if(tab==='battle'){syncBattleSpeech();syncPassiveVisuals();}
   if(tab==='battle'&&state.storyOpening&&state.battle)

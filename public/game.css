@@ -378,10 +378,7 @@ body:has(.battle-dummy,.dialogue-screen) > main > :is(#error,#feedback):not(:emp
 }
 .dialogue-page-nav button:disabled{opacity:.5}
 .dialogue-chat-tools button[aria-expanded=true]{background:#304a37;border-color:#a6c299}
-.dialogue-overlays{min-height:0;overflow:auto;overscroll-behavior:contain}
-.dialogue-overlays:has(> :not([hidden])){display:grid;gap:5px}
-.dialogue-overlays:not(:has(> :not([hidden]))){display:none}
-.dialogue-overlay-panel{padding:6px}
+.dialogue-overlay-panel{min-height:0;overflow:auto;overscroll-behavior:contain;padding:6px}
 .dialogue-history .log{max-height:min(22dvh,12rem);overflow:auto;overscroll-behavior:contain;margin:0;padding:0;list-style:none}
 .dialogue-history li + li{border-top:1px solid #48604c}
 .dialogue-history li button{display:block;width:100%;padding:6px;text-align:left;background:none;border:0;white-space:pre-wrap;overflow-wrap:anywhere}
@@ -397,8 +394,26 @@ body:has(.battle-dummy,.dialogue-screen) > main > :is(#error,#feedback):not(:emp
 .dialogue-input{display:flex;gap:8px;align-items:end}
 .dialogue-input textarea{flex:1;min-width:0}
 .dialogue-input button{flex:none}
-.dialogue-screen .dialogue-input textarea{font-size:1rem;min-height:3rem;max-height:24dvh}
-.dialogue-screen .dialogue-input button,.story-dialogue-controls button{min-height:44px}
+.dialogue-compose-modal{
+  position:fixed;inset:var(--compose-offset,0px) 0 auto;
+  width:100%;height:var(--compose-height,100dvh);max-width:none;max-height:none;margin:0;border:0;
+  padding:var(--dialogue-top) var(--dialogue-right) var(--dialogue-bottom) var(--dialogue-left);
+  color:#f7f9ed;background:#111a16;overflow:hidden
+}
+.dialogue-compose-modal::backdrop{background:#111a16}
+.dialogue-compose-modal[open]{display:grid;grid-template-rows:auto minmax(0,1fr);gap:10px}
+.dialogue-compose-header,.dialogue-compose-body{width:100%;max-width:48rem;margin-inline:auto}
+.dialogue-compose-header{display:flex;justify-content:space-between;align-items:center;gap:12px;border-bottom:1px solid #48604c;padding-bottom:6px}
+.dialogue-compose-header h2{margin:0;font-size:1.25rem}
+.dialogue-compose-header button,.dialogue-compose-modal .dialogue-input button,.story-dialogue-controls button{min-height:44px}
+.dialogue-compose-body{overflow:auto;overscroll-behavior:contain}
+.dialogue-compose-modal .dialogue-input{align-items:stretch;flex-direction:column}
+.dialogue-compose-modal .dialogue-input textarea{
+  width:100%;min-height:clamp(3rem,calc(var(--compose-height,100dvh) * .3),13rem);font-size:1rem;resize:vertical
+}
+.dialogue-compose-modal .dialogue-input button{align-self:flex-end}
+.dialogue-compose-status{margin:5px 0;overflow-wrap:anywhere}
+.dialogue-compose-status:empty{display:none}
 @media(prefers-reduced-motion:reduce){.dialogue-actor{transition:none}}
 
 .battle-intent-nodes{position:absolute;bottom:calc(100% + 8px);left:50%;display:flex;gap:4px;transform:translateX(-50%);z-index:6;padding:2px}

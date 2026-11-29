@@ -2472,7 +2472,8 @@ const battleStageArt={
   survival01:'cabin',paperMask01:'paper',census01:'village',artist01:'pit',decomposer01:'pit',collector01:'ticket'
 };
 const battleHdStages=new Set(['train','alley','office','dining','rail','theatre','hospital','sewer','court','plaza','cabin','paper']);
-let battleSpriteObserver;
+const compactBattleScreen=matchMedia('(max-width: 740px), (max-width: 1000px) and (max-height: 540px)');
+let battleSpriteObserver, battleLayoutObserver;
 function battleGrid(b,self,openKeyword){
   const frame=el('div',undefined,{class:'field-frame'});
   const tools=el('nav',undefined,{class:'battle-camera-tools','aria-label':'카메라 조작'});
@@ -2598,7 +2599,7 @@ function battleGrid(b,self,openKeyword){
       }
     });
   };
-  bindBattleBoardControls(field,camera,tools,positionSprites);
+  bindBattleBoardControls(field,camera,tools,positionSprites,compactBattleScreen.matches);
   if(sprites.length){
     battleSpriteObserver=new ResizeObserver(positionSprites);
     battleSpriteObserver.observe(field);
@@ -2722,11 +2723,11 @@ function battlePileDialog(zone,unit){
   dialog.showModal();
 }
 let battleHandView, battleMoveCursor;
-function addBattleCardZones(board,b,unit){
+function addBattleCardZones(board,footer,b,unit){
   const key=b.id+':'+unit.id;
   const mentalState=unit.collapsed?'collapsed':unit.zero==='crisis'?'crisis':unit.awakening?'awakened':'normal';
   if(battleHandView?.key!==key||battleHandView.mentalState!==mentalState){
-    battleHandView={key,mentalState,aux:mentalState!=='normal'};
+    battleHandView={key,mentalState,aux:mentalState!=='normal',scroll:[0,0]};
   }
   const controls={};
   const left=el('div',undefined,{class:'battle-zone-stack battle-zone-left'});
@@ -2760,7 +2761,8 @@ function addBattleCardZones(board,b,unit){
     control.append(el('span',String(count),{class:'battle-zone-count','aria-hidden':'true'}));
     (zone==='deck'?left:right).append(control);
   }
-  board.append(left,right);
+  footer.prepend(left);
+  footer.append(right);
   board.classList.add('has-card-zones');
   update();
   const moves=unit.cardMoves||[], last=moves.at(-1)?.seq??0;
@@ -2777,8 +2779,9 @@ function addBattleCardZones(board,b,unit){
 function animateBattleCardMoves(board,controls,moves){
   if(matchMedia('(prefers-reduced-motion: reduce)').matches)return;
   const rect=board.getBoundingClientRect();
+  const field=board.querySelector('.battle-field')?.getBoundingClientRect()||rect;
   const point=(zone,id)=>{
-    if(zone==='field')return [rect.left+rect.width*.5,rect.top+rect.height*.49];
+    if(zone==='field')return [field.left+field.width*.5,field.top+field.height*.49];
     const fan=board.querySelector('.battle-card-fan');
     let anchor=controls[zone];
     if(zone==='hand'){
@@ -2821,6 +2824,16 @@ function animateBattleCardMoves(board,controls,moves){
     animation.oncancel=()=>tile.remove();
     start+=85;
   }
+}
+function mobileBattleDisclosure(text,content){
+  const control=button(text,()=>{
+    const open=control.getAttribute('aria-expanded')==='true';
+    control.setAttribute('aria-expanded',String(!open));
+  });
+  control.className='battle-mobile-toggle';
+  control.setAttribute('aria-expanded','false');
+  control.setAttribute('aria-controls',content.id);
+  return control;
 }
 let instantMoveDraft;
 function battlePanel(){
@@ -2908,7 +2921,7 @@ function battlePanel(){
   if(awaiting.length&&b.phase==='planning')meters.append(el('span','행동 대기 '+awaiting.length,{title:awaiting.join(', ')}));
   topbar.append(heading,meters,menu);
   const links=document.createElementNS('http://www.w3.org/2000/svg','svg');
-  links.setAttribute('class','battle-action-links');links.setAttribute('aria-hidden','true');board.append(links);
+  links.setAttribute('class','battle-action-links');links.setAttribute('aria-hidden','true');
   const intentPreview=el('div',undefined,{class:'battle-intent-preview',hidden:true});
   const forecast=el('div',undefined,{class:'clash-forecast','aria-live':'polite'});
   const recentClash=b.log.slice().reverse().find(line=>line.startsWith('합 '));
@@ -2974,12 +2987,31 @@ function battlePanel(){
   };
   for(const entry of fieldView.nodes)bindIntentPreview(entry);
   const nav=el('nav',undefined,{class:'battle-session-nav','aria-label':'전투 중 세션 메뉴'});
-  nav.append(el('a','← 방으로',{href:'/room/'+code}));
+  const navItems=el('div',undefined,{id:'battle-session-links',class:'battle-session-links'});
+  navItems.append(el('a','← 방으로',{href:'/room/'+code}));
   for(const [key,label] of [['character','캐릭터'],['cards','카드 · 덱'],['dialogue','대화창 열기']]){
-    nav.append(button(label,()=>document.querySelector('#tabs [data-tab="'+key+'"]').click()));
+    navItems.append(button(label,()=>document.querySelector('#tabs [data-tab="'+key+'"]').click()));
   }
-  nav.append(battleSettingsButton());
-  board.append(fieldView.frame,topbar,nav,fieldView.tools,intentPreview,forecast,battleDialoguePanel());
+  navItems.append(battleSettingsButton());
+  nav.append(mobileBattleDisclosure('세션',navItems),navItems);
+  const stage=el('div',undefined,{class:'battle-stage-view'});
+  const fieldActions=el('div',undefined,{class:'battle-field-actions'});
+  fieldView.tools.id='battle-camera-options';
+  const cameraActions=el('div',undefined,{class:'battle-camera-actions'});
+  cameraActions.append(mobileBattleDisclosure('카메라',fieldView.tools),fieldView.tools);
+  fieldActions.append(cameraActions,battleDialoguePanel());
+  stage.append(fieldView.frame,links,fieldActions,forecast);
+  board.append(topbar,nav,stage,intentPreview);
+  board.addEventListener('click',event=>{
+    for(const toggle of board.querySelectorAll('.battle-mobile-toggle[aria-expanded=true]')){
+      if(!toggle.parentElement.contains(event.target))toggle.setAttribute('aria-expanded','false');
+    }
+  });
+  board.addEventListener('keydown',event=>{
+    if(event.key!=='Escape')return;
+    const toggle=event.target.closest('.battle-session-nav,.battle-camera-actions')?.querySelector('.battle-mobile-toggle[aria-expanded=true]');
+    if(toggle){toggle.setAttribute('aria-expanded','false');toggle.focus();}
+  });
   const poisonAmount=u=>(u.poison||0)+(u.damageOverTime||[]).reduce((sum,dot)=>sum+dot.amount,0);
   const unitStats=el('div',undefined,{class:'stack'});
   for(const u of b.units){
@@ -3114,12 +3146,14 @@ function battlePanel(){
       controls.append(field('내보일 개념구',orb),button('개념구 내보이기',()=>send('survivalPresent',{orb:orb.value})));
     }
   }
-  dock.append(status,controls);
+  const footer=el('div',undefined,{class:'battle-dock-footer'});
+  footer.append(controls);
+  dock.append(status,footer);
   board.append(dock);
-  const bindHandView=self&&addBattleCardZones(board,b,self);
+  const bindHandView=self&&addBattleCardZones(board,footer,b,self);
   if(self&&!active){
     const readOnly=el('section',undefined,{class:'battle-hand-readonly','aria-live':'polite'});
-    dock.insertBefore(readOnly,controls);
+    dock.insertBefore(readOnly,footer);
     bindHandView(aux=>{
       const cards=aux?self.auxHand||[]:self.hand;
       readOnly.replaceChildren(el('strong',(aux?'보조 패 ':'손패 ')+cards.length+'장'));
@@ -3131,7 +3165,7 @@ function battlePanel(){
     const latest=b.log.slice(lastRound);
     const result=el('div',undefined,{class:'battle-result-strip'});
     result.append(el('span',latest.at(-1)),button('전투 기록',()=>activity.showModal()));
-    board.append(result);
+    fieldActions.append(result);
   }
   if(b.poses?.length){
     const frames=b.poses.map(event=>{
@@ -3159,7 +3193,7 @@ function battlePanel(){
     linkFrame=0;
     if(!board.isConnected)return;
     links.replaceChildren();
-    const bounds=board.getBoundingClientRect();
+    const bounds=links.getBoundingClientRect();
     const centerOf=element=>{
       if(!element)return null;
       const rect=element.getBoundingClientRect();
@@ -3201,6 +3235,8 @@ function battlePanel(){
       arrow(centerOf(entry.node),replies.get(id)||centerOf(fieldView.tiles[positionOf(entry.intent.target)]),'incoming');
   }
   const scheduleLinks=()=>{if(!linkFrame)linkFrame=requestAnimationFrame(drawActionLinks);};
+  battleLayoutObserver=new ResizeObserver(scheduleLinks);
+  battleLayoutObserver.observe(fieldView.frame);
   let localNodes=[];
   let linkPosition=self?.pos;
   board.addEventListener('pointermove',scheduleLinks);
@@ -3313,7 +3349,16 @@ function battlePanel(){
       if(art)label.append(el('img',undefined,{src:art,alt:'',class:'hand-art'}));
       label.append(el('strong',card.name,{class:'compact-card-name'}));
       if(self.cardMarks?.[card.id])label.append(el('small','피해 표식 '+self.cardMarks[card.id],{class:'tag'}));
-      if(card.power)label.append(el('strong',cardHitPowers(card).length>1?cardHitPowers(card).length+'타':card.power,{class:'compact-card-power'}),el('span','사거리 '+gridCardRangeLabel(card)+' · '+(card.role==='guard'?'자동 합':card.role==='counter'?'자동 반격':card.role==='evade'?'자동 회피':card.clash&&card.role!=='assist'?'합 가능':'합 불가'),{class:'compact-card-meta'}));
+      if(card.power){
+        const range=gridCardRangeLabel(card);
+        const stance=card.role==='guard'?'자동 합':card.role==='counter'?'자동 반격':card.role==='evade'?'자동 회피':
+          card.clash&&card.role!=='assist'?'합 가능':'합 불가';
+        const meta=el('span',undefined,{class:'compact-card-meta'});
+        meta.append(el('span','사거리 ',{class:'compact-range-label'}),document.createTextNode(range),
+          el('span',undefined,{class:'compact-card-stance'}));
+        meta.lastChild.append(el('span',' · ',{class:'compact-card-separator','aria-hidden':'true'}),document.createTextNode(stance));
+        label.append(el('strong',cardHitPowers(card).length>1?cardHitPowers(card).length+'타':card.power,{class:'compact-card-power'}),meta);
+      }
       const direction=index-(selection.length-1)/2;
       label.style.setProperty('--fan-position',String(Math.max(-3,Math.min(3,direction))));
       label.style.setProperty('--fan-bend',String(Math.min(3,Math.abs(direction))));
@@ -3329,12 +3374,17 @@ function battlePanel(){
       handRows.append(item);
     }
   }
+  let visibleHand=0;
+  handRows.addEventListener('scroll',()=>{battleHandView.scroll[visibleHand]=handRows.scrollLeft;});
   bindHandView(aux=>{
+    visibleHand=Number(aux);
     const cards=aux?auxHand:realHand;
     handTitle.textContent=(aux?'보조 패 ':'손패 ')+cards.length+'장';
     emptyHand.hidden=!aux||cards.length>0;
     for(const entry of handItems)entry.item.hidden=entry.aux!==aux;
-    handRows.scrollLeft=0;
+    const scroll=battleHandView.scroll[visibleHand];
+    if(handRows.isConnected)handRows.scrollLeft=scroll;
+    else if(scroll)requestAnimationFrame(()=>{if(handRows.isConnected)handRows.scrollLeft=scroll;});
   });
   const marker=el('span','이동 예정',{class:'battle-move-marker','aria-hidden':'true'});
   const setup=el('div',undefined,{class:'battle-selection'});
@@ -3351,14 +3401,15 @@ function battlePanel(){
   if(!Array.isArray(draft.discard))draft.discard=draft.discard?[draft.discard]:[];
   const discarded=new Map();
   const discardLabel=el('details',undefined,{class:'battle-discard'});
-  discardLabel.append(el('summary','라운드 종료에 버릴 카드 선택'));
+  const discardChoices=el('div',undefined,{class:'battle-discard-choices'});
+  discardLabel.append(el('summary','라운드 종료에 버릴 카드 선택'),discardChoices);
   const counts=new Map();
   for(const card of realHand){
     const index=counts.get(card.id)||0;
     counts.set(card.id,index+1);
     const control=input(undefined,'1','checkbox',{});
     control.checked=draft.discard.filter(id=>id===card.id).length>index;
-    discardLabel.append(field(card.name,control,'inline'));
+    discardChoices.append(field(card.name,control,'inline'));
     const copies=discarded.get(card.id)||[];
     copies.push(control);
     discarded.set(card.id,copies);
@@ -3389,7 +3440,7 @@ function battlePanel(){
   });
   setup.append(moveInfo,tileMode,clashLabel,foeIntentLabel,discardLabel,copyLabel);
   if(crisis)setup.prepend(vowLabel);
-  dock.insertBefore(hand,controls);
+  dock.insertBefore(hand,footer);
   dock.insertBefore(setup,hand);
   dock.insertBefore(queue,setup);
   if(editable)controls.prepend(cancel,commit);
@@ -3583,7 +3634,7 @@ function battlePanel(){
     const names=countering?'반격 대기':guarding?(designated?.name||'자동 엄호'):candidates.filter(u=>chosen.has(u.id)).map(u=>u.name).join(', ');
     if(!editable)status.textContent='행동 확정 · '+(selected.map(slot=>battleCards.find(card=>card.id===slot.card)?.name).filter(Boolean).join(' → ')||'이동만 / 대기')+(awaiting.length?' · 대기 '+awaiting.length+'명':' · 라운드 진행 대기');
     else if(invalidSlot>=0&&invalidSlot!==draft.slot)status.textContent=(invalidSlot+1)+'번 카드의 대상 또는 선택을 확인하세요.';
-    else if(draft.card===null)status.textContent='손패에서 카드를 고르세요. 이동할 칸도 선택할 수 있어요.';
+    else if(draft.card===null)status.textContent=compactBattleScreen.matches?'카드나 이동할 칸을 고르세요.':'손패에서 카드를 고르세요. 이동할 칸도 선택할 수 있어요.';
     else if(!actionLimit&&!freeActions)status.textContent='행동량 0 · 카드를 사용할 수 없어요. 이동하거나 대기하세요.';
     else if(!card)status.textContent='이동할 칸을 선택하거나 현재 위치에서 대기하세요.';
     else if(requiresCopy&&!copy.value)status.textContent=copy.options.length>1?'손패에서 복제할 카드를 고르세요.':'복제할 다른 카드가 손패에 없어요.';
@@ -4244,6 +4295,7 @@ function render(){
   syncBattleMusic(state?.battle,state?.battleMusic);
   if(!state)return;
   battleSpriteObserver?.disconnect();
+  battleLayoutObserver?.disconnect();
   if(currentStoryOpening!==state.storyOpening?.id){
     if(state.storyOpening)tab='dialogue';
     else if(tab==='dialogue'&&state.battle?.phase==='planning')tab='battle';
@@ -4287,6 +4339,7 @@ function render(){
   for(const list of panel.querySelectorAll('.card-list-scroll'))list.scrollTop=cardListPositions.get(list.ariaLabel)||0;
 }
 for(const x of document.querySelectorAll('#tabs button'))x.onclick=()=>switchTab(x.dataset.tab);
+compactBattleScreen.addEventListener('change',()=>{if(tab==='battle'&&state?.battle)render();});
 try{
   state=await request();render();
   setInterval(paperHeartbeat,3000);

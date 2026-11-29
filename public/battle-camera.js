@@ -1,15 +1,17 @@
 // Camera controls from the Iruda 1 Team prototype, adapted to the online board.
 const battleDummy = {cameraMode:'rotate',rotation:0,tilt:30,zoom:1,cameraX:0,cameraY:0};
 
-export function bindBattleBoardControls(field, camera, tools, onProjectionChange) {
+export function bindBattleBoardControls(field, camera, tools, onProjectionChange, compact=false) {
   const updateBattleArrowPositions = () => {
     const x = battleDummy.cameraX || 0;
     const y = battleDummy.cameraY || 0;
     camera.style.transform = battleDummy.zoom === 1 && !x && !y ? 'none' : `translate(${x}px, ${y}px) scale(${battleDummy.zoom})`;
     field.style.setProperty('--battle-rot', `${battleDummy.rotation}deg`);
     field.style.setProperty('--counter-rot', `${-battleDummy.rotation}deg`);
-    field.style.setProperty('--battle-tilt', `${90 - battleDummy.tilt}deg`);
-    field.style.setProperty('--counter-tilt', `${battleDummy.tilt - 90}deg`);
+    // A shallower projection keeps the back rows large enough to tap.
+    const tilt = (90 - battleDummy.tilt) * (compact ? .27 : 1);
+    field.style.setProperty('--battle-tilt', `${tilt}deg`);
+    field.style.setProperty('--counter-tilt', `${-tilt}deg`);
     onProjectionChange();
   };
   field.dataset.cameraMode = battleDummy.cameraMode;
@@ -34,9 +36,6 @@ export function bindBattleBoardControls(field, camera, tools, onProjectionChange
   });
   tools.querySelector('[data-camera-reset]').addEventListener('click', () => {
     Object.assign(battleDummy, {rotation:0, tilt:30, zoom:1, cameraX:0, cameraY:0});
-    field.style.setProperty('--battle-rot', '0deg');
-    field.style.setProperty('--counter-rot', '0deg');
-    field.style.setProperty('--battle-tilt', '60deg');
     updateBattleArrowPositions();
   });
 
@@ -56,7 +55,8 @@ export function bindBattleBoardControls(field, camera, tools, onProjectionChange
     if (event.pointerId !== activePointer) return;
     const deltaX = event.clientX - startX;
     const deltaY = event.clientY - startY;
-    if (!moved && Math.hypot(deltaX, deltaY) <= 4) return;
+    const threshold = event.pointerType === 'touch' ? 10 : 4;
+    if (!moved && Math.hypot(deltaX, deltaY) <= threshold) return;
     if (!moved) {
       moved = true;
       field.setPointerCapture(event.pointerId);
@@ -68,10 +68,6 @@ export function bindBattleBoardControls(field, camera, tools, onProjectionChange
     } else {
       battleDummy.rotation = startRotation - deltaX * .22;
       battleDummy.tilt = Math.max(25, Math.min(75, startTilt + deltaY * .18));
-      field.style.setProperty("--battle-rot", `${battleDummy.rotation}deg`);
-      field.style.setProperty("--counter-rot", `${-battleDummy.rotation}deg`);
-      // Elevation above the ground is the complement of the board's CSS tilt.
-      field.style.setProperty('--battle-tilt', `${90 - battleDummy.tilt}deg`);
     }
     updateBattleArrowPositions();
   });

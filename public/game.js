@@ -59,9 +59,15 @@ async function request(body){
   if(!r.ok)throw Object.assign(new Error(data.error||'세션 연결을 확인하세요.'),{status:r.status});
   return data;
 }
+let feedbackTimer;
+function showFeedback(message=''){
+  clearTimeout(feedbackTimer);
+  feedback.textContent=message;
+  if(message)feedbackTimer=setTimeout(()=>{feedback.textContent='';},2500);
+}
 async function send(action,payload={}){
   if(busy)return;
-  busy=true;errors.textContent='';feedback.textContent='';
+  busy=true;errors.textContent='';showFeedback();
   try{
     const releasedUnit=action==='unplan'?state.battle?.units.find(u=>u.id===state.me):null;
     const released=releasedUnit?.plan;
@@ -74,7 +80,7 @@ async function send(action,payload={}){
     }
     if(['stackCreate','stackEdit','stackImport'].includes(action)){
       updateStackControls();
-      feedback.textContent=action==='stackCreate'?'중첩을 만들었어요.':action==='stackImport'?'파일의 중첩을 보관함에 가져왔어요.':'중첩 효과를 저장했어요.';
+      showFeedback(action==='stackCreate'?'중첩을 만들었어요.':action==='stackImport'?'파일의 중첩을 보관함에 가져왔어요.':'중첩 효과를 저장했어요.');
       return true;
     }
     if(action==='card'||action==='cardDelete'&&payload.id===edit)edit=null;
@@ -90,8 +96,8 @@ async function send(action,payload={}){
       render();
     }
     if(action==='cardClone')panel.querySelector('input[name="name"]')?.focus();
-    feedback.textContent=action==='round'?'':({plan:'행동을 확정했어요.',unplan:'행동을 수정할 수 있어요.',card:'카드 보관함에 저장했어요.',deck:'전투 덱을 저장했어요.',cardClone:'카드 사본을 만들었어요.',cardDelete:'카드를 삭제했어요.',cardShare:'이 방에 카드를 공유했어요.',cardUnshare:'공유를 해제했어요.',cardTake:'공유 카드를 보관함에 가져왔어요.',cardImport:'파일의 카드를 보관함에 가져왔어요.',passive:'패시브를 저장했어요.',passiveClone:'패시브 사본을 만들었어요.',passiveShare:'이 방에 패시브를 공유했어요.',passiveUnshare:'패시브 공유를 해제했어요.',passiveTake:'패시브를 가져왔어요. 장착하면 전투에서 발동해요.',
-      characterAccountSave:'계정에 캐릭터를 저장했어요.',characterAccountSelect:'캐릭터를 불러왔어요.',requestEdit:'GM에게 변경 적용을 요청했어요.'}[action]||'반영했어요.');
+    showFeedback({plan:'행동을 확정했어요.',unplan:'행동을 수정할 수 있어요.',card:'카드 보관함에 저장했어요.',deck:'전투 덱을 저장했어요.',cardClone:'카드 사본을 만들었어요.',cardDelete:'카드를 삭제했어요.',cardShare:'이 방에 카드를 공유했어요.',cardUnshare:'공유를 해제했어요.',cardTake:'공유 카드를 보관함에 가져왔어요.',cardImport:'파일의 카드를 보관함에 가져왔어요.',passive:'패시브를 저장했어요.',passiveClone:'패시브 사본을 만들었어요.',passiveShare:'이 방에 패시브를 공유했어요.',passiveUnshare:'패시브 공유를 해제했어요.',passiveTake:'패시브를 가져왔어요. 장착하면 전투에서 발동해요.',
+      dialogue:'메시지를 보냈어요.',characterAccountSave:'계정에 캐릭터를 저장했어요.',characterAccountSelect:'캐릭터를 불러왔어요.',requestEdit:'GM에게 변경 적용을 요청했어요.'}[action]);
     return true;
   }catch(err){
     errors.textContent=err.message;
@@ -4020,7 +4026,7 @@ function switchTab(nextTab){
   if(paperBlocksTab(nextTab)){showPaperTabBlock();return;}
   tab=nextTab;
   draftDirty=false;
-  errors.textContent='';feedback.textContent='';
+  errors.textContent='';showFeedback();
   render();paperHeartbeat();
 }
 function openDialogue(){switchTab('dialogue');}

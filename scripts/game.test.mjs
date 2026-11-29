@@ -14,12 +14,24 @@ async function fixture(){
   const room='/api/rooms/'+host.body.code;
   const endpoint=room+'/game';
   let state=(await send(endpoint,undefined,host.cookie)).body;
-  return {room,host,endpoint,send,DB, get state(){return state;},async act(action,payload={}){
+  return {room,host,endpoint,send,DB, get state(){return state;},async act(action,payload={}, {autoDiscard=true}={}){
     const r=await send(endpoint,{action,revision:state.revision,collectionRevision:state.collectionRevision,...payload},host.cookie);
     assert.equal(r.status,200,JSON.stringify(r.body));
     state=r.body;
+    if(autoDiscard&&['round','instantMove','paperUi'].includes(action)&&state.battle?.discardPhase?.canConfirm)
+      return this.act('confirmDiscard',{battleId:state.battle.id,round:state.battle.round,cards:[]});
     return state;
   }};
+}
+
+async function finishDiscards(f,cookies){
+  for(const cookie of cookies){
+    const {body:{battle,revision}}=await f.send(f.endpoint,undefined,cookie);
+    if(!battle?.discardPhase?.canConfirm)continue;
+    const result=await f.send(f.endpoint,{action:'confirmDiscard',revision,battleId:battle.id,round:battle.round,cards:[]},cookie);
+    assert.equal(result.status,200,JSON.stringify(result.body));
+  }
+  return (await f.send(f.endpoint,undefined,f.host.cookie)).body;
 }
 
 test('a saved collection follows the browser into a new room and the exact deck starts battle',async()=>{
@@ -831,7 +843,12 @@ test('players see the same battle, cannot advance it, and stale requests are rej
   const h=await f.send(f.endpoint,undefined,f.host.cookie);
   const r=await f.send(f.endpoint,{action:'round',revision:h.body.revision},f.host.cookie);
   assert.equal(r.status,200);
-  assert.equal((await f.send(f.endpoint,undefined,guest.cookie)).body.battle.round,2);
+  assert.equal(r.body.battle.round,1);
+  assert.deepEqual(r.body.battle.discardPhase.awaiting,['손님']);
+  assert.equal(r.body.battle.discardPhase.canConfirm,false);
+  const early=await f.send(f.endpoint,{action:'round',revision:r.body.revision},f.host.cookie);
+  assert.equal(early.status,400);
+  assert.equal((await finishDiscards(f,[guest.cookie])).battle.round,2);
 });
 
 test('the prototype grid measures orthogonal distance and routes around walls', async()=>{
@@ -908,7 +925,7 @@ test('cover persists out of range and replaces only an unopposed attack',async()
       const {body}=await f.send(f.endpoint,undefined,f.host.cookie);
       const r=await f.send(f.endpoint,{action,revision:body.revision,...payload},f.host.cookie);
       assert.equal(r.status,200,JSON.stringify(r.body));
-      return r.body;
+      return action==='round'?finishDiscards(f,[f.host.cookie,guest.cookie]):r.body;
     };
     const targetId=designate==='ally'?ally.id:designate==='other'?'other':null;
     const {body:current}=await f.send(f.endpoint,undefined,f.host.cookie);
@@ -1116,7 +1133,7 @@ test('clash ties can trigger counter damage and support effects can protect an a
     const {body}=await f.send(f.endpoint,undefined,cookie);
     const result=await f.send(f.endpoint,{revision:body.revision,...payload},cookie);
     assert.equal(result.status,200,JSON.stringify(result.body));
-    return result.body.battle.units;
+    return (payload.action==='round'?await finishDiscards(f,[f.host.cookie,guest.cookie]):result.body).battle.units;
   };
   configure('8');
   await submit(f.host.cookie,{action:'plan',card:card.id,pos:16,targets:['enemy'],clash:true});
@@ -1335,7 +1352,7 @@ test('a clash streak boosts the next clash and shared cards are playable by an a
     const {body}=await f.send(f.endpoint,undefined,cookie);
     const result=await f.send(f.endpoint,{revision:body.revision,...payload},cookie);
     assert.equal(result.status,200,JSON.stringify(result.body));
-    return result.body.battle;
+    return (payload.action==='round'?await finishDiscards(f,[f.host.cookie,guest.cookie]):result.body).battle;
   };
   await submit(f.host.cookie,{action:'plan',card:card.id,pos:16,targets:['enemy'],clash:true});
   await submit(guest.cookie,{action:'plan',pos:17});
@@ -1376,7 +1393,7 @@ test('health and mind costs fund scaled rewards only after payment',async()=>{
     const {body}=await f.send(f.endpoint,undefined,cookie);
     const result=await f.send(f.endpoint,{revision:body.revision,...payload},cookie);
     assert.equal(result.status,200,JSON.stringify(result.body));
-    return result.body.battle.units;
+    return (payload.action==='round'?await finishDiscards(f,[f.host.cookie,guest.cookie]):result.body).battle.units;
   };
   for(const [hp,mind,expected] of [[40,50,[30,40,40,3,36]],[4,9,[4,9,20,0,32]]]){
     configure(hp,mind);
@@ -3485,17 +3502,60 @@ test('perforation strikes build capped persistent marks and the finisher spends 
   assert.equal(livingForm(f,'enemy').stacks['절취선'],6);
 });
 
-test('round cleanup discards multiple copies and only tops up the remaining hand',async()=>{
+test('round cleanup confirms multiple copies from the actual hand and only then draws',async()=>{
   const f=await fixture();
   await f.act('start',{solo:true,bots:0});
   configureBattle(f,(b,self)=>{
     Object.assign(self,{hand:['strike','strike','guard','hold','shot'],deck:['rush'],grave:[]});
     b.units.enemy.blockedRounds=1;
   });
-  await f.act('plan',{cards:[],discard:['strike','strike']});
-  await f.act('round');
+  const rejected=await f.send(f.endpoint,{action:'confirmDiscard',revision:f.state.revision,cards:['strike']},f.host.cookie);
+  assert.equal(rejected.status,400);
+  await f.act('plan',{cards:[],discard:['guard']});
+  await f.act('round',{}, {autoDiscard:false});
+  assert.equal(f.state.battle.round,1);
+  assert.equal(f.state.battle.discardPhase.canConfirm,true);
+  assert.deepEqual(livingForm(f).hand.map(c=>c.id),['strike','strike','guard','hold','shot']);
+  await f.act('confirmDiscard',{battleId:f.state.battle.id,round:f.state.battle.round,cards:['strike','strike']});
+  assert.equal(f.state.battle.round,2);
   assert.deepEqual(livingForm(f).hand.map(c=>c.id),['guard','hold','shot','rush']);
   assert.equal(livingForm(f).graveCount,2);
+});
+
+test('discard waits for every living player, rejects unavailable copies and accepts keeping the hand',async()=>{
+  const f=await fixture();
+  const guest=await f.send(f.room+'/join',{name:'동료'});
+  await f.send(f.room+'/seat',{id:f.state.me,seat:1},f.host.cookie);
+  await f.send(f.room+'/seat',{id:guest.body.me,seat:2},f.host.cookie);
+  await f.act('start',{bots:0});
+  configureBattle(f,(b,self)=>{
+    self.hand=['guard','strike'];
+    b.units.enemy.blockedRounds=1;
+  });
+  await f.act('plan',{card:'guard'});
+  const guestPlan=await f.send(f.endpoint,{action:'plan',revision:f.state.revision,cards:[]},guest.cookie);
+  assert.equal(guestPlan.status,200);
+  let response=await f.send(f.endpoint,{action:'round',revision:guestPlan.body.revision},f.host.cookie);
+  assert.equal(response.status,200);
+  const {battle}=response.body;
+  const choose=(cards,cookie,revision)=>f.send(f.endpoint,{
+    action:'confirmDiscard',revision,battleId:battle.id,round:battle.round,cards
+  },cookie);
+  assert.equal(battle.discardPhase.awaiting.length,2);
+  assert.deepEqual(battle.units.find(unit=>unit.id===f.state.me).hand.map(card=>card.id),['strike']);
+  assert.equal((await choose(['guard'],f.host.cookie,response.body.revision)).status,400);
+  assert.equal((await choose(['strike','strike'],f.host.cookie,response.body.revision)).status,400);
+  response=await choose(['strike'],f.host.cookie,response.body.revision);
+  assert.equal(response.status,200);
+  assert.equal(response.body.battle.discardPhase.confirmed,true);
+  assert.deepEqual(response.body.battle.discardPhase.awaiting,['동료']);
+  assert.equal(response.body.battle.round,1);
+  assert.equal((await choose([],f.host.cookie,response.body.revision)).status,400);
+  response=await choose([],guest.cookie,response.body.revision);
+  assert.equal(response.status,200);
+  assert.equal(response.body.battle.round,2);
+  assert.equal(response.body.battle.discardPhase,undefined);
+  assert.equal(response.body.battle.units.find(unit=>unit.id===f.state.me).graveCount,2);
 });
 
 test('shield slots honor caps and keep their original expiry when duration refresh is disabled',async()=>{
@@ -4621,7 +4681,7 @@ test('instant movement walks in eight directions and spends its own clicked move
   const {id}=f.state.profile.cards[0];
   await f.act('start',{solo:true,bots:0});
   configureBattle(f,(b,self)=>{
-    Object.assign(self,{pos:26,hand:[id]});
+    Object.assign(self,{pos:26,hand:[id,'hold']});
     b.walls=[12];b.units.enemy.pos=39;b.units.enemy.blockedRounds=1;
   });
   await f.act('plan',{card:id,targets:[]});
@@ -4629,6 +4689,7 @@ test('instant movement walks in eight directions and spends its own clicked move
   assert.equal(livingForm(f).pos,19,'diagonal stops at a wall after its first step');
   assert.equal(f.state.battle.round,1);
   assert.equal(f.state.battle.postAttackMovement,true);
+  assert.equal(f.state.battle.discardPhase,undefined);
   assert.equal(livingForm(f).instantMove,3);
   for(const action of ['plan','round']){
     const blocked=await f.send(f.endpoint,{action,revision:f.state.revision},f.host.cookie);
@@ -4642,8 +4703,11 @@ test('instant movement walks in eight directions and spends its own clicked move
   assert.equal(f.state.battle.round,1);
   assert.equal(livingForm(f).instantMove,1);
   assert.equal(livingForm(f).move,normalMove);
-  await f.act('instantMove',{skip:true});
+  await f.act('instantMove',{skip:true}, {autoDiscard:false});
   assert.equal(livingForm(f).instantMove,undefined);
+  assert.equal(f.state.battle.round,1);
+  assert.equal(f.state.battle.discardPhase.canConfirm,true);
+  await f.act('confirmDiscard',{battleId:f.state.battle.id,round:1,cards:[]});
   assert.equal(f.state.battle.round,2);
   assert.equal(f.state.battle.postAttackMovement,false);
 });
@@ -4780,9 +4844,10 @@ test('music unlocks go to the clearing party and GM, and the GM can share any tr
   await f.send(f.endpoint,{action:'plan',revision:before.body.revision},guest.cookie);
   configureBattle(f,b=>{b.units.enemy.hp=0;});
   const current=await f.send(f.endpoint,undefined,f.host.cookie);
-  const clear=await f.send(f.endpoint,{action:'round',revision:current.body.revision},f.host.cookie);
-  assert.equal(clear.status,200);
-  assert.deepEqual(clear.body.unlockedBattleMusic,['artist']);
+  const resolving=await f.send(f.endpoint,{action:'round',revision:current.body.revision},f.host.cookie);
+  assert.equal(resolving.status,200);
+  const clear=await finishDiscards(f,[guest.cookie]);
+  assert.deepEqual(clear.unlockedBattleMusic,['artist']);
   const passenger=await f.send(f.endpoint,undefined,guest.cookie);
   assert.equal(passenger.body.canSetBattleMusic,false);
   assert.deepEqual(passenger.body.unlockedBattleMusic,['artist']);
@@ -4790,7 +4855,7 @@ test('music unlocks go to the clearing party and GM, and the GM can share any tr
   assert.deepEqual(spectator.body.unlockedBattleMusic,[]);
   const denied=await f.send(f.endpoint,{action:'battleMusic',revision:passenger.body.revision,track:'artist'},guest.cookie);
   assert.equal(denied.status,403);
-  const shared=await f.send(f.endpoint,{action:'battleMusic',revision:clear.body.revision,track:'artist'},f.host.cookie);
+  const shared=await f.send(f.endpoint,{action:'battleMusic',revision:clear.revision,track:'artist'},f.host.cookie);
   assert.equal(shared.status,200);
   assert.equal(shared.body.battleMusic,'artist');
   const newRoom=await f.send('/api/rooms',{title:'다음 칸',name:'방장'},f.host.cookie);

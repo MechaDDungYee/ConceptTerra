@@ -365,7 +365,7 @@ body:has(.battle-dummy,.dialogue-screen) > main > :is(#error,#feedback):not(:emp
 .dialogue-line,.dialogue-overlay-panel,.dialogue-menu-items{
   border:1px solid #81967d;border-radius:8px;background:#111a16ef
 }
-.dialogue-line{flex:none;max-height:min(49dvh,24rem);overflow:auto;overscroll-behavior:contain;padding:8px 12px}
+.dialogue-line{flex:none;min-height:92px;max-height:min(49dvh,24rem);overflow:auto;overscroll-behavior:contain;padding:8px 12px}
 .dialogue-line strong{color:var(--acid)}
 .dialogue-line p,.dialogue-history li{white-space:pre-wrap;overflow-wrap:anywhere}
 .dialogue-line p{margin:3px 0 0;font-size:1rem;line-height:1.45}
@@ -398,23 +398,22 @@ body:has(.battle-dummy,.dialogue-screen) > main > :is(#error,#feedback):not(:emp
 .dialogue-input textarea{flex:1;min-width:0}
 .dialogue-input button{flex:none}
 .dialogue-compose-modal{
-  position:fixed;inset:var(--compose-offset,0px) 0 auto;
-  width:100%;height:var(--compose-height,100dvh);max-width:none;max-height:none;margin:0;border:0;
-  padding:var(--dialogue-top) var(--dialogue-right) var(--dialogue-bottom) var(--dialogue-left);
+  position:fixed;inset:auto;
+  max-width:none;max-height:none;margin:0;padding:4px 8px;
+  border:1px solid #81967d;border-radius:8px;
   color:#f7f9ed;background:#111a16;overflow:hidden
 }
-.dialogue-compose-modal::backdrop{background:#111a16}
-.dialogue-compose-modal[open]{display:grid;grid-template-rows:auto minmax(0,1fr);gap:10px}
-.dialogue-compose-header,.dialogue-compose-body{width:100%;max-width:48rem;margin-inline:auto}
-.dialogue-compose-header{display:flex;justify-content:space-between;align-items:center;gap:12px;border-bottom:1px solid #48604c;padding-bottom:6px}
-.dialogue-compose-header h2{margin:0;font-size:1.25rem}
-.dialogue-compose-header button,.dialogue-compose-modal .dialogue-input button,.story-dialogue-controls button{min-height:44px}
+.dialogue-compose-modal::backdrop{background:transparent}
+.dialogue-compose-modal[open]{display:grid;grid-template-rows:auto minmax(0,1fr);gap:3px}
+.dialogue-compose-header{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.dialogue-compose-header h2{margin:0;font-size:1rem}
+.dialogue-compose-header button,.dialogue-compose-modal .dialogue-input button{min-height:36px;padding:4px 8px}
+.story-dialogue-controls button{min-height:44px}
 .dialogue-compose-body{overflow:auto;overscroll-behavior:contain}
-.dialogue-compose-modal .dialogue-input{align-items:stretch;flex-direction:column}
+.dialogue-compose-modal .dialogue-input{align-items:start}
 .dialogue-compose-modal .dialogue-input textarea{
-  width:100%;min-height:clamp(3rem,calc(var(--compose-height,100dvh) * .3),13rem);font-size:1rem;resize:vertical
+  width:100%;min-height:36px;padding:5px 7px;font-size:1rem;resize:vertical
 }
-.dialogue-compose-modal .dialogue-input button{align-self:flex-end}
 .dialogue-compose-status{margin:5px 0;overflow-wrap:anywhere}
 .dialogue-compose-status:empty{display:none}
 @media(prefers-reduced-motion:reduce){.dialogue-actor{transition:none}}
@@ -665,7 +664,7 @@ body:has(.battle-dummy,.dialogue-screen) > main > :is(#error,#feedback):not(:emp
     padding:5px var(--mobile-edge-right) max(5px,env(safe-area-inset-bottom)) var(--mobile-edge-left);
   }
   .battle-dock > *{grid-column:1/-1;min-width:0;pointer-events:none}
-  .battle-dock :is(button,select,input,label,summary,.battle-card-fan,.battle-action-queue,.battle-discard-choices,.battle-footer-controls){pointer-events:auto}
+  .battle-dock :is(button,select,input,label,summary,.battle-card-fan,.battle-action-queue,.battle-footer-controls){pointer-events:auto}
   .battle-dock > .battle-hand{width:100%;overflow:hidden}
   .battle-hand legend{font-size:.82rem}
   .battle-card-fan{
@@ -695,17 +694,11 @@ body:has(.battle-dummy,.dialogue-screen) > main > :is(#error,#feedback):not(:emp
   .battle-turn-status{font-size:.79rem;padding:4px 7px;line-height:1.25;overflow-wrap:anywhere}
   .battle-selection{position:relative;z-index:5;min-height:44px;gap:3px 5px;font-size:.76rem}
   .battle-selection:not(:empty){padding:0 4px}
-  .battle-selection :is(button,select),.battle-discard summary{min-height:44px}
+  .battle-selection :is(button,select){min-height:44px}
   .battle-selection button{padding:0 6px;font-size:inherit}
   .battle-selection select,.battle-dialogue select,.battle-dialogue .dialogue-input textarea{font-size:16px;max-width:100%}
   .battle-selection label{max-width:100%}
   .battle-selection label select{min-width:0}
-  .battle-discard summary{align-content:center;cursor:pointer}
-  .battle-discard-choices{
-    position:absolute;bottom:100%;right:0;min-width:min(220px,82vw);max-height:min(38dvh,250px);
-    overflow:auto;overscroll-behavior:contain;padding:6px;background:#172531;border:1px solid #708797;border-radius:7px
-  }
-  .battle-discard-choices label{min-height:44px;padding:4px 6px}
   .battle-action-queue{max-width:100%;flex-wrap:nowrap;justify-content:safe center;overflow-x:auto;scrollbar-width:thin}
   .battle-action-queue button{min-height:36px;flex:none}
   .battle-zone-stack{position:relative;inset:auto;align-self:end;width:100%;gap:4px;z-index:1}
@@ -745,10 +738,8 @@ body:has(.battle-dummy,.dialogue-screen) > main > :is(#error,#feedback):not(:emp
   .battle-action-queue[hidden]{display:none}
   .battle-action-queue{justify-content:safe start}
   .battle-selection{min-height:0}
-  .battle-selection :is(button,select),.battle-discard summary,.battle-action-queue button{min-height:36px}
+  .battle-selection :is(button,select),.battle-action-queue button{min-height:36px}
   .battle-selection select{max-width:min(43vw,260px)}
-  .battle-selection .battle-discard summary{padding:0 4px}
-  .battle-discard[open] summary{color:#ffe4a2}
   .has-card-zones .battle-dock-footer{display:contents}
   .has-card-zones .battle-dock > :is(.battle-hand,.battle-hand-readonly){grid-column:2;align-self:end}
   .has-card-zones .battle-footer-controls{

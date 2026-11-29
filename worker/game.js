@@ -1861,7 +1861,7 @@ function gamePaperForce(b,members,now){
   if(!awaiting.length)return false;
   const elapsed=now-p.activityAt;
   if(elapsed>=90000){
-    for(const unit of awaiting)b.plans[unit.id]={pos:unit.pos,cards:[],targets:[],clash:false,discard:[]};
+    for(const unit of awaiting)b.plans[unit.id]={pos:unit.pos,cards:[],targets:[],clash:false};
     (b.forcedRounds??=[]).push(b.round);
     gamePaperEvent(b,'forceRound',{units:awaiting.map(unit=>unit.id)});
     gameResolve(b,members);
@@ -2608,29 +2608,31 @@ function gameHandCardIndex(unit,id,round){
   return unit.hand.findIndex((card,index)=>card===id&&
     !(unit.sealedHighest?.round===round&&unit.sealedHighest.index===index&&unit.sealedHighest.id===id));
 }
-function gameDiscardSelection(hand,input,ai){
-  if(ai||input==null)return [];
-  const ids=typeof input==='string'?[input]:input;
-  if(!Array.isArray(ids)||ids.length>handLimit||ids.some(id=>typeof id!=='string'))gameFail('버릴 손패를 확인하세요.');
+function gameDiscardSelection(hand,ids){
+  if(!Array.isArray(ids)||ids.length>hand.length||ids.some(id=>typeof id!=='string'))gameFail('버릴 손패를 확인하세요.');
   const available=[...hand];
   for(const id of ids){
     const index=available.indexOf(id);
-    if(index<0)gameFail('사용할 카드와 버릴 카드가 겹치거나 손패에 없어요.');
+    if(index<0)gameFail('현재 손패에 있는 카드와 수량을 확인하세요.');
     available.splice(index,1);
   }
   return ids;
 }
-function gameHandCleanup(b,unit,discard){
-  const ids=typeof discard==='string'?[discard]:discard||[];
+function gameRemoveDiscardedCards(unit,discard){
   const removed=[];
-  for(const id of ids){
+  for(const id of discard||[]){
     const index=unit.hand.indexOf(id);
     if(index>=0)removed.push(...gameSpliceHand(unit,index,1));
   }
-  if(removed.length)gamePlaceCards(b,unit,'grave',removed,false,undefined,'hand');
+  return removed;
+}
+function gameHandCleanup(b,unit,removed){
+  if(removed.length){
+    gamePlaceCards(b,unit,'grave',removed,false,undefined,'hand');
+    gameLog(b,unit.name+' · 손패 '+removed.length+'장 버림');
+  }
   const excess=unit.hand.length-handLimit;
   if(excess>0){
-    if(!unit.bot&&!unit.enemy)gameFail('라운드를 진행하려면 '+excess+'장을 더 버려야 합니다.');
     const lowest=[...unit.hand].sort((a,c)=>(parsePower(unit.library[a]?.power)?.bonus||0)-(parsePower(unit.library[c]?.power)?.bonus||0));
     for(const id of lowest.slice(0,excess))gameSpliceHand(unit,unit.hand.indexOf(id),1);
     gamePlaceCards(b,unit,'grave',lowest.slice(0,excess),false,undefined,'hand');
@@ -4429,7 +4431,7 @@ function gameAllowedTargets(b,u,card) {
     (card.id!=='conceptScribeRewind'||v.scribeRecord?.issuer===u.id&&v.scribeRecord.through>=b.round)&&
     (card.targetSide==='any'||(card.targetSide==='ally'?v.enemy===u.enemy&&(card.includeSelf||v!==u):v.enemy!==u.enemy))&&gameReach(b,card,u,v));
 }
-function gameSelect(b,u,input,ai=false) {
+function gameSelect(b,u,input) {
   const cardId=input.card||null;
   if(cardId&&!gameActionLimit(u)&&!u.library[cardId]?.freeAction)gameFail('이번 턴에 사용할 수 있는 카드가 없어요.');
   const crisis=u.zero==='crisis';
@@ -4449,17 +4451,16 @@ function gameSelect(b,u,input,ai=false) {
   if(card?.effects.some(e=>e.kind==='copyChosen')&&!u.hand.some((id,index)=>id===copyId&&index!==u.hand.indexOf(cardId))){
     gameFail('손패에서 복제할 카드를 선택하세요.');
   }
-  const discard=gameDiscardSelection(u.hand.filter((_,index)=>index!==u.hand.indexOf(cardId)),input.discard,ai);
   if(card?.target==='tile'||input.targetTile!=null&&gridCanAimTile(card)&&!u.collapsed){
     if(!gridValid(input.targetTile)||b.walls.includes(input.targetTile)||!gridCardInRange(card,goal,input.targetTile))
       gameFail('주 사거리 안에서 광역 중심 칸을 선택하세요.');
     if(input.clash||['clash','intercept'].includes(input.stance))gameFail('칸을 지정한 행동은 합을 걸 수 없어요.');
-    return {card:cardId,pos:goal,targetTile:input.targetTile,targets:[],clash:false,...(typeof input.actionLink==='string'&&input.actionLink.length<=100?{actionLink:input.actionLink}:{}),...(crisis?{vow}:{}),...(copyId?{copyId}:{}),discard};
+    return {card:cardId,pos:goal,targetTile:input.targetTile,targets:[],clash:false,...(typeof input.actionLink==='string'&&input.actionLink.length<=100?{actionLink:input.actionLink}:{}),...(crisis?{vow}:{}),...(copyId?{copyId}:{})};
   }
   // Collapse targets are calculated after movement. Ignore submitted target and clash choices.
   if(u.collapsed){
     if(card&&!['guard','counter'].includes(card.role)&&!collapseTargets(card,{...u,pos:goal},Object.values(b.units),gameBattleWalls(b)).length)gameFail('선택한 위치에서 사거리 안에 자동 표적이 없어요.');
-    return {card:cardId,pos:goal,targets:[],clash:false,...(copyId?{copyId}:{}),discard};
+    return {card:cardId,pos:goal,targets:[],clash:false,...(copyId?{copyId}:{})};
   }
   if(input.stance!=null&&!['clash','unopposed','intercept'].includes(input.stance))gameFail('공격 방식을 확인하세요.');
   const intercept=input.stance==='intercept'||input.intercept===true;
@@ -4484,21 +4485,21 @@ function gameSelect(b,u,input,ai=false) {
   if(clash&&intent.target===u.id&&!gameReach(b,intent.card,foe,{...u,pos:goal}))gameFail('이동할 위치가 적의 예고 공격 사거리 밖이에요.');
   if(clash&&!(card.target==='area'?available.includes(foe):targets.includes(foe.id)))gameFail('합을 걸려면 예고 공격을 하는 적을 대상으로 선택하세요.');
 
-  return {card:cardId,...(crisis?{vow}:{}),pos:goal,targets,clash,stance:intercept?'intercept':clash?'clash':'unopposed',...(intercept?{intercept:true}:{}),...(clash&&intent.id?{foeIntent:intent.id}:{}),...(typeof input.actionLink==='string'&&input.actionLink.length<=100?{actionLink:input.actionLink}:{}),...(copyId?{copyId}:{}),discard};
+  return {card:cardId,...(crisis?{vow}:{}),pos:goal,targets,clash,stance:intercept?'intercept':clash?'clash':'unopposed',...(intercept?{intercept:true}:{}),...(clash&&intent.id?{foeIntent:intent.id}:{}),...(typeof input.actionLink==='string'&&input.actionLink.length<=100?{actionLink:input.actionLink}:{}),...(copyId?{copyId}:{})};
 }
-function gameSelectTurn(b,u,input,ai=false){
-  if(!Object.hasOwn(input,'cards'))return gameSelect(b,u,input,ai);
-  const {cards,pos,vow,discard}=input;
+function gameSelectTurn(b,u,input){
+  if(!Object.hasOwn(input,'cards'))return gameSelect(b,u,input);
+  const {cards,pos,vow}=input;
   if(!Array.isArray(cards)||cards.length>maxActions+1||gamePaidActions(u,cards.filter(Boolean))>gameActionLimit(u))gameFail('이번 턴 행동량까지만 카드를 예약할 수 있어요.');
   if(cards.some(card=>!card||typeof card.card!=='string'||!card.card))gameFail('예약할 카드를 확인하세요.');
   const clashes=cards.filter(card=>card.clash===true||['clash','intercept'].includes(card.stance));
   const clashTargets=new Set(clashes.map(card=>gameIsRail(b)?card.foeIntent:'enemy'));
   if(clashes.length!==clashTargets.size)gameFail('예고 공격 하나에는 카드 한 장만 합을 걸 수 있어요.');
-  if(!cards.length)return gameSelect(b,u,{pos,vow,discard},ai);
+  if(!cards.length)return gameSelect(b,u,{pos,vow});
   const hand=[...u.hand], auxiliary=gameAuxHand(u);
   const draft={...u,hand,sealedHighest:u.sealedHighest?{...u.sealedHighest}:undefined};
   const chosen=cards.map(choice=>{
-    const plan=gameSelect(b,draft,{...choice,pos,vow,discard:null},ai);
+    const plan=gameSelect(b,draft,{...choice,pos,vow});
     const index=gameHandCardIndex(draft,plan.card,b.round);
     if(index>=0)gameSpliceHand(draft,index,1);
     else {
@@ -4508,7 +4509,7 @@ function gameSelectTurn(b,u,input,ai=false){
     }
     return plan;
   });
-  return {...chosen[0],cards:chosen,discard:gameDiscardSelection(hand,discard,ai)};
+  return {...chosen[0],cards:chosen};
 }
 function gameBotPlan(b,u,allowClash=true) {
   const enemy=b.units.enemy;
@@ -4519,9 +4520,9 @@ function gameBotPlan(b,u,allowClash=true) {
     const card=gameCollapseCard;
     const paths=gridPaths(u.pos,u.move,gameBlocked(b,u),gamePit(b)?b.zones:[]);
     const units=Object.values(b.units);
-    for(const pos of paths.keys())if(collapseTargets(card,{...u,pos},units,gameBattleWalls(b)).length)return gameSelect(b,u,{card:card.id,pos},true);
+    for(const pos of paths.keys())if(collapseTargets(card,{...u,pos},units,gameBattleWalls(b)).length)return gameSelect(b,u,{card:card.id,pos});
     const pos=[...paths.keys()].sort((a,c)=>gridDistance(a,enemy.pos)-gridDistance(c,enemy.pos))[0];
-    return gameSelect(b,u,{pos},true);
+    return gameSelect(b,u,{pos});
   }
   const open=[];
   const paths=gridPaths(u.pos,u.move,gameBlocked(b,u),gamePit(b)?b.zones:[]);
@@ -4547,13 +4548,13 @@ function gameBotPlan(b,u,allowClash=true) {
     }
   }
   const best=open.sort((a,c)=>c.score-a.score)[0];
-  if(best)return gameSelect(b,u,best,true);
+  if(best)return gameSelect(b,u,best);
   const goal=[...paths.keys()].sort((a,c)=>gridDistance(a,enemy.pos)-gridDistance(c,enemy.pos))[0];
-  return gameSelect(b,u,{pos:goal,vow},true);
+  return gameSelect(b,u,{pos:goal,vow});
 }
 
 function gameBotTurn(b,u){
-  if(!gameActionLimit(u))return gameSelect(b,u,{pos:u.pos,vow:u.crisisVow||'face'},true);
+  if(!gameActionLimit(u))return gameSelect(b,u,{pos:u.pos,vow:u.crisisVow||'face'});
   const first=gameBotPlan(b,u);
   if(!first.card||gameActionLimit(u)===1||u.zero==='crisis'||u.collapsed)return first;
   const cards=[first],hand=[...u.hand],auxHand=[...(u.auxHand||[])];
@@ -4569,7 +4570,7 @@ function gameBotTurn(b,u){
     cards.push(extra);
     reserve(extra.card);
   }
-  return gameSelectTurn(b,u,{pos:first.pos,cards},true);
+  return gameSelectTurn(b,u,{pos:first.pos,cards});
 }
 
 const gameCardMatches=(card,id)=>card?.id===id||card?.shareOrigin===id;
@@ -7256,7 +7257,6 @@ function gameResolve(b,members) {
       if(u.crisisProofs>=crisisRounds)gameAwaken(b,u,crisisRecovery);
       else if(b.round>=u.collapseRound)gameConceptualize(b,u);
     }
-    gameHandCleanup(b,u,b.plans[u.id]?.discard);
     if(u.zero==='spent'){
       if(u.zeroRound!==undefined&&u.zeroRound<b.round&&gameAlive(u))gameConceptualize(b,u);
       else u.zeroRound=b.round;
@@ -7320,13 +7320,34 @@ function gameResolve(b,members) {
     if(collapsed)gamePaperGauge(b,collapsed*2,'아군 붕괴');
     if(concepts)gamePaperGauge(b,concepts,'개념구 사용');
   }
-  if(gamePendingInstantMoves(b,members).length){
+  gameAdvanceRoundCleanup(b,members);
+}
+function gameAdvanceRoundCleanup(b,members){
+  b.plans={};
+  if(!gameActive(b))return;
+  if(!b.roundDiscard&&gamePendingInstantMoves(b,members).length){
     b.postAttackMovement=true;
-    b.plans={};
-  }else gameFinishRound(b);
+    return;
+  }
+  delete b.postAttackMovement;
+  const discard=b.roundDiscard??={confirmed:{},applied:false};
+  if(!discard.applied){
+    if(gamePendingDiscards(b,members).length)return;
+    // Remove every confirmed card before any discard-triggered effect can change another hand.
+    const hands=Object.values(b.units).filter(unit=>!unit.enemy)
+      .map(unit=>[unit,gameRemoveDiscardedCards(unit,discard.confirmed[unit.id])]);
+    for(const [unit,removed] of hands)gameHandCleanup(b,unit,removed);
+    discard.applied=true;
+    if(gamePendingInstantMoves(b,members).length){
+      b.postAttackMovement=true;
+      return;
+    }
+  }
+  gameFinishRound(b);
 }
 function gameFinishRound(b){
   delete b.postAttackMovement;
+  delete b.roundDiscard;
   b.round++;
   gameNext(b);
 }
@@ -7383,8 +7404,16 @@ function gamePendingInstantMoves(b,members){
     return gameAlive(unit)&&!unit.bot&&!unit.enemy&&unit.instantMove>0?[unit]:[];
   });
 }
+function gamePendingDiscards(b,members){
+  if(!b.roundDiscard||b.roundDiscard.applied)return [];
+  return members.flatMap(({id})=>{
+    const unit=b.units[id];
+    return gameAlive(unit)&&!unit.bot&&!unit.enemy&&!unit.brainwashed&&unit.hand.length&&
+      !Object.hasOwn(b.roundDiscard.confirmed,id)?[unit]:[];
+  });
+}
 function gameAwaiting(b,members){
-  if(b.postAttackMovement)return [];
+  if(b.postAttackMovement||b.roundDiscard)return [];
   return Object.values(b.units).filter(u=>!u.bot&&gameCanPlan(u)&&!b.plans[u.id]&&members.some(m=>m.id===u.id));
 }
 
@@ -7430,8 +7459,14 @@ function gameView(state,revision,actor,manager,members) {
     return {...entry,card:gameCardPreview(gameEncounterCardDetail(b,entry.card),visibleTier(id),b.units[id],manager)};
   };
   const intent=b?.intent&&revealIntent(b.intent);
+  const discardPending=gameActive(b)?gamePendingDiscards(b,members):[];
+  const discarding=discardPending.find(unit=>unit.id===actor);
   const battle=b?{id:b.id,round:b.round,phase:b.phase,result:b.result,intent,passiveVisuals:b.passiveVisuals||[],
     ...(gameActive(b)?{postAttackMovement:!!b.postAttackMovement,instantMoveAwaiting:gamePendingInstantMoves(b,members).map(unit=>unit.name)}:{}),
+    ...(gameActive(b)&&b.roundDiscard&&!b.roundDiscard.applied?{discardPhase:{
+      awaiting:discardPending.map(unit=>unit.name),canConfirm:!!discarding,
+      confirmed:Object.hasOwn(b.roundDiscard.confirmed,actor),minimum:Math.max(0,(discarding?.hand.length??0)-handLimit)
+    }}:{}),
     ...(b.visuals?{visuals:Object.keys(b.visuals)}:{}),
     ...(gameIsPaper(b)?{paper:gamePaperView(b,actor)}:{}),
     ...(gameIsSurvival(b)?{survival:{stage:b.survival.stage,count:b.survival.presented.length,available:(state.profiles[actor]?.orbs||[]).filter(orb=>!b.survival.presented.includes(orb))}}:{}),
@@ -8644,7 +8679,7 @@ async function gameApi(db,room,actor,input,artQuery,account=null,collectionId=nu
       }
       case 'instantMove': {
         const unit=b?.units[actor];
-        if(!gameActive(b)||!gameAlive(unit)||!unit.instantMove)gameFail('사용할 즉시 이동력이 없어요.');
+        if(!gameActive(b)||b.roundDiscard&&!b.roundDiscard.applied||!gameAlive(unit)||!unit.instantMove)gameFail('사용할 즉시 이동력이 없어요.');
         if(input.skip===true)delete unit.instantMove;
         else{
           if(unit.rooted||unit.blockedRounds)gameFail('현재 상태에서는 이동할 수 없어요.');
@@ -8657,22 +8692,35 @@ async function gameApi(db,room,actor,input,artQuery,account=null,collectionId=nu
           delete b.plans[actor];
           gameLog(b,unit.name+' · 즉시 이동 '+path.length+'칸');
         }
-        if(b.postAttackMovement&&!gamePendingInstantMoves(b,members).length)gameFinishRound(b);
+        if(b.postAttackMovement&&!gamePendingInstantMoves(b,members).length)gameAdvanceRoundCleanup(b,members);
+        break;
+      }
+      case 'confirmDiscard': {
+        if(!gameActive(b)||!b.roundDiscard||b.roundDiscard.applied||input.round!==b.round||input.battleId!==b.id)
+          gameFail('손패를 버리는 단계가 아니에요.');
+        if(gameIsPaper(b)&&b.paper.paused)gameFail('시스템 파괴전을 재개하세요.');
+        const unit=gamePendingDiscards(b,members).find(unit=>unit.id===actor);
+        if(!unit)gameFail('이미 확정했거나 버릴 손패가 없어요.');
+        const cards=gameDiscardSelection(unit.hand,input.cards);
+        const minimum=Math.max(0,unit.hand.length-handLimit);
+        if(cards.length<minimum)gameFail('손패를 '+minimum+'장 이상 버려야 합니다.');
+        b.roundDiscard.confirmed[actor]=cards;
+        gameAdvanceRoundCleanup(b,members);
         break;
       }
       case 'plan':
-        if(!gameActive(b)||!gameCanPlan(b.units[actor]))gameFail('지금은 행동을 예약할 수 없어요.');
+        if(!gameActive(b)||b.roundDiscard||!gameCanPlan(b.units[actor]))gameFail('지금은 행동을 예약할 수 없어요.');
         if(b.postAttackMovement||gamePendingInstantMoves(b,members).length)gameFail('즉시 이동이 끝난 뒤 행동을 확정할 수 있어요.');
         b.plans[actor]=gameSelectTurn(b,b.units[actor],input);
         if(gameIsPaper(b))gamePaperUi(b,actor,{activity:true});
         break;
       case 'unplan':
-        if(!gameActive(b)||!gameCanPlan(b.units[actor]))gameFail('지금은 행동을 수정할 수 없어요.');
+        if(!gameActive(b)||b.roundDiscard||b.postAttackMovement||!gameCanPlan(b.units[actor]))gameFail('지금은 행동을 수정할 수 없어요.');
         delete b.plans[actor];
         break;
       case 'intent': {
         if(!manager)return error('GM 또는 방장만 적 행동을 바꿀 수 있어요.',403);
-        if(!gameActive(b)||Object.keys(b.plans).length)gameFail('플레이어가 행동을 확정하기 전에 바꿀 수 있어요.');
+        if(!gameActive(b)||b.roundDiscard||b.postAttackMovement||Object.keys(b.plans).length)gameFail('플레이어가 행동을 확정하기 전에 바꿀 수 있어요.');
         const target=Object.hasOwn(b.units,input.target)?b.units[input.target]:null;
         if(!gameAlive(target)||target.enemy)gameFail('살아 있는 대상을 선택하세요.');
         const intent=b.intentQueue?.find(entry=>entry.id===input.foeIntent)??b.intent;
@@ -8705,7 +8753,10 @@ async function gameApi(db,room,actor,input,artQuery,account=null,collectionId=nu
         if(!gameActive(b))gameFail('진행 중인 전투가 없어요.');
         if(gameIsPaper(b)&&b.paper.paused)gameFail('시스템 파괴전을 재개하세요.');
         if(gamePendingInstantMoves(b,members).length)gameFail('즉시 이동이 끝날 때까지 기다려 주세요.');
-        if(b.postAttackMovement)gameFinishRound(b);
+        if(b.roundDiscard||b.postAttackMovement){
+          if(gamePendingDiscards(b,members).length)gameFail('플레이어가 버리기를 확정할 때까지 기다려 주세요.');
+          gameAdvanceRoundCleanup(b,members);
+        }
         else{
           if(gameAwaiting(b,members).length)gameFail('플레이어가 행동을 확정할 때까지 기다려 주세요.');
           gameResolve(b,members);
@@ -8721,13 +8772,13 @@ async function gameApi(db,room,actor,input,artQuery,account=null,collectionId=nu
       default:gameFail('알 수 없는 작업이에요.');
     }
   }catch(e){if(e instanceof GameInputError)return error(e.message);throw e;}
-  if(['round','instantMove'].includes(input.action)&&b?.phase==='finished'&&b.result!==previousResult){
+  if(['round','instantMove','confirmDiscard'].includes(input.action)&&b?.phase==='finished'&&b.result!==previousResult){
     if(b.mode!=='custom'&&gameIsSurvival(b))state.paperOrigin=b.outcome.kind==='survivalTalk'?'pioneer':b.outcome.kind==='survivalBreak'?'grind':'collapse';
     if(b.mode!=='custom'&&!gameIsPaper(b))gameReturnToTrain(b,state);
     if(b.result==='승리'&&b.outcome?.cleared!==false){
       const tracks=battleMusicForEncounter(b.encounter);
       const collections=new Set(members.filter(member=>
-        b.units[member.id]&&!b.units[member.id].enemy&&!b.units[member.id].bot||member.id===actor&&canSetBattleMusic
+        b.units[member.id]&&!b.units[member.id].enemy&&!b.units[member.id].bot||member.seat===0
       ).map(member=>member.id===actor?self.collection_id:member.account_collection_id||member.collection_id).filter(Boolean));
       for(const collection of collections)for(const track of tracks)musicAwards.push({collection,track});
       if(musicAwards.length)b.musicCompletionId=gameId();

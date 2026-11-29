@@ -1,47 +1,61 @@
 // Camera controls from the Iruda 1 Team prototype, adapted to the online board.
 const battleDummy = {cameraMode:'rotate',rotation:0,tilt:30,zoom:1,cameraX:0,cameraY:0};
+const clamp = (value,min,max) => Math.max(min,Math.min(max,value));
+const minZoom = .72, maxZoom = 1.38;
 
 export function bindBattleBoardControls(field, camera, tools, onProjectionChange, compact=false) {
-  let fitBounds;
+  let bounds;
   const updateProjection = () => {
-    const x = battleDummy.cameraX || 0;
-    const y = battleDummy.cameraY || 0;
-    camera.style.transform = battleDummy.zoom === 1 && !x && !y ? 'none' : `translate(${x}px, ${y}px) scale(${battleDummy.zoom})`;
-    field.style.setProperty('--battle-rot', `${battleDummy.rotation}deg`);
-    field.style.setProperty('--counter-rot', `${-battleDummy.rotation}deg`);
-    const tilt = compact ? Math.max(0, 27 + (30 - battleDummy.tilt) * .58) : 90 - Math.max(25, Math.min(75, battleDummy.tilt));
+    const zoom = battleDummy.zoom;
+    if (bounds) {
+      // Keep the center strip reachable even when the rotated corners spill past the field.
+      const {width,height,centerX,centerY} = bounds;
+      const edgeX = Math.min(24,width/2), edgeY = Math.min(24,height/2);
+      battleDummy.cameraX = clamp(battleDummy.cameraX,edgeX-zoom*centerX,width-edgeX-zoom*centerX);
+      battleDummy.cameraY = clamp(battleDummy.cameraY,edgeY-zoom*centerY,height-edgeY-zoom*centerY);
+    }
+    const {cameraX:x,cameraY:y,rotation} = battleDummy;
+    camera.style.transform = zoom === 1 && !x && !y ? 'none' : `translate(${x}px, ${y}px) scale(${zoom})`;
+    field.style.setProperty('--battle-rot', `${rotation}deg`);
+    field.style.setProperty('--counter-rot', `${-rotation}deg`);
+    const tilt = compact ? Math.max(0, 27 + (30 - battleDummy.tilt) * .58) : 90 - clamp(battleDummy.tilt,25,75);
     field.style.setProperty('--battle-tilt', `${tilt}deg`);
     field.style.setProperty('--counter-tilt', `${-tilt}deg`);
-    if (fitBounds) {
-      const {width,height,boardWidth,boardHeight} = fitBounds;
-      const yaw = battleDummy.rotation * Math.PI / 180;
-      const sin = Math.abs(Math.sin(yaw));
-      const cos = Math.abs(Math.cos(yaw));
-      const projectedWidth = boardWidth * cos + boardHeight * sin;
-      const projectedHeight = (boardWidth * sin + boardHeight * cos) * Math.cos(tilt * Math.PI / 180);
-      const scale = Math.min(1, width * .94 / projectedWidth, height * .86 / projectedHeight);
-      field.style.setProperty('--battle-fit', scale);
-    }
     onProjectionChange();
   };
-  field.dataset.cameraMode = battleDummy.cameraMode;
   const modes = tools.querySelectorAll('[data-camera-mode]');
-  modes.forEach(entry => entry.setAttribute('aria-pressed', String(entry.dataset.cameraMode === battleDummy.cameraMode)));
+  const updateMode = () => {
+    field.dataset.cameraMode = battleDummy.cameraMode;
+    modes.forEach(entry => entry.setAttribute('aria-pressed',String(entry.dataset.cameraMode === battleDummy.cameraMode)));
+  };
+  updateMode();
   updateProjection();
-  let activePointer = null;
-  let startX = 0;
-  let startY = 0;
-  let startRotation = battleDummy.rotation;
-  let startTilt = battleDummy.tilt ?? 30;
-  let startCameraX = 0;
-  let startCameraY = 0;
-  let moved = false;
+  const pointers = new Map();
+  let start, moved = false, multiTouch = false;
+  const gesture = () => {
+    const [a,b] = pointers.values();
+    if (!b) return {x:a.x,y:a.y,distance:0};
+    return {x:(a.x+b.x)/2,y:(a.y+b.y)/2,distance:Math.max(1,Math.hypot(a.x-b.x,a.y-b.y))};
+  };
+  const rebase = () => {
+    const rect = field.getBoundingClientRect();
+    start = {...battleDummy,...gesture(),left:rect.left,top:rect.top};
+  };
+  const capture = id => {
+    if (!field.hasPointerCapture(id)) field.setPointerCapture(id);
+  };
+  const zoomBetween = (zoom,fromX,fromY,toX,toY,origin) => {
+    const ratio = zoom/origin.zoom;
+    battleDummy.cameraX = toX-(fromX-origin.cameraX)*ratio;
+    battleDummy.cameraY = toY-(fromY-origin.cameraY)*ratio;
+    battleDummy.zoom = zoom;
+    updateProjection();
+  };
 
   modes.forEach(button => {
     button.addEventListener('click', () => {
       battleDummy.cameraMode = button.dataset.cameraMode;
-      field.dataset.cameraMode = battleDummy.cameraMode;
-      modes.forEach(entry => entry.setAttribute('aria-pressed', String(entry.dataset.cameraMode === battleDummy.cameraMode)));
+      updateMode();
     });
   });
   tools.querySelector('[data-camera-reset]').addEventListener('click', () => {
@@ -49,86 +63,97 @@ export function bindBattleBoardControls(field, camera, tools, onProjectionChange
     updateProjection();
   });
 
-  field.addEventListener("pointerdown", (event) => {
-    if (event.button !== 0 || activePointer !== null) return;
-    activePointer = event.pointerId;
-    startX = event.clientX;
-    startY = event.clientY;
-    startRotation = battleDummy.rotation;
-    startTilt = battleDummy.tilt ?? 30;
-    startCameraX = battleDummy.cameraX || 0;
-    startCameraY = battleDummy.cameraY || 0;
-    moved = false;
-  });
-
-  field.addEventListener("pointermove", (event) => {
-    if (event.pointerId !== activePointer) return;
-    const deltaX = event.clientX - startX;
-    const deltaY = event.clientY - startY;
+  field.addEventListener('pointerdown', event => {
     const touch = event.pointerType === 'touch';
-    const threshold = touch ? 5 : 4;
-    if (!moved && Math.hypot(deltaX, deltaY) <= threshold) return;
+    const first = pointers.values().next().value;
+    const onControl = Boolean(event.target.closest?.('button'));
+    if (event.button !== 0 || first && (!touch || !first.touch) || !touch && onControl) return;
+    pointers.set(event.pointerId,{x:event.clientX,y:event.clientY,touch,onControl});
+    if (pointers.size === 1) {
+      moved = multiTouch = false;
+      rebase();
+    } else {
+      capture(event.pointerId);
+      if (pointers.size === 2) {
+        capture(pointers.keys().next().value);
+        moved = multiTouch = true;
+        field.classList.add('rotating');
+        rebase();
+      }
+    }
+  },true);
+
+  field.addEventListener('pointermove', event => {
+    const pointer = pointers.get(event.pointerId);
+    if (!pointer) return;
+    pointer.x = event.clientX;
+    pointer.y = event.clientY;
+    const {x,y,distance} = gesture();
+    if (distance) {
+      const zoom = clamp(start.zoom*distance/start.distance,minZoom,maxZoom);
+      zoomBetween(zoom,start.x-start.left,start.y-start.top,x-start.left,y-start.top,start);
+      return;
+    }
+    if (pointer.onControl && !multiTouch) return;
+    const deltaX = x-start.x, deltaY = y-start.y;
     if (!moved) {
+      if (Math.hypot(deltaX,deltaY) <= (pointer.touch ? 5 : 4)) return;
       moved = true;
-      field.setPointerCapture(event.pointerId);
+      capture(event.pointerId);
       field.classList.add('rotating');
     }
-    if (battleDummy.cameraMode === 'move') {
-      battleDummy.cameraX = startCameraX + deltaX;
-      battleDummy.cameraY = startCameraY + deltaY;
+    if (multiTouch || battleDummy.cameraMode === 'move') {
+      battleDummy.cameraX = start.cameraX+deltaX;
+      battleDummy.cameraY = start.cameraY+deltaY;
     } else {
       const [minTilt,maxTilt] = compact ? [0,77] : [25,75];
-      battleDummy.rotation = startRotation - deltaX * (touch ? .6 : .22);
-      battleDummy.tilt = Math.max(minTilt, Math.min(maxTilt, startTilt + deltaY * (touch ? .6 : .18)));
+      battleDummy.rotation = start.rotation-deltaX*(pointer.touch ? .6 : .22);
+      battleDummy.tilt = clamp(start.tilt+deltaY*(pointer.touch ? .6 : .18),minTilt,maxTilt);
     }
     updateProjection();
   });
 
-  const endCameraDrag = (event) => {
-    if (event.pointerId !== activePointer) return;
-    activePointer = null;
-    if (field.hasPointerCapture(event.pointerId)) field.releasePointerCapture(event.pointerId);
-    field.classList.remove("rotating");
+  const endPointer = event => {
+    const id = event.pointerId;
+    if (!pointers.has(id)) return;
+    const wasInGesture = [...pointers.keys()].slice(0,2).includes(id);
+    pointers.delete(id);
+    if (field.hasPointerCapture(id)) field.releasePointerCapture(id);
+    if (pointers.size && wasInGesture) rebase();
+    if (!pointers.size) field.classList.remove('rotating');
   };
-  field.addEventListener('pointerup', endCameraDrag);
-  field.addEventListener('pointercancel', endCameraDrag);
-  field.addEventListener('lostpointercapture', event => {
-    // Touch transfers implicit capture from the tapped tile to the field when dragging starts.
-    if (event.target === field) endCameraDrag(event);
+  field.addEventListener('pointerup',endPointer);
+  field.addEventListener('pointercancel',endPointer);
+  field.addEventListener('lostpointercapture',event => {
+    // Ignore the capture lost by a tile when its pointer transfers to the field.
+    if (event.target === field) endPointer(event);
   });
-  field.addEventListener('pointerleave', event => { if (!moved) endCameraDrag(event); });
-
-  field.addEventListener('click', event => {
+  field.addEventListener('pointerleave',event => {
+    if (!field.hasPointerCapture(event.pointerId)) endPointer(event);
+  });
+  field.addEventListener('click',event => {
     if (!moved || event.detail === 0 && !event.pointerType) return;
     event.preventDefault();
     event.stopPropagation();
-    moved = false;
-  }, true);
+  },true);
 
-  const zoomAt = (change, x, y) => {
-    const nextZoom = battleDummy.zoom + change;
-    const zoom = Math.round(Math.max(.72, Math.min(1.38, nextZoom)) * 100) / 100;
-    const ratio = zoom / battleDummy.zoom;
-    battleDummy.cameraX = x - (x - (battleDummy.cameraX || 0)) * ratio;
-    battleDummy.cameraY = y - (y - (battleDummy.cameraY || 0)) * ratio;
-    battleDummy.zoom = zoom;
-    updateProjection();
+  const zoomAt = (change,x,y) => {
+    const zoom = Math.round(clamp(battleDummy.zoom+change,minZoom,maxZoom)*100)/100;
+    zoomBetween(zoom,x,y,x,y,battleDummy);
   };
-  field.addEventListener('wheel', event => {
+  field.addEventListener('wheel',event => {
     if (!event.deltaY) return;
     event.preventDefault();
-    const origin = field.getBoundingClientRect();
-    zoomAt(event.deltaY < 0 ? .08 : -.08, event.clientX - origin.left, event.clientY - origin.top);
-  }, {passive:false});
-
+    const rect = field.getBoundingClientRect();
+    zoomAt(event.deltaY < 0 ? .08 : -.08,event.clientX-rect.left,event.clientY-rect.top);
+  },{passive:false});
   for (const control of tools.querySelectorAll('[data-camera-zoom]')) {
-    control.addEventListener('click', () => zoomAt(Number(control.dataset.cameraZoom), field.clientWidth / 2, field.clientHeight / 2));
+    control.addEventListener('click',() => zoomAt(Number(control.dataset.cameraZoom),field.clientWidth/2,field.clientHeight/2));
   }
   return board => {
-    if (compact && board.offsetWidth && board.offsetHeight) {
-      fitBounds = {width:field.clientWidth,height:field.clientHeight,boardWidth:board.offsetWidth,boardHeight:board.offsetHeight};
+    if (field.clientWidth && field.clientHeight) {
+      bounds = {width:field.clientWidth,height:field.clientHeight,centerX:board.offsetLeft,centerY:board.offsetTop};
     }
     updateProjection();
   };
 }
-

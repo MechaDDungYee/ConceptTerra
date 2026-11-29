@@ -30,7 +30,7 @@
   --tile-w:clamp(28px,9cqw,79px);--tile-h:var(--tile-w);
   position:absolute;left:50%;top:54%;width:calc(var(--tile-w)*8);height:calc(var(--tile-h)*5);
   grid-template-columns:repeat(8,var(--tile-w));grid-template-rows:repeat(5,var(--tile-h));gap:0;
-  transform:translate(-50%,-50%) scale(var(--battle-fit,1)) rotateX(var(--battle-tilt,60deg)) rotateZ(var(--battle-rot,0deg));
+  transform:translate(-50%,-50%) rotateX(var(--battle-tilt,60deg)) rotateZ(var(--battle-rot,0deg));
   transform-origin:center;transform-style:preserve-3d;border:1px solid rgba(240,212,138,.2);
   background:radial-gradient(circle at 50% 45%,rgba(126,175,255,.16),transparent 60%),linear-gradient(135deg,#11151af2,#080a0ceb);
   box-shadow:0 3.2rem 5.4rem rgba(0,0,0,.55)
@@ -44,10 +44,10 @@
 .battle-board-3d .battle-lines{transform:translateZ(2px)}
 
 /* Iruda prototype combat HUD: top meters, side comparisons, bottom card fan. */
-body:has(.battle-dummy){overflow:hidden}
-body:has(.battle-dummy) > :is(header,footer),body:has(.battle-dummy) :is(.game-title,#tabs){display:none}
-body:has(.battle-dummy) > main{width:100%;margin:0}
-body:has(.battle-dummy) > main > :is(#error,#feedback):not(:empty){
+body:has(.battle-dummy,.dialogue-screen){overflow:hidden}
+body:has(.battle-dummy,.dialogue-screen) > :is(header,footer),body:has(.battle-dummy,.dialogue-screen) :is(.game-title,#tabs){display:none}
+body:has(.battle-dummy,.dialogue-screen) > main{width:100%;margin:0}
+body:has(.battle-dummy,.dialogue-screen) > main > :is(#error,#feedback):not(:empty){
   position:fixed;top:105px;left:50%;transform:translateX(-50%);z-index:50;width:max-content;max-width:90vw;margin:0;padding:6px 12px;background:#101821ef;border:1px solid #7c8f9f;border-radius:4px;pointer-events:none
 }
 .battle-dummy{position:fixed;inset:0;isolation:isolate;color:#e8eff3;--hud-edge:clamp(9px,2vw,26px)}
@@ -339,22 +339,66 @@ body:has(.battle-dummy) > main > :is(#error,#feedback):not(:empty){
 .activity-locations fieldset { display: grid; align-content: start; gap: 5px; }
 .activity-locations label { min-height: 28px; }
 
-.dialogue-stage{position:relative;isolation:isolate;display:grid;align-items:end;min-height:clamp(270px,50vh,490px);overflow:hidden;border:1px solid #53644d;border-radius:12px;background:radial-gradient(ellipse at 50% 82%,#3b4a36,#111a17 68%)}
-.dialogue-portraits{position:absolute;inset:14% 0 6%;display:flex;justify-content:center;align-items:end;pointer-events:none}
+.dialogue-screen{
+  --dialogue-top:max(8px,env(safe-area-inset-top));
+  --dialogue-bottom:max(8px,env(safe-area-inset-bottom));
+  --dialogue-left:max(8px,env(safe-area-inset-left));
+  --dialogue-right:max(8px,env(safe-area-inset-right));
+  position:fixed;inset:0;isolation:isolate;color:#f7f9ed;background:#111a17
+}
+.dialogue-stage{position:absolute;inset:0;overflow:hidden}
+.dialogue-portraits{position:absolute;inset:8% var(--dialogue-right) 10% var(--dialogue-left);display:flex;justify-content:center;align-items:end;pointer-events:none}
 .dialogue-actor{display:grid;place-items:end center;flex:0 1 420px;min-width:0;height:100%;filter:brightness(.42) saturate(.7);transition:filter .25s ease}
 .dialogue-actor.speaking{filter:none;z-index:1}
 .battle-token .battle-unit-sprite.dark-halo-sprite{width:170%;height:clamp(52px,9vw,126px)}
 .dialogue-actor img.dark-halo-portrait{scale:1.13;transform-origin:bottom center}
 .dialogue-actor img{display:block;width:100%;min-height:0;height:100%;object-fit:contain;object-position:bottom}
 .dialogue-placeholder{align-self:center;display:grid;place-items:center;width:clamp(34px,8vw,75px);aspect-ratio:1;border-radius:50%;border:1px solid #80916e;background:#273c2a;font-size:clamp(1rem,4vw,2rem);color:#e1f1c4}
-.dialogue-line{position:relative;z-index:2;min-height:110px;margin:12px;padding:12px 16px;border:1px solid #879874;border-radius:9px;background:#111a16ec;color:#f7f9ed}
+.dialogue-dock{
+  position:absolute;z-index:2;inset:auto var(--dialogue-right) var(--dialogue-bottom) var(--dialogue-left);
+  max-width:52rem;max-height:calc(100% - var(--dialogue-top) - var(--dialogue-bottom) - 52px);margin-inline:auto;
+  display:flex;flex-direction:column;gap:5px
+}
+.dialogue-line,.dialogue-overlay-panel,.dialogue-menu-items{
+  border:1px solid #81967d;border-radius:8px;background:#111a16ef
+}
+.dialogue-line{flex:none;max-height:min(49dvh,24rem);overflow:auto;overscroll-behavior:contain;padding:8px 12px}
 .dialogue-line strong{color:var(--acid)}
 .dialogue-line p,.dialogue-history li{white-space:pre-wrap;overflow-wrap:anywhere}
-.dialogue-line p{margin:6px 0 0;max-height:8em;overflow:auto}
+.dialogue-line p{margin:3px 0 0;font-size:1rem;line-height:1.45}
+.dialogue-chat-tools,.dialogue-page-nav{display:flex;gap:5px;align-items:center}
+.dialogue-chat-tools{flex:none;justify-content:flex-end}
+.dialogue-page-nav{justify-content:flex-end;margin-top:3px}
+.dialogue-page-nav[hidden],.dialogue-overlay-panel[hidden],
+.dialogue-line[data-reading-earlier=true] .story-dialogue-controls{display:none}
+.dialogue-page-count{color:#c4d0bb;font-size:.85rem;font-variant-numeric:tabular-nums}
+.dialogue-page-count:empty{display:none}
+.dialogue-chat-tools button,.dialogue-page-nav button,.dialogue-menu summary,.dialogue-menu button,.dialogue-menu nav a{
+  min-height:44px;padding:4px 9px;color:#f7f9ed;background:#17251fed;border:1px solid #81967d;border-radius:7px;font-size:.875rem
+}
+.dialogue-page-nav button:disabled{opacity:.5}
+.dialogue-chat-tools button[aria-expanded=true]{background:#304a37;border-color:#a6c299}
+.dialogue-overlays{min-height:0;overflow:auto;overscroll-behavior:contain}
+.dialogue-overlays:has(> :not([hidden])){display:grid;gap:5px}
+.dialogue-overlays:not(:has(> :not([hidden]))){display:none}
+.dialogue-overlay-panel{padding:6px}
+.dialogue-history .log{max-height:min(22dvh,12rem);overflow:auto;overscroll-behavior:contain;margin:0;padding:0;list-style:none}
+.dialogue-history li + li{border-top:1px solid #48604c}
+.dialogue-history li button{display:block;width:100%;padding:6px;text-align:left;background:none;border:0;white-space:pre-wrap;overflow-wrap:anywhere}
+.dialogue-history li button:hover,.dialogue-history li button:focus-visible{background:#293c30}
+.dialogue-history strong{color:#d9efbb}
+.dialogue-menu{position:absolute;z-index:4;top:var(--dialogue-top);left:var(--dialogue-left)}
+.dialogue-menu summary{width:max-content;align-content:center;cursor:pointer}
+.dialogue-menu-items{
+  position:absolute;top:calc(100% + 4px);left:0;width:min(26rem,calc(100vw - var(--dialogue-left) - var(--dialogue-right)));
+  max-height:calc(100dvh - var(--dialogue-top) - var(--dialogue-bottom) - 52px);padding:7px;overflow:auto;overscroll-behavior:contain
+}
+.dialogue-menu nav a{display:grid;align-items:center;text-decoration:none}
 .dialogue-input{display:flex;gap:8px;align-items:end}
 .dialogue-input textarea{flex:1;min-width:0}
 .dialogue-input button{flex:none}
-.dialogue-history summary{cursor:pointer}
+.dialogue-screen .dialogue-input textarea{font-size:1rem;min-height:3rem;max-height:24dvh}
+.dialogue-screen .dialogue-input button,.story-dialogue-controls button{min-height:44px}
 @media(prefers-reduced-motion:reduce){.dialogue-actor{transition:none}}
 
 .battle-intent-nodes{position:absolute;bottom:calc(100% + 8px);left:50%;display:flex;gap:4px;transform:translateX(-50%);z-index:6;padding:2px}
@@ -375,7 +419,7 @@ body:has(.battle-dummy) > main > :is(#error,#feedback):not(:empty){
 .battle-dialogue .dialogue-input textarea{font-size:.8rem;resize:none}
 .battle-dialogue .dialogue-input button{padding:5px 7px;font-size:.74rem}
 
-.battle-action-links{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:2;overflow:visible}.battle-action-links path{fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;filter:drop-shadow(0 1px 2px #000)}.battle-action-links .incoming{stroke:#ff8276}.battle-action-links .outgoing{stroke:#8bd8ff}.battle-action-links .clashing{stroke:#ffdc66}.battle-intent-node.allied{background:#244a63;color:#d5f1ff}
+.battle-action-links{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:2;overflow:hidden}.battle-action-links path{fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;filter:drop-shadow(0 1px 2px #000)}.battle-action-links .incoming{stroke:#ff8276}.battle-action-links .outgoing{stroke:#8bd8ff}.battle-action-links .clashing{stroke:#ffdc66}.battle-intent-node.allied{background:#244a63;color:#d5f1ff}
 
 .battle-token:has(.battle-speech){z-index:8;overflow:visible}
 .battle-token:has(.battle-passive-popups){z-index:7;overflow:visible}
@@ -403,7 +447,7 @@ body:has(.battle-dummy) > main > :is(#error,#feedback):not(:empty){
 .active-keyword-badge:focus-visible{outline:2px solid var(--acid);outline-offset:2px}
 .active-keyword-name{margin-inline-start:.25em}
 .battle-speech{position:absolute;z-index:9;bottom:calc(100% + 5px);left:50%;transform:translateX(-50%);width:max-content;max-width:min(12rem,40vw);max-height:5.6em;overflow:hidden;padding:5px 8px;border:1px solid #a5b993;border-radius:7px;background:#111a16f5;color:#f7f9ed;font-size:clamp(.72rem,2vw,.9rem);line-height:1.35;white-space:pre-wrap;overflow-wrap:anywhere;text-align:left;pointer-events:none}
-.story-dialogue-controls:not([hidden]){margin-top:12px}
+.story-dialogue-controls:not([hidden]){margin-top:5px}
 .dialogue-stage{background-image:linear-gradient(180deg,#0b14192b 8%,#0a141850 46%,#080f14b3 100%),var(--dialogue-backdrop,none);
   background-position:center;background-size:cover}
 .battle-field{background-image:linear-gradient(#0b111715,#080e1266),var(--battle-backdrop,none);background-position:center;background-size:cover}
@@ -446,7 +490,7 @@ body:has(.battle-dummy) > main > :is(#error,#feedback):not(:empty){
 
 .story-guide-text{max-height:60vh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;line-height:1.65;margin:0}
 
-.dialogue-checks{position:absolute;inset:12px 12px auto auto;z-index:3;width:min(340px,calc(100% - 24px));max-height:calc(100% - 142px);overflow:auto;overscroll-behavior:contain;}
+.dialogue-checks{position:absolute;inset:calc(var(--dialogue-top) + 48px) var(--dialogue-right) auto auto;z-index:3;width:min(340px,calc(100% - var(--dialogue-left) - var(--dialogue-right)));max-height:38%;overflow:auto;overscroll-behavior:contain}
 .dialogue-checks:empty{display:none}
 .dialogue-check{padding:.85rem;border:1px solid #a68753;border-radius:.55rem;background:#211d16}
 .dialogue-check-results{list-style:none;margin:0;padding:0;display:grid;gap:.3rem}

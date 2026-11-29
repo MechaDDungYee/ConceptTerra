@@ -1,6 +1,7 @@
 import {battleMusicSettings,closeBattleMusicSettings,syncBattleMusic} from './battle-music.js';
 import {blockWorkspace,describeFlow,describeValue,damageRecordEditor,combatScanEditor,describeCombatScan,describeDamageRecord} from './blocks.js';
 import {bindBattleBoardControls} from './battle-camera.js';
+import {dialoguePages} from './dialogue-text.js';
 import {accountPanel} from './account.js';
 import {conceptToolFileFormat,effectiveCardCost} from './rules.js';
 import {blockStackDefaults,passiveCombatEvents,evadeTimings,normalizeDamageTiming,pendingDamageResources,pendingDamageTypes,damageFilterTimings,normalizeStackGrantAdjustment,stackGrantAdjustModes,stackGrantSources,stackGrantRecipients,keywordTriggerTimings,keywordTriggerTargets,maxKeywordTriggers,actionPreparationEffects} from './rules.js';
@@ -2633,10 +2634,8 @@ function battleGrid(b,self,openKeyword){
     });
   };
   const resizeProjection=bindBattleBoardControls(field,camera,tools,positionSprites,compactBattleScreen.matches);
-  if(sprites.length||compactBattleScreen.matches){
-    battleSpriteObserver=new ResizeObserver(()=>resizeProjection(grid));
-    battleSpriteObserver.observe(field);
-  }
+  battleSpriteObserver=new ResizeObserver(()=>resizeProjection(grid));
+  battleSpriteObserver.observe(field);
   return {frame,tools,tiles,overlay,tokens,nodes};
 }
 
@@ -4235,10 +4234,18 @@ function dialoguePanel(){
     const portraits=el('div',undefined,{class:'dialogue-portraits','aria-hidden':'true'});
     const speaker=el('strong','대화');
     const words=el('p','첫 대사를 입력해 이야기를 시작하세요.');
-    const line=el('div',undefined,{class:'dialogue-line','aria-live':'polite'});
+    const line=el('div',undefined,{class:'dialogue-line'});
+    const reading=el('div',undefined,{'aria-live':'polite','aria-atomic':'true'});
+    const pageCount=el('span',undefined,{class:'dialogue-page-count'});
+    const prev=button('이전',()=>stepDialoguePage(-1));
+    const next=button('다음',()=>stepDialoguePage(1));
+    const pager=el('div',undefined,{class:'dialogue-page-nav','aria-label':'대사 읽기'});
+    pager.append(prev,pageCount,next);
+    pager.hidden=true;
     const story=el('div',undefined,{class:'stack story-dialogue-controls'});
-    line.append(speaker,words,story);
-    stage.append(portraits,line);
+    reading.append(speaker,words);
+    line.append(reading,pager,story);
+    stage.append(portraits);
     const speakerSelect=select('dialogueSpeaker',[],'');
     const controls=el('div',undefined,{class:'dialogue-gm-controls'});
     controls.append(searchableSelect('화자',speakerSelect));
@@ -4256,11 +4263,31 @@ function dialoguePanel(){
     controls.append(portraitControl);
     speakerSelect.onchange=()=>{portraitControl.hidden=!(state.dialogueFoes||[]).some(foe=>foe.id===speakerSelect.value);};
     const form=dialogueForm('대사','대사를 입력하세요',speakerSelect);
-    const compose=el('div',undefined,{class:'dialogue-compose'});
+    const compose=el('div',undefined,{class:'dialogue-compose dialogue-overlay-panel',id:'dialogue-compose',hidden:true});
     compose.append(form,controls);
-    const transcript=el('details',undefined,{class:'dialogue-history'});
-    const history=el('ol',undefined,{class:'log'});
-    transcript.append(el('summary','대화 기록'),history);
+    const transcript=el('div',undefined,{class:'dialogue-history dialogue-overlay-panel',id:'dialogue-history',hidden:true});
+    const history=el('ol',undefined,{class:'log','aria-label':'세션 대화 기록'});
+    transcript.append(history);
+    const toggle=(label,target,onExpand)=>{
+      const trigger=button(label,()=>{
+        target.hidden=!target.hidden;
+        trigger.setAttribute('aria-expanded',String(!target.hidden));
+        if(!target.hidden)onExpand?.();
+      });
+      trigger.setAttribute('aria-controls',target.id);
+      trigger.setAttribute('aria-expanded','false');
+      return trigger;
+    };
+    const overlays=el('div',undefined,{class:'dialogue-overlays'});
+    overlays.append(transcript,compose);
+    const chatTools=el('div',undefined,{class:'dialogue-chat-tools','aria-label':'대화 도구'});
+    const historyToggle=toggle('대화 기록',transcript,()=>{
+      overlays.scrollTop=0;
+      history.scrollTop=history.scrollHeight;
+    });
+    chatTools.append(historyToggle,toggle('채팅 입력',compose,()=>{overlays.scrollTop=overlays.scrollHeight;}));
+    const dock=el('div',undefined,{class:'dialogue-dock'});
+    dock.append(overlays,chatTools,line);
     const checkTools=el('div',undefined,{class:'row'});
     checkTools.append(button('능력치 판정 요청',()=>openDialogueCheck()),button('룰북',openStoryGuide),button('스토리 대본',openSessionStory));
     const rewardGrant=button('GM 보상 지급',openRewardGrant);
@@ -4274,10 +4301,21 @@ function dialoguePanel(){
     const download=journeyDownloadButton();
     const publicStory=button('공개된 스토리 대본',openSessionStory);
     const inventory=el('p',undefined,{class:'notice minor'});
-    const root=section('세션 대화',stage,checkTools,publicStory,compose,checkHistory,transcript,inventory,download);
-    dialogue={root,stage,story,checks,checkTools,rewardGrant,checkHistory,checkSummary,checkArchive,download,publicStory,inventory,portraits,speaker,words,history,controls,speakerSelect,portraitControl,actors:new Map(),latest:null};
+    const menu=el('details',undefined,{class:'dialogue-menu'});
+    const menuItems=el('div',undefined,{class:'stack dialogue-menu-items'});
+    const navigation=el('nav',undefined,{class:'row','aria-label':'세션 이동'});
+    navigation.append(el('a','방으로',{href:'/room/'+code}),...[
+      ['battle','전투'],['character','캐릭터'],['cards','카드 · 덱']
+    ].map(([key,label])=>button(label,()=>{menu.open=false;switchTab(key);})));
+    menuItems.append(navigation,checkTools,publicStory,checkHistory,inventory,download);
+    menu.append(el('summary','세션 메뉴'),menuItems);
+    const root=el('section',undefined,{class:'dialogue-screen','aria-label':'세션 대화'});
+    root.append(stage,dock,menu);
+    dialogue={root,stage,line,story,pager,prev,next,pageCount,checks,checkTools,rewardGrant,checkHistory,
+      checkSummary,checkArchive,download,publicStory,inventory,portraits,speaker,words,history,historyToggle,
+      controls,speakerSelect,portraitControl,actors:new Map(),latest:null,page:0,pages:[]};
   }
-  const {root,portraits,speaker,words,history,actors}=dialogue;
+  const {root,history}=dialogue;
   const {controls,speakerSelect,portraitControl}=dialogue;
   const battle=state.battle;
   const customArt=!state.storyOpening&&(battle?.visuals?.includes('dialogue')?'dialogue':
@@ -4306,48 +4344,88 @@ function dialoguePanel(){
   portraitControl.hidden=!foes.some(foe=>foe.id===speakerSelect.value);
   const messages=state.dialogue||[];
   const latest=messages.at(-1);
-  if(!latest||latest.id===dialogue.latest)return root;
-  dialogue.latest=latest.id;
+  const openingId=state.storyOpening?.id;
+  const openingChanged=dialogue.openingId!==openingId;
+  dialogue.openingId=openingId;
+  if(latest?.id===dialogue.latest&&!openingChanged)return root;
+  const following=dialogue.entryId===dialogue.latest&&dialogue.page===dialogue.pages.length-1;
+  const current=messages.findIndex(entry=>entry.id===dialogue.entryId);
+  const followHistory=history.scrollHeight-history.clientHeight-history.scrollTop<18;
+  const top=history.scrollTop;
+  dialogue.latest=latest?.id;
+  history.replaceChildren(...messages.map((entry,index)=>{
+    const row=el('li');
+    const read=button('',()=>showDialoguePage(messages,index,0));
+    read.append(el('strong',entry.name),document.createTextNode(' · '+entry.message));
+    row.append(read);
+    return row;
+  }));
+  if(!messages.length)history.append(el('li','아직 대사가 없어요.'));
+  history.scrollTop=followHistory?history.scrollHeight:top;
+  const keep=current>=0&&!following&&!openingChanged;
+  showDialoguePage(messages,keep?current:messages.length-1,keep?dialogue.page:0);
+  return root;
+}
+function stepDialoguePage(direction){
+  const messages=state.dialogue||[];
+  const index=messages.findIndex(entry=>entry.id===dialogue.entryId);
+  if(index<0)return;
+  const nextPage=dialogue.page+direction;
+  if(nextPage<0&&index>0)showDialoguePage(messages,index-1,Infinity);
+  else if(nextPage>=dialogue.pages.length&&index<messages.length-1)showDialoguePage(messages,index+1,0);
+  else showDialoguePage(messages,index,nextPage);
+}
+function showDialoguePage(messages,index,page){
+  const {root,line,pager,prev,next,pageCount,portraits,speaker,words,actors}=dialogue;
+  const entry=messages[index];
+  const changed=dialogue.entryId!==entry?.id;
+  if(changed)dialogue.pages=entry?dialoguePages(entry.message):[];
+  dialogue.entryId=entry?.id;
+  const lastPage=dialogue.pages.length-1;
+  const isLatest=index===messages.length-1;
+  dialogue.page=Math.max(0,Math.min(lastPage,page));
+  speaker.textContent=entry?.name||'대화';
+  words.textContent=dialogue.pages[dialogue.page]||(entry?'':'첫 대사를 입력해 이야기를 시작하세요.');
+  pager.hidden=messages.length<=1&&lastPage<1;
+  prev.disabled=index<1&&dialogue.page===0;
+  next.disabled=isLatest&&dialogue.page>=lastPage;
+  pageCount.textContent=lastPage>0?(dialogue.page+1)+' / '+(lastPage+1):'';
+  line.dataset.readingEarlier=String(!isLatest||!!state.storyOpening&&entry?.actor?.startsWith('story:')&&dialogue.page<lastPage);
+  dialogue.historyToggle.textContent=isLatest?'대화 기록':'대화 기록 · 새 대사';
+  if(!changed)return;
   const cast=new Map();
-  for(const entry of messages){
-    for(const [id,other] of cast)if(id!==entry.actor&&entry.at-other.at>=10000)cast.delete(id);
-    cast.set(entry.actor,entry);
+  for(let i=0;i<=index;i++){
+    const item=messages[i];
+    for(const [id,other] of cast)if(id!==item.actor&&item.at-other.at>=10000)cast.delete(id);
+    if(!['story:나레이션','story:안내방송'].includes(item.actor))cast.set(item.actor,item);
   }
   const previous=new Map([...actors].map(([id,node])=>[id,node.getBoundingClientRect().left]));
   for(const [id,node] of actors)if(!cast.has(id)){node.remove();actors.delete(id);}
   const animate=!matchMedia('(prefers-reduced-motion: reduce)').matches;
-  for(const [id,entry] of cast){
+  for(const [id,actorEntry] of cast){
     let node=actors.get(id);
     if(!node){node=el('div',undefined,{class:'dialogue-actor'});actors.set(id,node);portraits.append(node);}
-    const art=entry.portraitKey?artUrl(entry.portraitKey,'dialogue.enemy',entry.artVersion):
-      entry.enemy?battleArt({id,name:entry.name},'idle'):entry.artVersion!=null?artUrl(id,'normal.idle',entry.artVersion):null;
-    if(!node.firstChild||node.dataset.art!==(art||'')||node.dataset.name!==entry.name){
-      const fallback=el('span',Array.from(entry.name)[0]||'?',{class:'dialogue-placeholder'});
+    const art=actorEntry.portraitKey?artUrl(actorEntry.portraitKey,'dialogue.enemy',actorEntry.artVersion):
+      actorEntry.enemy?battleArt({id,name:actorEntry.name},'idle'):actorEntry.artVersion!=null?artUrl(id,'normal.idle',actorEntry.artVersion):null;
+    if(!node.firstChild||node.dataset.art!==(art||'')||node.dataset.name!==actorEntry.name){
+      const fallback=el('span',Array.from(actorEntry.name)[0]||'?',{class:'dialogue-placeholder'});
       if(art){
         const image=el('img',undefined,{src:art,alt:'',class:art.includes('/dark-halo-standing.png')?'dark-halo-portrait':undefined});
         image.onerror=()=>image.replaceWith(fallback);
         node.replaceChildren(image);
       }else node.replaceChildren(fallback);
       node.dataset.art=art||'';
-      node.dataset.name=entry.name;
+      node.dataset.name=actorEntry.name;
     }
-    node.classList.toggle('speaking',id===latest.actor);
+    node.classList.toggle('speaking',id===entry?.actor);
   }
-  speaker.textContent=latest.name;
-  words.textContent=latest.message;
-  history.replaceChildren(...messages.map(entry=>{
-    const row=el('li');
-    row.append(el('strong',entry.name),document.createTextNode(' · '+entry.message));
-    return row;
-  }));
   if(root.isConnected&&animate){
     for(const [id,node] of actors){
       const shift=previous.get(id)-node.getBoundingClientRect().left;
       if(Number.isFinite(shift)&&Math.abs(shift)>1)node.animate([{transform:'translateX('+shift+'px)'},{transform:'translateX(0)'}],{duration:500,easing:'ease'});
     }
-    actors.get(latest.actor)?.firstElementChild?.animate([{transform:'translateY(0)'},{transform:'translateY(-14px)',offset:0.38},{transform:'translateY(0)'}],{duration:360,easing:'ease-out'});
+    actors.get(entry?.actor)?.firstElementChild?.animate([{transform:'translateY(0)'},{transform:'translateY(-14px)',offset:0.38},{transform:'translateY(0)'}],{duration:360,easing:'ease-out'});
   }
-  return root;
 }
 let currentStoryOpening;
 function render(){

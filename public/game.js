@@ -2,7 +2,7 @@ import {battleMusicSettings,closeBattleMusicSettings,syncBattleMusic} from './ba
 import {blockWorkspace,describeFlow,describeValue,damageRecordEditor,combatScanEditor,describeCombatScan,describeDamageRecord} from './blocks.js';
 import {bindBattleBoardControls} from './battle-camera.js';
 import {accountPanel} from './account.js';
-import {conceptToolFileFormat} from './rules.js';
+import {conceptToolFileFormat,effectiveCardCost} from './rules.js';
 import {blockStackDefaults,passiveCombatEvents,evadeTimings,normalizeDamageTiming,pendingDamageResources,pendingDamageTypes,damageFilterTimings,normalizeStackGrantAdjustment,stackGrantAdjustModes,stackGrantSources,stackGrantRecipients,keywordTriggerTimings,keywordTriggerTargets,maxKeywordTriggers,actionPreparationEffects} from './rules.js';
 import {cardBodyKeywordTraits,cardKeywordPattern,encounterKeywordTraits,explainCardEffect} from './effect-help.js';
 import {battleVisualLimits,displacementOrigins,stackClassification} from './rules.js';
@@ -2685,6 +2685,143 @@ function battleSettingsButton(){
     dialog.showModal();
   });
 }
+const battlePileNames={deck:'덱',grave:'묘지',exile:'제외'};
+const battleZoneGlyphs={
+  deck:'M6 6H3v14h10v-3 M7 3h12v14H7z M10 7h6 M10 10h6',
+  grave:'M5 19h14 M7 19V9a5 5 0 0 1 10 0v10 M12 7v7 M9.5 10h5',
+  exile:'M5 4h11v16H5z M9 9l4 6m0-6-4 6 M19 8v8',
+  aux:'M4 8h15m-4-4 4 4-4 4 M20 16H5m4-4-4 4 4 4'
+};
+function battleZoneIcon(zone){
+  const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
+  svg.setAttribute('viewBox','0 0 24 24');
+  svg.setAttribute('aria-hidden','true');
+  const path=document.createElementNS(svg.namespaceURI,'path');
+  path.setAttribute('d',battleZoneGlyphs[zone]);
+  svg.append(path);
+  return svg;
+}
+function battlePileDialog(zone,unit){
+  const cards=unit.piles?.[zone]||[];
+  const list=el('div',undefined,{class:'battle-pile-list'});
+  for(const card of cards){
+    const entry=button('',()=>openBattleCard(card,unit));
+    entry.className='battle-pile-card';
+    entry.dataset.kind=card.role||'normal';
+    const art=state.profile.cards.find(item=>item.id===card.id)?.image;
+    if(art)entry.append(el('img',undefined,{src:art,alt:''}));
+    entry.append(el('small',card.concept?'개념 카드':roles[card.role]||'카드'),
+      el('strong',card.name),el('span',card.power));
+    list.append(entry);
+  }
+  if(!cards.length)list.append(note(battlePileNames[zone]+'에 카드가 없습니다.'));
+  const dialog=battleDialog(battlePileNames[zone]+' · '+cards.length+'장',list);
+  dialog.classList.add('battle-pile-modal');
+  dialog.addEventListener('close',()=>dialog.remove(),{once:true});
+  document.body.append(dialog);
+  dialog.showModal();
+}
+let battleHandView, battleMoveCursor;
+function addBattleCardZones(board,b,unit){
+  const key=b.id+':'+unit.id;
+  const mentalState=unit.collapsed?'collapsed':unit.zero==='crisis'?'crisis':unit.awakening?'awakened':'normal';
+  if(battleHandView?.key!==key||battleHandView.mentalState!==mentalState){
+    battleHandView={key,mentalState,aux:mentalState!=='normal'};
+  }
+  const controls={};
+  const left=el('div',undefined,{class:'battle-zone-stack battle-zone-left'});
+  const right=el('div',undefined,{class:'battle-zone-stack battle-zone-right'});
+  const makeZone=(zone,action)=>{
+    const control=button('',action);
+    control.className='battle-zone-button';
+    control.dataset.zone=zone;
+    control.append(battleZoneIcon(zone),el('span',battlePileNames[zone]||'보조 패',{class:'battle-zone-name'}));
+    controls[zone]=control;
+    return control;
+  };
+  let updateHand;
+  const switcher=makeZone('aux',()=>{
+    battleHandView.aux=!battleHandView.aux;
+    update();
+  });
+  const update=()=>{
+    const aux=battleHandView.aux;
+    switcher.setAttribute('aria-pressed',String(aux));
+    switcher.setAttribute('aria-label',aux?'기존 패로 전환':'보조 패로 전환');
+    switcher.title=switcher.getAttribute('aria-label');
+    switcher.querySelector('.battle-zone-name').textContent=aux?'기존 패':'보조 패';
+    updateHand?.(aux);
+  };
+  left.append(switcher);
+  for(const zone of ['deck','exile','grave']){
+    const count=unit[zone+'Count']??0;
+    const control=makeZone(zone,()=>battlePileDialog(zone,unit));
+    control.setAttribute('aria-label',battlePileNames[zone]+' '+count+'장 보기');
+    control.append(el('span',String(count),{class:'battle-zone-count','aria-hidden':'true'}));
+    (zone==='deck'?left:right).append(control);
+  }
+  board.append(left,right);
+  board.classList.add('has-card-zones');
+  update();
+  const moves=unit.cardMoves||[], last=moves.at(-1)?.seq??0;
+  const prior=battleMoveCursor?.key===key?battleMoveCursor.seq:last;
+  battleMoveCursor={key,seq:last};
+  if(last>prior){
+    const entries=moves.filter(move=>move.seq>prior).slice(0,18);
+    requestAnimationFrame(()=>{
+      if(board.isConnected)animateBattleCardMoves(board,controls,entries);
+    });
+  }
+  return callback=>{updateHand=callback;update();};
+}
+function animateBattleCardMoves(board,controls,moves){
+  if(matchMedia('(prefers-reduced-motion: reduce)').matches)return;
+  const rect=board.getBoundingClientRect();
+  const point=(zone,id)=>{
+    if(zone==='field')return [rect.left+rect.width*.5,rect.top+rect.height*.49];
+    const fan=board.querySelector('.battle-card-fan');
+    let anchor=controls[zone];
+    if(zone==='hand'){
+      const card=[...(fan?.querySelectorAll('.battle-skill')||[])].find(button=>button.dataset.card===id&&!button.parentElement.hidden);
+      anchor=card||fan;
+    }
+    const box=anchor?.getBoundingClientRect();
+    if(!box?.width||!box.height)return [rect.left+rect.width*.5,rect.bottom-92];
+    return [box.left+box.width*.5,box.top+box.height*.5];
+  };
+  const pulse=zone=>{
+    if(!controls[zone]?.isConnected)return;
+    controls[zone].animate([{filter:'brightness(1.7)'},{filter:'brightness(1)'}],{duration:300});
+  };
+  let start=0;
+  const played=new Map();
+  for(const move of moves){
+    if(move.from==='field'&&played.has(move.id))start=Math.max(start,played.get(move.id)+340);
+    if(move.to==='field')played.set(move.id,start);
+    const [x,y]=point(move.from,move.id), [endX,endY]=point(move.to,move.id);
+    const dx=endX-x,dy=endY-y;
+    const tile=el('div',undefined,{class:'battle-card-flight','aria-hidden':'true'});
+    tile.dataset.zone=move.to;
+    tile.dataset.kind=move.role;
+    tile.style.left=x+'px';
+    tile.style.top=y+'px';
+    tile.append(el('span',move.name));
+    document.body.append(tile);
+    const angle=dx<0?-1:1;
+    const flip=move.from==='deck'&&move.to==='hand'?92:0;
+    const transform=(tx,ty,rotation,turn,scale)=>
+      'translate3d('+tx+'px,'+ty+'px,0) perspective(430px) rotate('+rotation+'deg) rotateY('+turn+'deg) scale('+scale+')';
+    const animation=tile.animate([
+      {transform:transform(0,0,-angle*12,flip,.45),opacity:0,offset:0},
+      {transform:transform(dx*.12,dy*.12-18,-angle*16,flip*.7,.78),opacity:1,offset:.17},
+      {transform:transform(dx*.60,dy*.60-42,angle*10,0,1),opacity:1,offset:.58},
+      {transform:transform(dx,dy,angle*14,0,.30),opacity:0,offset:1}
+    ],{duration:510,delay:start,easing:'cubic-bezier(.22,.65,.36,1)'});
+    animation.onfinish=()=>{pulse(move.to);tile.remove();};
+    animation.oncancel=()=>tile.remove();
+    start+=85;
+  }
+}
 let instantMoveDraft;
 function battlePanel(){
   const b=state.battle;
@@ -2979,6 +3116,16 @@ function battlePanel(){
   }
   dock.append(status,controls);
   board.append(dock);
+  const bindHandView=self&&addBattleCardZones(board,b,self);
+  if(self&&!active){
+    const readOnly=el('section',undefined,{class:'battle-hand-readonly','aria-live':'polite'});
+    dock.insertBefore(readOnly,controls);
+    bindHandView(aux=>{
+      const cards=aux?self.auxHand||[]:self.hand;
+      readOnly.replaceChildren(el('strong',(aux?'보조 패 ':'손패 ')+cards.length+'장'));
+      for(const card of cards)readOnly.append(button(card.name,()=>openBattleCard(card,self)));
+    });
+  }
   const lastRound=b.log.findLastIndex(line=>/^라운드 \d+ 처리$/.test(line));
   if(lastRound>=0){
     const latest=b.log.slice(lastRound);
@@ -3105,7 +3252,8 @@ function battlePanel(){
   }
   const editable=!self.ready;
   const actionLimit=self.actionLimit??baseActions;
-  const freeActions=Number(self.hand.some(card=>card.freeAction));
+  const realHand=self.hand, auxHand=self.auxHand||[], battleCards=[...realHand,...auxHand];
+  const freeActions=Number(battleCards.some(card=>card.freeAction));
   const slotCount=Math.max(1,actionLimit+freeActions);
   const actionFields=({card=null,targets=[],clash=false,stance,foeIntent='',copyId='',targetTile=null,actionLink=''}={})=>({card,targets,clash,foeIntent,actionLink,stance:stance||(clash?'clash':'unopposed'),copyId,targetTile});
   const draft=editable?battleDraft:{...planned};
@@ -3131,49 +3279,63 @@ function battlePanel(){
   const canMove=pos=>paths.has(pos);
   let moveMode=false;
   const hand=el('fieldset',undefined,{class:'battle-hand'}), handRows=el('div',undefined,{class:'battle-card-fan'});
-  hand.append(el('legend','손패 '+self.handCount+' · 덱 '+self.deckCount+' · 묘지 '+self.graveCount+' · 제외 '+self.exileCount),handRows);
-  const realHand=self.hand.filter(card=>!card.temporary);
-  const selection=[{id:'',name:'이동만 / 대기'},...self.hand.filter(card=>cardUsable(self,card)),...self.hand.filter(card=>!cardUsable(self,card))];
-  for(const [index,card] of selection.entries()){
-    const label=el('button',undefined,{type:'button',class:'battle-skill',disabled:!editable||!!card.id&&!cardUsable(self,card)});
-    label.dataset.kind=card.role||'pass';
-    label.dataset.card=card.id;
-    label.draggable=editable&&!!card.id;
-    label.ondragstart=event=>{
-      if(label.disabled||!card.id){event.preventDefault();return;}
-      if(draft.card!==card.id){Object.assign(draft,actionFields({card:card.id}));moveMode=false;refresh();}
-      event.dataTransfer.setData('application/x-conceptterra-action',card.id);
-      event.dataTransfer.effectAllowed='link';
-    };
-    const art=state.profile.cards.find(entry=>entry.id===card.id)?.image;
-    label.onclick=()=>{
-      const next=draft.card===card.id?null:card.id;
-      Object.assign(draft,actionFields({card:next}));
-      moveMode=false;
+  const handTitle=el('legend',undefined,{'aria-live':'polite'});
+  const emptyHand=note('보조 패에 카드가 없습니다.');
+  emptyHand.hidden=true;
+  hand.append(handTitle,handRows,emptyHand);
+  const handItems=[];
+  for(const [cards,aux] of [[realHand,false],[auxHand,true]]){
+    const selection=[{id:'',name:'이동만 / 대기'},...cards.filter(card=>cardUsable(self,card)),...cards.filter(card=>!cardUsable(self,card))];
+    for(const [index,card] of selection.entries()){
+      const label=el('button',undefined,{type:'button',class:'battle-skill',disabled:!editable||!!card.id&&!cardUsable(self,card)});
+      label.dataset.kind=card.role||'pass';
+      label.dataset.card=card.id;
+      label.draggable=editable&&!!card.id;
+      label.ondragstart=event=>{
+        if(label.disabled||!card.id){event.preventDefault();return;}
+        if(draft.card!==card.id){Object.assign(draft,actionFields({card:card.id}));moveMode=false;refresh();}
+        event.dataTransfer.setData('application/x-conceptterra-action',card.id);
+        event.dataTransfer.effectAllowed='link';
+      };
+      const art=state.profile.cards.find(entry=>entry.id===card.id)?.image;
+      label.onclick=()=>{
+        const next=draft.card===card.id?null:card.id;
+        Object.assign(draft,actionFields({card:next}));
+        moveMode=false;
 
-      refresh();
-    };
-    const head=el('span',card.role?roles[card.role]:'기본 행동',{class:'compact-card-header'});
-    if(card.role)head.append(el('img',undefined,{src:battleIcon(card),alt:''}));
-    label.append(head);
-    if(card.requiredState&&card.requiredState!=='any')label.append(el('small',cardStates[card.requiredState]));
-    if(art)label.append(el('img',undefined,{src:art,alt:'',class:'hand-art'}));
-    label.append(el('strong',card.name,{class:'compact-card-name'}));
-    if(self.cardMarks?.[card.id])label.append(el('small','피해 표식 '+self.cardMarks[card.id],{class:'tag'}));
-    if(card.power)label.append(el('strong',cardHitPowers(card).length>1?cardHitPowers(card).length+'타':card.power,{class:'compact-card-power'}),el('span','사거리 '+gridCardRangeLabel(card)+' · '+(card.role==='guard'?'자동 합':card.role==='counter'?'자동 반격':card.role==='evade'?'자동 회피':card.clash&&card.role!=='assist'?'합 가능':'합 불가'),{class:'compact-card-meta'}));
-    const direction=index-(selection.length-1)/2;
-    label.style.setProperty('--fan-position',String(Math.max(-3,Math.min(3,direction))));
-    label.style.setProperty('--fan-bend',String(Math.min(3,Math.abs(direction))));
-    const item=el('div',undefined,{class:'battle-hand-item'});
-    item.append(label);
-    if(card.id){
-      const detail=button('상세',()=>openBattleCard(card,self));
-      detail.className='battle-hand-detail';
-      detail.setAttribute('aria-label',card.name+' 상세');
-      item.append(detail);
+        refresh();
+      };
+      const head=el('span',card.concept?'개념 카드':card.role?roles[card.role]:'기본 행동',{class:'compact-card-header'});
+      if(card.role)head.append(el('img',undefined,{src:battleIcon(card),alt:''}));
+      label.append(head);
+      if(card.requiredState&&card.requiredState!=='any')label.append(el('small',cardStates[card.requiredState]));
+      if(card.concept||card.role==='overload')label.append(el('small','정신력 '+effectiveCardCost(self,card,b.round)));
+      if(art)label.append(el('img',undefined,{src:art,alt:'',class:'hand-art'}));
+      label.append(el('strong',card.name,{class:'compact-card-name'}));
+      if(self.cardMarks?.[card.id])label.append(el('small','피해 표식 '+self.cardMarks[card.id],{class:'tag'}));
+      if(card.power)label.append(el('strong',cardHitPowers(card).length>1?cardHitPowers(card).length+'타':card.power,{class:'compact-card-power'}),el('span','사거리 '+gridCardRangeLabel(card)+' · '+(card.role==='guard'?'자동 합':card.role==='counter'?'자동 반격':card.role==='evade'?'자동 회피':card.clash&&card.role!=='assist'?'합 가능':'합 불가'),{class:'compact-card-meta'}));
+      const direction=index-(selection.length-1)/2;
+      label.style.setProperty('--fan-position',String(Math.max(-3,Math.min(3,direction))));
+      label.style.setProperty('--fan-bend',String(Math.min(3,Math.abs(direction))));
+      const item=el('div',undefined,{class:'battle-hand-item'});
+      item.append(label);
+      if(card.id){
+        const detail=button('상세',()=>openBattleCard(card,self));
+        detail.className='battle-hand-detail';
+        detail.setAttribute('aria-label',card.name+' 상세');
+        item.append(detail);
+      }
+      handItems.push({item,aux});
+      handRows.append(item);
     }
-    handRows.append(item);
   }
+  bindHandView(aux=>{
+    const cards=aux?auxHand:realHand;
+    handTitle.textContent=(aux?'보조 패 ':'손패 ')+cards.length+'장';
+    emptyHand.hidden=!aux||cards.length>0;
+    for(const entry of handItems)entry.item.hidden=entry.aux!==aux;
+    handRows.scrollLeft=0;
+  });
   const marker=el('span','이동 예정',{class:'battle-move-marker','aria-hidden':'true'});
   const setup=el('div',undefined,{class:'battle-selection'});
   const moveInfo=el('span');
@@ -3251,7 +3413,7 @@ function battlePanel(){
         token.querySelector('.battle-draft-nodes')?.remove();
         const row=el('div',undefined,{class:'battle-intent-nodes battle-draft-nodes'});
         for(const [index,slot] of slots.entries()){
-          const card=self.hand.find(value=>value.id===slot.card);
+          const card=battleCards.find(value=>value.id===slot.card);
           if(!card)continue;
           const node=el('button',String(index+1),{type:'button',class:'battle-intent-node allied','aria-label':'내 행동 '+(index+1)+' · '+card.name,draggable:'true'});
           node.onpointerdown=event=>event.stopPropagation();
@@ -3296,20 +3458,20 @@ function battlePanel(){
     const slots=slotChoices();
     const others=otherCards();
     const reserved=id=>others.filter(slot=>slot.card===id).length;
-    const handCount=id=>self.hand.filter(card=>card.id===id).length;
-    const playableCount=id=>handCount(id)-Number(self.sealedHighest?.round===b.round&&self.sealedHighest.id===id);
+    const handCount=id=>realHand.filter(card=>card.id===id).length;
+    const playableCount=id=>battleCards.filter(card=>card.id===id).length-Number(self.sealedHighest?.round===b.round&&self.sealedHighest.id===id);
     for(const control of handRows.querySelectorAll('.battle-skill')){
-      const id=control.dataset.card,choice=self.hand.find(card=>card.id===id);
+      const id=control.dataset.card,choice=battleCards.find(card=>card.id===id);
       control.setAttribute('aria-pressed',String(id===(editable?draft.card:draft.card||'')));
-      const paid=others.filter(slot=>slot.card&&!self.hand.find(card=>card.id===slot.card)?.freeAction).length;
+      const paid=others.filter(slot=>slot.card&&!battleCards.find(card=>card.id===slot.card)?.freeAction).length;
       control.disabled=!editable||!!id&&(!choice?.freeAction&&paid>=actionLimit||!cardUsable(self,choice)||reserved(id)>=playableCount(id));
     }
     queueSlots.forEach((button,index)=>{
-      const name=self.hand.find(card=>card.id===slots[index].card)?.name;
+      const name=battleCards.find(card=>card.id===slots[index].card)?.name;
       button.textContent=(index+1)+'번 · '+(name||'비어 있음');
       button.setAttribute('aria-pressed',String(index===draft.slot));
     });
-    const card=self.hand.find(c=>c.id===draft.card);
+    const card=battleCards.find(c=>c.id===draft.card);
     const tileCapable=gridCanAimTile(card)&&(!collapsed||card?.target==='tile');
     const aimOnClick=tileCapable&&['splash','tile'].includes(card?.target);
     const targetingTile=card?.target==='tile'||tileCapable&&draft.targetTile!=null;
@@ -3381,7 +3543,7 @@ function battlePanel(){
       }
     }
     draft.discard=[...discarded].flatMap(([id,choices])=>choices.filter(choice=>choice.checked).map(()=>id));
-    const overflow=Math.max(0,realHand.length-selected.length-draft.discard.length-12);
+    const overflow=Math.max(0,realHand.length-selected.filter(slot=>realHand.some(card=>card.id===slot.card)).length-draft.discard.length-12);
     discardLabel.firstElementChild.textContent=overflow?'라운드 종료에 '+overflow+'장을 더 버려야 합니다':
       '라운드 종료에 버릴 카드 · '+draft.discard.length+'장';
     fieldView.overlay.replaceChildren();
@@ -3394,7 +3556,7 @@ function battlePanel(){
     moveInfo.textContent='이동 '+gridTravelCost(path,terrain)+'/'+self.move+' · '+String.fromCharCode(65+point.x)+(point.y+1);
     const invalidSlot=slotChoices().findIndex((slot,index,choices)=>{
       if(!slot.card)return false;
-      const choice=self.hand.find(card=>card.id===slot.card);
+      const choice=battleCards.find(card=>card.id===slot.card);
       if(!cardUsable(self,choice))return true;
       if(choices.filter(other=>other.card===slot.card).length>playableCount(slot.card))return true;
       if(choice.effects.some(effect=>effect.kind==='copyChosen')&&
@@ -3414,12 +3576,12 @@ function battlePanel(){
       }
       return !incoming||clashTaken&&index===draft.slot;
     });
-    const paid=selected.filter(slot=>!self.hand.find(card=>card.id===slot.card)?.freeAction).length;
+    const paid=selected.filter(slot=>!battleCards.find(card=>card.id===slot.card)?.freeAction).length;
     const ready=paid<=actionLimit&&invalidSlot<0&&(!actionLimit||selected.length>0||slotChoices().some(slot=>slot.card===''));
     commit.disabled=!ready||crisis&&!draft.vow;
     if(crisis)vowInfo.textContent='붕괴 직전 · 연속 '+(self.crisisProofs||0)+'/'+crisisRounds+' · '+self.collapseRound+'라운드 종료까지 · '+(crisisVowRules[draft.vow]||'세 라운드 연속 같은 뜻을 지키세요.');
     const names=countering?'반격 대기':guarding?(designated?.name||'자동 엄호'):candidates.filter(u=>chosen.has(u.id)).map(u=>u.name).join(', ');
-    if(!editable)status.textContent='행동 확정 · '+(selected.map(slot=>self.hand.find(card=>card.id===slot.card)?.name).filter(Boolean).join(' → ')||'이동만 / 대기')+(awaiting.length?' · 대기 '+awaiting.length+'명':' · 라운드 진행 대기');
+    if(!editable)status.textContent='행동 확정 · '+(selected.map(slot=>battleCards.find(card=>card.id===slot.card)?.name).filter(Boolean).join(' → ')||'이동만 / 대기')+(awaiting.length?' · 대기 '+awaiting.length+'명':' · 라운드 진행 대기');
     else if(invalidSlot>=0&&invalidSlot!==draft.slot)status.textContent=(invalidSlot+1)+'번 카드의 대상 또는 선택을 확인하세요.';
     else if(draft.card===null)status.textContent='손패에서 카드를 고르세요. 이동할 칸도 선택할 수 있어요.';
     else if(!actionLimit&&!freeActions)status.textContent='행동량 0 · 카드를 사용할 수 없어요. 이동하거나 대기하세요.';

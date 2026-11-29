@@ -960,7 +960,7 @@ test('new card effects save and resolve in sequence with conditions and card des
   const {units}=saved.battle;
   const me=units[f.state.me];
   me.hand=[custom.id,'hold','shot','guard','draw'];
-  me.deck=['trace','rush','burn'];
+  me.deck=['trace','rush','strike'];
   units.enemy.shield=10;
   db.prepare('UPDATE game_states SET state = ? WHERE room_code = ?').bind(JSON.stringify(saved),code).run();
   await f.act('plan',{card:custom.id,pos:16,targets:['enemy']});
@@ -1017,7 +1017,7 @@ test('discard costs gate bonuses and all three copy modes add playable cards',as
   await f.act('round');
   assert.equal(foe().hp,38);
   assert.ok(self().hand.some(c=>c.id===paid.id));
-  assert.ok(self().hand.some(c=>c.id==='burn'));
+  assert.ok(self().auxHand.some(c=>c.id==='burn'));
   assert.ok(f.state.battle.log.some(line=>line.includes('대가로 손패 3장 버림')));
 
   writeHand([unpaid.id,'hold']);
@@ -1404,7 +1404,7 @@ test('custom effect ratios, conversions, and delays resolve using their saved se
   const saved=JSON.parse(db.prepare('SELECT state FROM game_states WHERE room_code = ?').bind(code).first().state);
   const {units,intent}=saved.battle;
   const self=units[f.state.me];
-  self.pos=16;self.hand=[card.id,'guard','draw','hold'];self.grave=['shot','burn'];
+  self.pos=16;self.hand=[card.id,'guard','draw','hold'];self.grave=['shot','strike'];
   units.enemy.pos=20;units.enemy.poison=8;
   intent.card={...intent.card,power:'0'};intent.reachable=true;
   db.prepare('UPDATE game_states SET state = ? WHERE room_code = ?').bind(JSON.stringify(saved),code).run();
@@ -1415,7 +1415,11 @@ test('custom effect ratios, conversions, and delays resolve using their saved se
   assert.equal(foe.poison,3);
   assert.equal(foe.delayedStrike[0].round,4);
   assert.equal(foe.delayedStrike[0].amount,5);
-  assert.equal(f.state.battle.units.find(u=>u.id===self.id).shield,7);
+  const resolved=livingForm(f);
+  assert.equal(resolved.shield,7);
+  assert.equal(resolved.exileCount,1);
+  assert.ok(resolved.piles.exile.some(entry=>entry.id==='strike'));
+  assert.ok(resolved.cardMoves.some(move=>move.id==='strike'&&move.from==='grave'&&move.to==='exile'));
 });
 
 test('critical charges, stack spending and on-critical effects resolve without consuming charges on zero damage rolls',async()=>{
@@ -1507,7 +1511,7 @@ test('awakening requires three consecutive rounds of the same vow and rejects fo
   assert.equal((await attempt(collapsed.id)).status,400);
   await f.act('adjust',{target:f.state.me,mind:-100});
   assert.equal(livingForm(f).collapseRound,3);
-  assert.equal(livingForm(f).hand.filter(card=>card.trial).length,6);
+  assert.equal(livingForm(f).auxHand.filter(card=>card.trial).length,6);
   assert.equal((await attempt(awakened.id)).status,400);
   assert.equal((await attempt(collapsed.id)).status,400);
   for(let i=0;i<3;i++){
@@ -1539,7 +1543,7 @@ test('collapsed players remain active and closest allies can be struck despite a
     self.temptation=3;
     self.hand=[card.id,'hold'];
     const ally=b.units.bot0;
-    ally.pos=17;ally.move=0;ally.hand=[];
+    ally.pos=17;ally.move=0;ally.hand=[];ally.blockedRounds=2;
     b.units.enemy.pos=20;
     b.intent={...b.intent,target:self.id,reachable:true,card:{...b.intent.card,power:'0'}};
   });
@@ -1553,7 +1557,7 @@ test('collapsed players remain active and closest allies can be struck despite a
   assert.equal(livingForm(f).collapsed,true);
   assert.equal(f.state.battle.phase,'planning');
   assert.ok(f.state.battle.awaiting.includes(livingForm(f).name));
-  assert.ok(livingForm(f).hand.some(card=>card.id==='collapseStrike'));
+  assert.ok(livingForm(f).auxHand.some(card=>card.id==='collapseStrike'));
   const allyHp=livingForm(f,'bot0').hp;
   configure();
   const invalid=await f.send(f.endpoint,{action:'plan',revision:f.state.revision,card:'hold',pos:16},f.host.cookie);
@@ -2738,7 +2742,7 @@ test('concept costs block insufficient mental power in planning and at execution
   configureBattle(f,(b,self)=>{self.mind=13;});
   await f.act('round');
   assert.equal(livingForm(f).mind,13);
-  assert.ok(livingForm(f).hand.some(card=>card.id==='conceptSuture'));
+  assert.ok(livingForm(f).auxHand.some(card=>card.id==='conceptSuture'));
   assert.equal(livingForm(f).stacks['백색 봉합'],undefined);
 });
 
@@ -3869,8 +3873,8 @@ test('bright plaza changes decks, absolves a controlled passenger, and transform
   assert.equal(f.state.battle.encounter.stage,2);
   assert.equal(f.state.battle.encounter.deckSize,6);
   assert.equal(livingForm(f,'conceptDawn').hp,1225);
-  assert.equal(livingForm(f).hand.find(card=>card.id==='conceptForgive').cost,0);
-  assert.equal(livingForm(f).hand.find(card=>card.id==='conceptForgive').freeAction,true);
+  assert.equal(livingForm(f).auxHand.find(card=>card.id==='conceptForgive').cost,0);
+  assert.equal(livingForm(f).auxHand.find(card=>card.id==='conceptForgive').freeAction,true);
   configureBattle(f,(b,self)=>{self.actionPenalty=self.baseActions||1;});
   await f.act('plan',{cards:[{card:'conceptForgive',targets:['bot0']}]});
   await f.act('round');
@@ -3879,7 +3883,7 @@ test('bright plaza changes decks, absolves a controlled passenger, and transform
   assert.equal(livingForm(f,'bot0').collapsed,false);
   assert.ok(f.state.battle.log.some(line=>line.includes('황홀한 빛 5 대속')));
   assert.ok(livingForm(f,'bot0').mind>=25);
-  assert.equal(livingForm(f).hand.find(card=>card.id==='conceptForgive').name,'사면 · 거짓을 삼키는 밤');
+  assert.equal(livingForm(f).auxHand.find(card=>card.id==='conceptForgive').name,'사면 · 거짓을 삼키는 밤');
   await f.act('plan',{card:'conceptForgive',targets:['enemy']});
   await f.act('round');
   assert.equal(f.state.battle.outcome.kind,'swallowed');
@@ -3887,7 +3891,7 @@ test('bright plaza changes decks, absolves a controlled passenger, and transform
   assert.equal(f.state.battle.result,'승리');
 });
 
-test('vault guardian generates an attack, consumes coins, and removes the generated card after use',async()=>{
+test('vault guardian generates a reusable auxiliary attack that consumes coins',async()=>{
   const f=await fixture();
   await f.act('start',{solo:true,bots:0});
   configureBattle(f,(b,self)=>{
@@ -3899,13 +3903,13 @@ test('vault guardian generates an attack, consumes coins, and removes the genera
   await f.act('round');
   assert.equal(livingForm(f).stacks['비축 금화'],3);
   assert.equal(livingForm(f).shield,10);
-  assert.ok(livingForm(f).hand.some(card=>card.id==='conceptSafeStrike'));
+  assert.ok(livingForm(f).auxHand.some(card=>card.id==='conceptSafeStrike'));
   const before=livingForm(f,'enemy').hp;
   await f.act('plan',{card:'conceptSafeStrike',targets:['enemy']});
   await f.act('round');
   assert.equal(livingForm(f).stacks['비축 금화']||0,0);
   assert.ok(before-livingForm(f,'enemy').hp>=15);
-  assert.ok(!livingForm(f).hand.some(card=>card.id==='conceptSafeStrike'));
+  assert.ok(livingForm(f).auxHand.some(card=>card.id==='conceptSafeStrike'));
 });
 
 test('snail shell leaves a trail and its generated zero-power roll shoves the enemy',async()=>{
@@ -3921,7 +3925,7 @@ test('snail shell leaves a trail and its generated zero-power roll shoves the en
   await f.act('round');
   assert.equal(livingForm(f,'bot0').stacks['바위 껍질'],2);
   assert.equal(livingForm(f,'bot0').shield,16);
-  assert.ok(livingForm(f).hand.some(card=>card.id==='conceptSnailRoll'));
+  assert.ok(livingForm(f).auxHand.some(card=>card.id==='conceptSnailRoll'));
   configureBattle(f,(b,self)=>{
     const bot=b.units.bot0;
     self.pos=18;
@@ -3948,7 +3952,7 @@ test('plummet clears its shield, consumes overpressure, and pierces defenses',as
   await f.act('round');
   assert.equal(livingForm(f).shield,0);
   assert.equal(livingForm(f).stacks['충전 과압'],3);
-  assert.ok(livingForm(f).hand.some(card=>card.id==='conceptPlummetDrop'));
+  assert.ok(livingForm(f).auxHand.some(card=>card.id==='conceptPlummetDrop'));
   const before=livingForm(f,'enemy');
   await f.act('plan',{card:'conceptPlummetDrop',targets:['enemy']});
   await f.act('round');
@@ -3998,7 +4002,7 @@ test('triface gathers a stack and consumes it with the generated bloom',async()=
   await f.act('plan',{card:'conceptTrifaceStart',targets:['enemy']});
   await f.act('round');
   assert.equal(livingForm(f,'enemy').stacks['삼면점'],2);
-  assert.ok(livingForm(f).hand.some(card=>card.id==='conceptTrifaceBloom'));
+  assert.ok(livingForm(f).auxHand.some(card=>card.id==='conceptTrifaceBloom'));
   await f.act('plan',{card:'conceptTrifaceBloom',targets:['enemy']});
   await f.act('round');
   assert.equal(livingForm(f,'enemy').stacks['삼면점']||0,0);
@@ -4055,13 +4059,13 @@ test('guest prepares a generated follow-up and protects its isolated caster',asy
   });
   await f.act('plan',{card:'conceptGuestStart',targets:['enemy']});
   await f.act('round');
-  assert.ok(livingForm(f).hand.some(card=>card.id==='conceptGuestAgain'));
+  assert.ok(livingForm(f).auxHand.some(card=>card.id==='conceptGuestAgain'));
   assert.ok(livingForm(f).guestRim>=f.state.battle.round);
   await f.act('plan',{card:'conceptGuestAgain',targets:['enemy']});
   await f.act('round');
   assert.equal(livingForm(f,'enemy').guestPenalty.card,'execute');
   assert.ok(livingForm(f).guestMelee>=f.state.battle.round);
-  assert.ok(!livingForm(f).hand.some(card=>card.id==='conceptGuestAgain'));
+  assert.ok(livingForm(f).auxHand.some(card=>card.id==='conceptGuestAgain'));
 });
 
 test('guest replays the previous other unit card effect onto its own target',async()=>{
@@ -4093,9 +4097,9 @@ test('attendance waits one round and produces a three-hit capture for an idle ta
     Object.assign(b.units.enemy,{pos:18,hp:999,maxHp:999,blockedRounds:3});b.walls=[];
   });
   await f.act('plan',{card:'conceptCommuteStart',targets:['enemy']});await f.act('round');
-  assert.ok(!livingForm(f).hand.some(card=>card.id==='conceptCommuteSeize'));
+  assert.ok(!livingForm(f).auxHand.some(card=>card.id==='conceptCommuteSeize'));
   await f.act('plan',{cards:[]});await f.act('round');
-  const capture=livingForm(f).hand.find(card=>card.id==='conceptCommuteSeize');
+  const capture=livingForm(f).auxHand.find(card=>card.id==='conceptCommuteSeize');
   assert.equal(capture.hitPowers.length,3);
   await f.act('plan',{card:capture.id,targets:['enemy']});await f.act('round');
   assert.equal(livingForm(f,'enemy').rooted,true);
@@ -4182,7 +4186,7 @@ test('applause roots its holder and release empowers exactly the next first atta
   await f.act('plan',{card:'conceptApplauseStart',targets:['enemy']});await f.act('round');
   assert.equal(livingForm(f).stacks['수억의 박수'],3);
   assert.equal(livingForm(f).move,0);
-  assert.ok(livingForm(f).hand.some(card=>card.id==='conceptApplauseScorn'));
+  assert.ok(livingForm(f).auxHand.some(card=>card.id==='conceptApplauseScorn'));
   const mind=livingForm(f).mind;
   await f.act('plan',{cards:[]});await f.act('round');
   assert.equal(livingForm(f).mind,mind-6);
@@ -4730,8 +4734,8 @@ test('homepage authoring downloads ship working examples for all three upload fo
   assert.equal(f.state.profile.conceptTools[0].effects[0].zoneCardId,f.state.profile.passiveCards[0].id);
 });
 
-test('overload accepts custom integer costs including zero, and pays the saved value in combat',async()=>{
-  const card={name:'자율 혹사',power:'0',target:'self',range:'0',role:'overload',effects:[]};
+test('overload pays the saved cost on each use and stays in the auxiliary hand',async()=>{
+  const card={name:'자율 혹사',power:'0',target:'self',range:'0',role:'overload',effects:[{when:'end',kind:'exile',to:'self',amount:1}]};
   for(const cost of [0,37]){
     const f=await fixture();
     await f.act('card',{card:{...card,cost}});
@@ -4739,11 +4743,18 @@ test('overload accepts custom integer costs including zero, and pays the saved v
     assert.equal(saved.cost,cost);
     await f.act('start',{solo:true,bots:0});
     configureBattle(f,(b,self)=>{
-      self.hand=[saved.id];self.mind=95;b.units.enemy.blockedRounds=1;
+      self.grave=[saved.id];self.mind=95;b.units.enemy.blockedRounds=3;
     });
-    await f.act('plan',{card:saved.id,targets:[]});
-    await f.act('round');
-    assert.equal(livingForm(f).mind,95-cost);
+    for(let uses=1;uses<=2;uses++){
+      await f.act('plan',{card:saved.id,targets:[]});
+      await f.act('round');
+      const self=livingForm(f);
+      assert.equal(self.mind,95-cost*uses);
+      assert.equal(self.auxHand.filter(entry=>entry.id===saved.id).length,1);
+      assert.ok(![...self.hand,...Object.values(self.piles).flat()].some(entry=>entry.id===saved.id));
+      assert.deepEqual(self.cardMoves.filter(move=>move.id===saved.id).slice(-2).map(({from,to})=>[from,to]),
+        [['aux','field'],['field','aux']]);
+    }
   }
   const f=await fixture();
   await f.act('card',{card});

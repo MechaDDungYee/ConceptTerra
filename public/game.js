@@ -101,7 +101,7 @@ async function send(action,payload={}){
     }
     if(action==='cardClone')panel.querySelector('input[name="name"]')?.focus();
     showFeedback({plan:'행동을 확정했어요.',unplan:'행동을 수정할 수 있어요.',card:'카드 보관함에 저장했어요.',deck:'전투 덱을 저장했어요.',cardClone:'카드 사본을 만들었어요.',cardDelete:'카드를 삭제했어요.',cardShare:'이 방에 카드를 공유했어요.',cardUnshare:'공유를 해제했어요.',cardTake:'공유 카드를 보관함에 가져왔어요.',cardImport:'파일의 카드를 보관함에 가져왔어요.',passive:'패시브를 저장했어요.',passiveClone:'패시브 사본을 만들었어요.',passiveShare:'이 방에 패시브를 공유했어요.',passiveUnshare:'패시브 공유를 해제했어요.',passiveTake:'패시브를 가져왔어요. 장착하면 전투에서 발동해요.',
-      dialogue:'메시지를 보냈어요.',characterAccountSave:'계정에 캐릭터를 저장했어요.',characterAccountSelect:'캐릭터를 불러왔어요.',requestEdit:'GM에게 변경 적용을 요청했어요.'}[action]);
+      dialogue:'메시지를 보냈어요.',characterImport:'캐릭터를 가져왔어요.',passiveImport:'패시브를 가져왔어요.',conceptToolImport:'개념 도구를 가져왔어요.',characterAccountSave:'계정에 캐릭터를 저장했어요.',characterAccountSelect:'캐릭터를 불러왔어요.',requestEdit:'GM에게 변경 적용을 요청했어요.'}[action]);
     return true;
   }catch(err){
     errors.textContent=err.message;
@@ -1668,6 +1668,7 @@ async function downloadCharacterFile(kind,id){
     setTimeout(()=>URL.revokeObjectURL(url),1000);
   }catch(err){errors.textContent=err.message;}
 }
+const characterJsonDrafts=new Map();
 function characterFileControls(kind,locked,empty=false){
   const {label,format}={
     character:{label:'캐릭터 전체',format:characterFileFormat},
@@ -1682,21 +1683,62 @@ function characterFileControls(kind,locked,empty=false){
   const file=input(undefined,'','file',{accept:'.json,application/json',hidden:true});
   const upload=button(label+' 업로드',()=>file.click());
   upload.disabled=locked;
+  const importJson=async(text,size)=>{
+    if(size>maxCardFileBytes)throw new Error('JSON은 1.2MB 이하여야 해요.');
+    const data=JSON.parse(text);
+    if(data?.format!==format||data.version!==1)
+      throw new Error('콘셉트테라 '+label+' JSON 형식과 버전(1)을 확인하세요.');
+    if(kind==='character'&&!confirm('현재 캐릭터 시트, 일러스트, 패시브를 입력 내용으로 교체할까요?'))return;
+    return send(kind+'Import',{file:data});
+  };
   file.onchange=async()=>{
     const selected=file.files?.[0];
     file.value='';
     if(!selected)return;
     try{
-      if(selected.size>maxCardFileBytes)throw new Error('파일 크기가 너무 커요.');
-      const data=JSON.parse(await selected.text());
-      if(data?.format!==format||data.version!==1)
-        throw new Error('콘셉트테라 '+label+' JSON 파일을 선택하세요.');
-      if(kind==='character'&&!confirm('이 방의 캐릭터 시트, 일러스트, 패시브를 파일 내용으로 교체할까요?'))return;
-      await send(kind+'Import',{file:data});
+      if(selected.size>maxCardFileBytes)throw new Error('JSON은 1.2MB 이하여야 해요.');
+      await importJson(await selected.text(),selected.size);
     }catch(err){errors.textContent=err instanceof SyntaxError?'JSON 파일 형식을 확인하세요.':err.message;}
   };
   actions.append(file,download,upload);
-  return actions;
+  const jsonDraft=characterJsonDrafts.get(kind)||'';
+  const paste=el('details',undefined,{class:'character-json-import'});
+  paste.open=!!jsonDraft;
+  const json=el('textarea',jsonDraft,{rows:7,spellcheck:'false',autocapitalize:'off',autocomplete:'off',
+    placeholder:'{ "format": "'+format+'", "version": 1, … }'});
+  json.dataset.characterJson=kind;
+  json.disabled=locked;
+  json.oninput=()=>characterJsonDrafts.set(kind,json.value);
+  const status=el('p','',{class:'error',role:'alert'});
+  status.hidden=true;
+  const save=button('JSON 저장',async()=>{
+    const draft=json.value;
+    const text=draft.trim();
+    status.hidden=true;
+    save.disabled=true;
+    try{
+      if(!text)throw new Error('저장할 JSON을 입력하세요.');
+      if(await importJson(text,new Blob([text]).size)){
+        if(characterJsonDrafts.get(kind)===draft){
+          characterJsonDrafts.delete(kind);
+          const current=panel.querySelector('[data-character-json="'+kind+'"]');
+          if(current)current.value='';
+        }
+      }else if(errors.textContent)throw new Error(errors.textContent);
+    }catch(err){
+      const error=panel.querySelector('[data-character-json="'+kind+'"]')?.closest('details')?.querySelector('[role="alert"]')||status;
+      error.textContent=err instanceof SyntaxError?'JSON 문법을 확인하세요.':err.message;
+      error.hidden=false;
+    }finally{
+      save.disabled=locked;
+    }
+  },true);
+  save.disabled=locked;
+  paste.append(el('summary','JSON 직접 입력'),field(label+' JSON',json),save,status);
+  if(locked)paste.append(note('현재는 JSON을 가져올 수 없어요. 전투 상태 또는 보관 한도를 확인하세요.'));
+  const root=el('div',undefined,{class:'stack'});
+  root.append(actions,paste);
+  return root;
 }
 function cardFileControls(cards){
   const actions=el('div',undefined,{class:'row library-file-actions'});

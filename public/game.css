@@ -209,6 +209,11 @@ body:has(.battle-dummy,.dialogue-screen) > main > :is(#error,#feedback):not(:emp
 .card-keyword-description p{margin:4px 0;white-space:pre-wrap;overflow-wrap:anywhere}
 .library-preview-close{display:block;margin:0 0 6px auto;padding:4px 8px;font-size:.8rem}
 .forge .deck-card-controls,.library-file-actions{flex-wrap:wrap}
+.character-json-import{min-width:0}
+.character-json-import summary{cursor:pointer;width:fit-content;padding:6px 0}
+.character-json-import label{display:grid;gap:5px;margin:6px 0 8px}
+.character-json-import textarea{min-width:0;max-width:100%;font:1rem/1.45 monospace}
+.character-json-import .error{margin:8px 0 0}
 @media(max-width:650px){.forge .deck-row{align-items:flex-start;flex-wrap:wrap}.forge .deck-row .deck-card-controls{flex-basis:100%}}
 .range-editor [hidden],.forge-display [hidden]{display:none!important}
 .range-map{display:grid;grid-template-columns:repeat(15,minmax(0,1fr));gap:2px;width:min(100%,440px);min-width:0}

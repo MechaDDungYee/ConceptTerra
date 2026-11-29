@@ -3,7 +3,7 @@ import {mkdir, readFile, writeFile, copyFile, readdir} from 'node:fs/promises';
 import * as rulesModule from '../public/rules.js';
 import * as gridModule from '../public/grid.js';
 const assets = {};
-for(const name of ['guide.md','character-guide.md','example-cards.json','example-passives.json','example-stacks.json','example-character.json']){
+for(const name of ['guide.md','character-guide.md','example-cards.json','example-passives.json','example-stacks.json','example-character.json','example-concept-tools.json']){
   const path='authoring/'+name;
   assets['/'+path]={type:(name.endsWith('.md')?'text/markdown':'application/json')+'; charset=utf-8',
     body:await readFile('public/'+path,'utf8')};

@@ -4769,11 +4769,11 @@ test('stack files preserve effects and limits, carry card dependencies, and reje
   assert.equal(reload.body.profile.cards.length,1);
 });
 
-test('homepage authoring downloads ship working examples for all three upload formats',async()=>{
+test('homepage authoring downloads import each format and execute the character example blocks',async()=>{
   const f=await fixture();
   const get=path=>worker.fetch(new Request('https://game.test'+path),{DB:f.DB});
   const home=await (await get('/')).text();
-  for(const name of ['guide.md','character-guide.md','reference.json','example-cards.json','example-passives.json','example-stacks.json','example-character.json']){
+  for(const name of ['guide.md','character-guide.md','reference.json','example-cards.json','example-passives.json','example-stacks.json','example-character.json','example-concept-tools.json']){
     assert.match(home,new RegExp('/authoring/'+name.replace('.','\\.')+'" download'));
   }
   const reference=await (await get('/authoring/reference.json')).json();
@@ -4782,20 +4782,36 @@ test('homepage authoring downloads ship working examples for all three upload fo
   assert.ok(reference.serverValidation.stackImport.includes('stackFileFormat'));
   const guide=await get('/authoring/guide.md');
   assert.match(guide.headers.get('content-type'),/text\/markdown/);
-  for(const [name,action] of [['cards','cardImport'],['passives','passiveImport'],['stacks','stackImport']]){
+  for(const [name,action] of [['cards','cardImport'],['passives','passiveImport'],['stacks','stackImport'],['concept-tools','conceptToolImport']]){
     const file=await (await get('/authoring/example-'+name+'.json')).json();
     await f.act(action,{file});
   }
   assert.ok(f.state.profile.cards.some(card=>card.name==='신호탄 확인'));
   assert.ok(f.state.profile.passives.some(passive=>passive.name==='객차 순찰'));
   assert.ok(f.state.profile.stackTraits.some(trait=>trait.name==='잔류 신호'));
+  assert.equal(f.state.profile.conceptTools[0].enabled,false);
   const characterFile=await (await get('/authoring/example-character.json')).json();
   await f.act('characterImport',{file:characterFile});
   assert.equal(f.state.profile.name,characterFile.character.name);
   assert.deepEqual(f.state.profile.stats,characterFile.character.stats);
   assert.equal(f.state.profile.passives[0].enabled,true);
   assert.equal(f.state.profile.conceptTools[0].enabled,true);
-  assert.equal(f.state.profile.conceptTools[0].effects[0].zoneCardId,f.state.profile.passiveCards[0].id);
+  const installed=f.state.profile.cards.find(card=>card.name===characterFile.cards[0].name);
+  const stack=characterFile.stacks[0].name;
+  assert.equal(f.state.profile.conceptTools[0].effects[0].zoneCardId,installed.id);
+  assert.equal(f.state.profile.deck.filter(id=>id===installed.id).length,2);
+  assert.ok(f.state.profile.stackTraits.some(trait=>trait.name===stack));
+  assert.deepEqual(f.state.profile.passives[0].effects[0].flow,f.state.profile.passives[0].effects[1].flow);
+  assert.equal(f.state.profile.passives[0].effects[0].amountExpr.op,'multiply');
+  await f.act('start',{solo:true,bots:0});
+  configureBattle(f,(b,self)=>{
+    Object.assign(self,{hand:[installed.id],deck:['hold','strike','guard'],shield:0,shields:[]});
+    b.units.enemy.blockedRounds=2;
+  });
+  await f.act('plan',{card:installed.id});
+  await f.act('round');
+  assert.equal(livingForm(f).stacks[stack],1);
+  assert.equal(livingForm(f).shield,4,JSON.stringify(f.state.battle.log));
 });
 
 test('overload pays the saved cost on each use and stays in the auxiliary hand',async()=>{

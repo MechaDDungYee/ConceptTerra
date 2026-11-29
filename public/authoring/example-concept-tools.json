@@ -1,0 +1,41 @@
+{
+  "format": "conceptterra-concept-tools",
+  "version": 1,
+  "conceptTools": [
+    {
+      "name": "휴대 신호계",
+      "enabled": true,
+      "effects": [
+        {
+          "kind": "shield",
+          "when": "handEntered",
+          "to": "self",
+          "amount": 2,
+          "zoneCard": "specific",
+          "zoneOwner": "self",
+          "zoneCardId": "character-guide-signal"
+        }
+      ]
+    }
+  ],
+  "cards": [
+    {
+      "id": "character-guide-signal",
+      "name": "신호 점검",
+      "role": "normal",
+      "target": "self",
+      "range": "0",
+      "power": "0",
+      "clash": false,
+      "effects": [
+        {
+          "kind": "mind",
+          "when": "use",
+          "to": "self",
+          "amount": 2
+        }
+      ],
+      "notes": "신호계를 작동시킵니다."
+    }
+  ]
+}

@@ -31,11 +31,76 @@
       "effects": [
         {
           "kind": "shield",
-          "when": "battleStart",
+          "when": "turnStart",
           "to": "self",
-          "amount": 5
+          "amount": 1,
+          "flow": [
+            {
+              "kind": "if",
+              "id": 1,
+              "branch": "then",
+              "test": {
+                "type": "compare",
+                "op": "gte",
+                "left": {
+                  "type": "stackValue",
+                  "subject": "self",
+                  "metric": "count",
+                  "tag": "예제 · 신호 잔광"
+                },
+                "right": {
+                  "type": "number",
+                  "value": 1
+                }
+              }
+            }
+          ],
+          "amountExpr": {
+            "type": "math",
+            "op": "multiply",
+            "terms": [
+              {
+                "type": "stackValue",
+                "subject": "self",
+                "metric": "count",
+                "tag": "예제 · 신호 잔광"
+              },
+              {
+                "type": "number",
+                "value": 2
+              }
+            ]
+          }
+        },
+        {
+          "kind": "mind",
+          "when": "turnStart",
+          "to": "self",
+          "amount": 1,
+          "flow": [
+            {
+              "kind": "if",
+              "id": 1,
+              "branch": "then",
+              "test": {
+                "type": "compare",
+                "op": "gte",
+                "left": {
+                  "type": "stackValue",
+                  "subject": "self",
+                  "metric": "count",
+                  "tag": "예제 · 신호 잔광"
+                },
+                "right": {
+                  "type": "number",
+                  "value": 1
+                }
+              }
+            }
+          ]
         }
-      ]
+      ],
+      "notes": "턴 시작에 신호 잔광이 있으면 보유 횟수의 두 배만큼 보호막을 얻고 정신력 1을 회복합니다."
     }
   ],
   "conceptTools": [
@@ -64,7 +129,52 @@
       "range": "0",
       "power": "0",
       "clash": false,
-      "effects": []
+      "effects": [
+        {
+          "kind": "stack",
+          "when": "use",
+          "to": "self",
+          "amount": 1,
+          "tag": "예제 · 신호 잔광",
+          "stackAxes": true,
+          "axisCount": 2
+        }
+      ],
+      "notes": "사용 시 신호 잔광 횟수 2를 얻습니다."
     }
-  ]
+  ],
+  "stacks": [
+    {
+      "name": "예제 · 신호 잔광",
+      "stackAxesMode": "count",
+      "classification": "positive",
+      "holdCount": 5,
+      "description": "턴 종료마다 횟수가 1 감소합니다.",
+      "effects": [
+        {
+          "kind": "remove",
+          "when": "turnEnd",
+          "to": "self",
+          "amount": 1,
+          "tag": "예제 · 신호 잔광"
+        }
+      ]
+    }
+  ],
+  "collectionCardIds": [
+    "character-guide-signal"
+  ],
+  "deck": [
+    "character-guide-signal",
+    "character-guide-signal",
+    "strike",
+    "strike",
+    "guard",
+    "guard",
+    "hold",
+    "hold",
+    "shot",
+    "rush"
+  ],
+  "mindRules": []
 }

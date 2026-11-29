@@ -4,7 +4,7 @@ import {bindBattleBoardControls} from './battle-camera.js';
 import {dialoguePages} from './dialogue-text.js';
 import {accountPanel} from './account.js';
 import {conceptToolFileFormat,effectiveCardCost} from './rules.js';
-import {blockStackDefaults,passiveCombatEvents,evadeTimings,normalizeDamageTiming,pendingDamageResources,pendingDamageTypes,damageFilterTimings,normalizeStackGrantAdjustment,stackGrantAdjustModes,stackGrantSources,stackGrantRecipients,keywordTriggerTimings,keywordTriggerTargets,maxKeywordTriggers,actionPreparationEffects} from './rules.js';
+import {blockStackDefaults,passiveCombatEvents,evadeTimings,normalizeDamageTiming,pendingDamageResources,pendingDamageTypes,damageFilterTimings,normalizeStackGrantAdjustment,normalizeStackTransfer,stackGrantAdjustModes,stackGrantSources,stackGrantRecipients,keywordTriggerTimings,keywordTriggerTargets,maxKeywordTriggers,actionPreparationEffects} from './rules.js';
 import {cardBodyKeywordTraits,cardKeywordPattern,encounterKeywordTraits,explainCardEffect} from './effect-help.js';
 import {battleVisualLimits,displacementOrigins,stackClassification} from './rules.js';
 import {gridCanAimTile,gridSize,gridValid,gridTileGroups,gridPoint,gridPaths,gridTravelCost,gridLineOfSight,gridCardInRange,gridCardHasReach,gridCardRangeLabel,gridTargetLimit,gridSplashTargets,gridShapeAt,rangeShapes,maxRangeX,maxRangeY,customRangeRadius,maxRangeRadius,gridRangeAt,collapseTargets} from './grid.js';
@@ -524,7 +524,7 @@ const effectFamilies = {
   '공격과 합':['basePower','finalPower','damage','percent','fixedDamage','pierce','piercingFixedDamage','stripShield','drainLife','lifeSteal','shieldConversion','recoil','power','focus','weaken','expose','thorns','guardBreak','riposte','shieldPower','gravePower'],
   '방어와 회복':['dodge','stackWard','healCut','hitLeech','shield','reduce','fortify','heal','healPercent','healMissing','regen','clearStatus','temporaryShield','stealShield','shieldGift','allyHeal','lethalGuard','graveToShield'],
   '이동과 위치':['push','pull','move','movement','nextMove','nextSlow','retreat','swapPosition','rootNext','provoke','evadeStep'],
-  '중첩과 정신력':['transferApplierStackCount','stack','consume','remove','perStack','doubleStack','stealStack','consumeHeal','stackDamage','poison','mind','drain','mindTransfer','cleanseStacks','shieldPerStack','recoverMindFloor','purgePoison','detonatePoison'],
+  '중첩과 정신력':['transferApplierStack','stack','consume','remove','perStack','doubleStack','stealStack','consumeHeal','stackDamage','poison','mind','drain','mindTransfer','cleanseStacks','shieldPerStack','recoverMindFloor','purgePoison','detonatePoison'],
   '손패 대가와 복제':['giveCard','replaceCard','discardAllCost','discardExactCost','copySelf','copyFixed','copyChosen'],
   '카드와 덱':['draw','discard','recover','return','exile','replay','cycle','mill','recoverDeck','reclaim','topdeck','bottomdeck','shuffleDeck','buryHand','exileGrave','drawTo','lateDraw','recycleExile']
 };
@@ -668,7 +668,7 @@ function effectSentence(e,extra=[]){
       ' '+(e.tag||'지정 중첩')+' '+consumed+' 소모'+
       (e.to==='allEnemies'&&e.consumeScope==='total'?' · '+stackConsumePriorities[e.consumePriority||'lowestHp']+' 우선':'')
     :null;
-  const stackAxisText=e.stackAxes&&['stack','consume','remove'].includes(e.kind)?(()=>{
+  const stackAxisText=e.stackAxes&&['stack','consume','remove','transferApplierStack'].includes(e.kind)?(()=>{
     const numbers=[['axisPower','위력'],['axisCount','횟수']].flatMap(([key,label])=>{
       const expr=e.numberExprs?.[key];
       const value=expr?describeValue(expr):e[key];
@@ -677,6 +677,7 @@ function effectSentence(e,extra=[]){
       const basis=stackRatioBases[e[key+'Basis']]||'중첩';
       return [label+' '+(e[key+'Tag']||e.tag||'지정 중첩')+' · '+basis+' 기준 '+value+'%'];
     });
+    if(e.kind==='transferApplierStack')return '부여자 → 보유자 · '+e.tag+' '+numbers.join(' · ');
     const action={stack:'부여',consume:'소모',remove:'제거'}[e.kind];
     return target+(e.kind==='stack'?'에게':'에게서')+' '+(e.tag||'지정 중첩')+
       (numbers.length?' '+numbers.join(' · '):'')+' '+action;
@@ -805,6 +806,7 @@ function readEffect(row){
     delete effect.axisPowerBasis;
     delete effect.axisPowerTag;
   }
+  if(effect.kind==='transferApplierStack')effect.amount=1;
   const all=effect.kind==='consume'&&effect.consumeAmount==='all';
   if(all||unnumberedEffects.includes(effect.kind))effect.amount=1;
   if(!effect.ratioBasis||effect.amountMode!=='percent')delete effect.ratioBasis;
@@ -862,7 +864,7 @@ function effectTimingAllowed(kind,when,scoped,passive,role){
 }
 function effectWorkspace(initial,{scoped=false,passive=false,stack=false,role,mindKind,onChange}){
   const kinds=mindKind?[mindKind]:stack?passiveEffectKinds.filter(kind=>!['replaceCard','giveCard'].includes(kind)):passiveEffectKinds;
-  const allows=(kind,when)=>(!mindKind||kind===mindKind)&&(when==='held'?stack&&heldStackEffectKinds.includes(kind):
+  const allows=(kind,when)=>(stack||kind!=='transferApplierStack')&&(!mindKind||kind===mindKind)&&(when==='held'?stack&&heldStackEffectKinds.includes(kind):
     (!stack||kinds.includes(kind))&&effectTimingAllowed(kind,when,scoped,passive,role?.value));
   const events=Object.fromEntries(Object.entries(timings).filter(([when])=>(passive?
     kinds.some(kind=>allows(kind,when)):
@@ -874,7 +876,7 @@ function effectWorkspace(initial,{scoped=false,passive=false,stack=false,role,mi
     (!Object.hasOwn(diceConditions,row?.condition)||diceConditionTimings.includes(when))&&
     (row?.condition!=='cardUsed'||when!=='held'&&!passiveRoundTimings.includes(when));
   return blockWorkspace({
-    events,effects,families,initial:initial.map(effect=>normalizeStackGrantAdjustment(normalizeDamageTiming(effect))),available,readEffect,
+    events,effects,families,initial:initial.map(effect=>normalizeStackTransfer(normalizeStackGrantAdjustment(normalizeDamageTiming(effect)))),available,readEffect,
     eventAvailable:when=>passive||!Object.hasOwn(evadeTimings,when)||role?.value==='evade',
     stackSelect:(value,onChange)=>searchableSelect('조건 중첩',stackSelect(value,onChange)),
     cardChoices:Object.fromEntries((passive?effectCards():[...state.defaults,...state.profile.cards]).map(card=>[card.id,card.name])),
@@ -1033,8 +1035,9 @@ function effectRow(row,refresh,scoped,passive,stack,mindKind){
   const priorityField=field('어느 적을 우선할까?',consumePriority);
   const totalHelp=note('우선 대상부터 중첩을 소모해요. ‘중첩 소모 시 → 카드 대상’ 효과는 소모한 총량을 기준으로 우선 대상에게 한 번 적용돼요.');
   const consumeFields=consuming?[field('얼마나?',consumeAmount),scopeField,priorityField,totalHelp]:[];
-  const dualAxes=['stack','consume','remove'].includes(row.kind);
-  x.axesEdited=row.stackAxes===true;
+  const transferring=row.kind==='transferApplierStack';
+  const dualAxes=transferring||['stack','consume','remove'].includes(row.kind);
+  x.axesEdited=transferring||row.stackAxes===true;
   const axesPower=input('axisPower',row.axisPower??(row.kind==='stack'&&row.amountMode!=='percent'?(row.amount??1)*(row.stackPower??1):''),'number',{min:row.kind==='stack'?0:1,max:maxStackPotency,placeholder:'비워두면 유지'});
   const axesCount=input('axisCount',row.axisCount??(!row.stackAxes?row.amount??1:''),'number',{min:1,max:maxStatusStacks,placeholder:'비워두면 유지'});
   const axisFields=el('div',undefined,{class:'stack'});
@@ -1042,7 +1045,8 @@ function effectRow(row,refresh,scoped,passive,stack,mindKind){
   for(const [control,label] of [[axesPower,'중첩 위력 합계'],[axesCount,'중첩 횟수']]){
     const key=control.name;
     const unit=select(key+'Mode',[['fixed','고정값'],['percent','비율 (%)']],row[key+'Mode']||(key==='axisCount'?row.amountMode:'')||'fixed');
-    const basis=select(key+'Basis',Object.entries(stackRatioBases),row[key+'Basis']||row.ratioBasis||'ownStackCurrent');
+    const stackBases=Object.entries(stackRatioBases).map(([key,label])=>[key,transferring?label.replace('자신의','부여자의').replace('대상의','보유자의'):label]);
+    const basis=select(key+'Basis',stackBases,row[key+'Basis']||row.ratioBasis||'ownStackCurrent');
     const basisTag=stackSelect(row[key+'Tag']||row.ratioStackTag||'',undefined,key+'Tag');
     basisTag.required=false;
     const ratioOptions=el('div',undefined,{class:'stack'});
@@ -1089,7 +1093,7 @@ function effectRow(row,refresh,scoped,passive,stack,mindKind){
   tag.append(tagHelp);
   const toOptions=mindKind||['damageFloor','mindDamageFloor','damageStasis','adjustStackGrant'].includes(row.kind)?[['self','자신']]:replace?[['self','자신'],['target','원래 대상']]:
     Object.entries(effectRecipients).map(([id,label])=>[id,(passive||['struck','hurt','clash'].includes(row.when))&&id==='target'?'전투 상대':label]);
-  const to=select('to',toOptions,row.to||'target');
+  const to=select('to',toOptions,transferring?'self':row.to||'target');
   const recipient=row.recipientKeyword||{};
   const recipientTag=stackSelect(recipient.tag||'',undefined,'recipientKeywordTag');
   const recipientScope=select('recipientKeywordScope',Object.entries(stackScanScopes),recipient.scope||'allies');
@@ -1167,7 +1171,7 @@ function effectRow(row,refresh,scoped,passive,stack,mindKind){
   const scaleAmountField=field('소비량',scaleCostAmount);
   const scaleBasisField=field('대가 체력 기준',scaleHealthBasis);
   if(isCost){when.disabled=true;condition.disabled=true;}
-  if(staged||amplify||isCost||row.kind==='replayHit'||copyEffects.includes(row.kind)||teamEffects.includes(row.kind))to.disabled=true;
+  if(transferring||staged||amplify||isCost||row.kind==='replayHit'||copyEffects.includes(row.kind)||teamEffects.includes(row.kind))to.disabled=true;
   const show=()=>{
     damageFilters.hidden=!damageFilterTimings.includes(when.value)&&when.value!=='keywordActivated';
     for(const field of [...damageFilters.children].slice(0,2))field.hidden=when.value==='keywordActivated';

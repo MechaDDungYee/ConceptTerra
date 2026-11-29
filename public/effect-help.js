@@ -6,7 +6,7 @@ const standardEffectHelp={
   hitDamageBonus:'이 카드의 각 타격이 주는 피해에 비율 보정을 적용합니다.',
   saveActionValue:'계산한 수치를 현재 행동에 기록합니다. 이후 타수에서 같은 값을 사용할 수 있습니다.',
   replaceGrantedCard:'이 카드가 손패에 들어올 때 선택한 카드로 교체합니다.',
-  transferApplierStackCount:'이 중첩을 부여한 유닛에게 지정 키워드 횟수가 충분하면, 그 유닛의 횟수를 줄이고 중첩 보유자에게 같은 횟수를 추가합니다. 위력은 이전하지 않습니다.',
+  transferApplierStack:'중첩 부여자에게서 지정 중첩을 보유자에게 이전합니다. 위력과 횟수 중 원하는 항목을 각각 정할 수 있습니다. 부여자에게 요청한 수치가 부족하면 발동하지 않습니다.',
   triggerKeyword:'보유한 키워드의 지정 이벤트에 연결한 효과를 설정된 횟수만큼 즉시 실행합니다.',
   allDamageBonus:'보유 중 적에게 가하는 체력 피해를 비율로 보정합니다. 고정 피해에도 적용됩니다.',
   mindDamageFloor:'정신 피해를 제한해 설정한 정신력을 남깁니다.',

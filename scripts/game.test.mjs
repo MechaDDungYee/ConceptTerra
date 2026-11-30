@@ -1659,6 +1659,62 @@ test('auto play can index both ends of a deck with an expression and copy a spec
   assert.deepEqual(livingForm(f).piles.exile.map(card=>card.id).sort(),[middle,exiled].sort());
 });
 
+test('auto play supports exact original targets, round picks, stack totals, formulas, and fallbacks',async()=>{
+  const cases=[
+    [{autoTarget:'same'},[], 'second'],
+    [{autoTarget:'manual'},['third','enemy'],'third'],
+    [{autoTarget:'mostStacks',autoTargetStack:'표식',autoTargetStackMetric:'power'},[],'third'],
+    [{autoTarget:'highestValue',numberExprs:{autoTargetScore:{type:'stat',stat:'targetMind'}}},[],'second'],
+    [{autoTarget:'named',autoTargetNames:'세 번째 표적, 두 번째 표적'},[],'third'],
+    [{autoTarget:'manual',autoTargetFallback:'nearest'},[], 'enemy'],
+    [{autoTarget:'nearest',autoTargetStack:'표식',autoTargetStackTest:'inside',autoTargetStackMin:3,autoTargetStackMax:3},[],'second'],
+    [{autoTarget:'manual'},[],null]
+  ];
+  for(const [settings,autoTargets,expected] of cases){
+    const f=await fixture();
+    const base={power:'0',range:'1~4',target:1,role:'normal'};
+    await f.act('card',{card:{...base,name:'자동 추격',effects:[{kind:'piercingFixedDamage',when:'use',to:'target',amount:7}]}});
+    const follow=f.state.profile.cards.find(card=>card.name==='자동 추격');
+    await f.act('card',{card:{...base,name:'추격 신호',effects:[
+      {kind:'autoPlayCard',when:'use',to:'self',cardZone:'deck',...settings}
+    ]}});
+    const signal=f.state.profile.cards.find(card=>card.name==='추격 신호');
+    await f.act('start',{solo:true,bots:0});
+    configureBattle(f,(b,self)=>{
+      Object.assign(self,{pos:16,hand:[signal.id],deck:['hold','guard','shot','draw',follow.id],mind:50});
+      Object.assign(b.units.enemy,{pos:17,hp:90,maxHp:90,mind:20,blockedRounds:3,stacks:{}});
+      b.units.second={...structuredClone(b.units.enemy),id:'second',name:'두 번째 표적',pos:18,mind:80,
+        stacks:{표식:3},stackRuns:{표식:[{count:3,power:1}]}};
+      b.units.third={...structuredClone(b.units.enemy),id:'third',name:'세 번째 표적',pos:19,mind:40,
+        stacks:{표식:1},stackRuns:{표식:[{count:1,power:9}]}};
+    });
+    await f.act('plan',{card:signal.id,targets:['second'],autoTargets});
+    await f.act('round');
+    for(const id of ['enemy','second','third'])assert.equal(
+      livingForm(f,id).hp,id===expected?83:90,JSON.stringify({settings,id,log:f.state.battle.log}));
+  }
+});
+
+test('a round pick can center an automatic area attack on an empty tile',async()=>{
+  const f=await fixture();
+  await f.act('card',{card:{name:'자동 광역',power:'0',role:'normal',target:'tile',range:'1~5',splash:{range:'1'},
+    effects:[{kind:'piercingFixedDamage',when:'use',to:'target',amount:9}]}});
+  const area=f.state.profile.cards.find(card=>card.name==='자동 광역');
+  await f.act('card',{card:{name:'광역 호출',power:'0',role:'normal',target:'self',range:'0',
+    effects:[{kind:'autoPlayCard',when:'use',to:'self',cardZone:'deck',autoTarget:'manual'}]}});
+  const source=f.state.profile.cards.find(card=>card.name==='광역 호출');
+  await f.act('start',{solo:true,bots:0});
+  configureBattle(f,(b,self)=>{
+    Object.assign(self,{pos:16,hand:[source.id],deck:['hold','guard','shot','draw',area.id],mind:50});
+    Object.assign(b.units.enemy,{pos:17,hp:90,maxHp:90,blockedRounds:3});
+    b.units.close={...structuredClone(b.units.enemy),id:'close',name:'중심 칸 옆',pos:21};
+  });
+  await f.act('plan',{cards:[{card:source.id}],autoTargetTile:20});
+  await f.act('round');
+  assert.equal(livingForm(f,'enemy').hp,90);
+  assert.equal(livingForm(f,'close').hp,81);
+});
+
 test('action payment conditions and effects share the action budget without charging for missing cards',async()=>{
   const f=await fixture();
   const card={name:'행동력 분기',power:'0',role:'normal',range:'0',target:'self',effects:[

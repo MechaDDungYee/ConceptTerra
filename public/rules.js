@@ -36,7 +36,17 @@ export const cardReferenceFields=['copyId','replacementId','givenCardId','condit
 export const cardSelectionZones={hand:'손패',auxHand:'보조 손패',deck:'덱',grave:'묘지',exile:'제외',paperExiled:'찢긴 카드',field:'발동 중인 카드',library:'카드 보관함',any:'전투 내 모든 구역'};
 export const cardSelectionOrders={front:'앞 / 위에서',back:'뒤 / 아래에서',random:'무작위'};
 export const cardSelectionFilters={any:'모든 카드',specific:'지정 카드',named:'정확한 카드명'};
-export const autoCardTargets={event:'이벤트 상대 우선',nearest:'가까운 대상부터',farthest:'먼 대상부터',lowestHp:'체력이 낮은 대상부터',highestHp:'체력이 높은 대상부터',random:'무작위'};
+export const autoCardTargets={
+  event:'이벤트 상대 우선',same:'원래 카드와 같은 대상만',eventOnly:'이벤트 상대만',manual:'행동 확정 시 직접 지정',
+  named:'유닛 이름 직접 지정',nearest:'사거리 안에서 가까운 대상부터',farthest:'먼 대상부터',random:'사거리 안에서 무작위',
+  lowestHp:'현재 체력이 낮은 대상부터',highestHp:'현재 체력이 높은 대상부터',
+  lowestRatio:'체력 비율이 낮은 대상부터',highestRatio:'체력 비율이 높은 대상부터',
+  lowestMind:'정신력이 낮은 대상부터',highestMind:'정신력이 높은 대상부터',
+  mostStacks:'지정 중첩이 많은 대상부터',fewestStacks:'지정 중첩이 적은 대상부터',
+  highestValue:'연산 결과가 큰 대상부터',lowestValue:'연산 결과가 작은 대상부터'
+};
+export const autoCardTargetSides={card:'카드가 허용하는 모든 대상',enemy:'적만',ally:'자신을 포함한 아군만',otherAlly:'자신을 제외한 아군만',self:'자신만'};
+export const autoCardTargetFallbacks={skip:'발동 건너뜀',...Object.fromEntries(['event','same','nearest','random','highestHp'].map(key=>[key,autoCardTargets[key]]))};
 export const autoCardCosts={free:'행동력 소모 없음',normal:'카드의 일반 행동력 대가',custom:'지정한 행동력 소모'};
 export const cardTagRules={소멸:'사용이 끝나면 제외됩니다.',하루살이:'사용이 끝나거나 라운드 종료까지 손패에 남으면 묘지로 갑니다.'};
 export const maxCardTags=12;
@@ -269,7 +279,10 @@ export const effectSettings = {
     discountRounds:['유지 라운드 (0은 전투 종료까지)',2,0,maxStatusRounds],
     discountUses:['적용 횟수 (0은 횟수 제한 없음)',1,0,99]
   },
-  autoPlayCard:{cardIndex:['몇 번째 카드 (0이면 건너뜀)',1,0,999],autoActionCost:['소모할 행동력',1,0,maxActions]},
+  autoPlayCard:{cardIndex:['몇 번째 카드 (0이면 건너뜀)',1,0,999],autoActionCost:['소모할 행동력',1,0,maxActions],
+    autoTargetCount:['최대 자동 대상 수 (0은 카드 기본값)',0,0,64],
+    autoTargetScore:['대상별 우선순위 연산값',0,-10000,10000],
+    autoTargetStackMin:['중첩 최소값',1,0,9999],autoTargetStackMax:['중첩 최대값',9999,0,9999]},
   changeCardTags:{cardIndex:['몇 번째 카드 (0이면 건너뜀)',1,0,999]},
   hitUnstoppable:{selectedHit:['적용할 타수 (0이면 전체)',0,0,8]},
   breakHit:{selectedHit:['파괴할 타수 (0이면 첫 번째 남은 타수)',0,0,8]},
@@ -1045,7 +1058,7 @@ export function effectCardReferences(effect){
 
 export function effectStackNames(effect){
   const names=new Set([effect.tag,effect.conditionStackTag,effect.recipientKeyword?.tag,
-    effect.axisPowerTag,effect.axisCountTag,effect.moveTag,effect.ratioStackTag].filter(Boolean));
+    effect.axisPowerTag,effect.axisCountTag,effect.moveTag,effect.autoTargetStack,effect.ratioStackTag].filter(Boolean));
   const expression=node=>{
     if(node?.type==='stackValue')names.add(node.tag);
     else if(node?.type==='math')flowMathTerms(node).forEach(expression);

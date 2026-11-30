@@ -9,6 +9,7 @@ import {conceptToolFileFormat,effectiveCardCost} from './rules.js';
 import {blockStackDefaults,passiveCombatEvents,evadeTimings,normalizeDamageTiming,pendingDamageResources,pendingDamageTypes,damageFilterTimings,normalizeStackGrantAdjustment,normalizeStackTransfer,stackGrantAdjustModes,stackGrantSources,stackGrantRecipients,keywordTriggerTimings,keywordTriggerTargets,maxKeywordTriggers,actionPreparationEffects} from './rules.js';
 import {cardBodyKeywordTraits,cardKeywordPattern,encounterKeywordTraits,explainCardEffect} from './effect-help.js';
 import {cardSelectionZones,cardSelectionOrders,cardSelectionFilters,autoCardTargets,autoCardCosts,cardTagRules,parseCardTags} from './rules.js';
+import {autoCardTargetSides,autoCardTargetFallbacks} from './rules.js';
 import {mindDiscountModes,mindDiscountScopes} from './rules.js';
 import {battleVisualLimits,displacementOrigins,stackClassification} from './rules.js';
 import {gridCanAimTile,gridSize,gridValid,gridTileGroups,gridPoint,gridPaths,gridTravelCost,gridLineOfSight,gridCardInRange,gridCardHasReach,gridCardRangeLabel,gridTargetLimit,gridSplashTargets,gridShapeAt,rangeShapes,maxRangeX,maxRangeY,customRangeRadius,maxRangeRadius,gridRangeAt,collapseTargets} from './grid.js';
@@ -642,7 +643,8 @@ function effectSentence(e,extra=[]){
     const selected=[target+'의 '+(cardSelectionZones[e.cardZone]||'손패'),named,e.selectedCardTag&&'태그 '+e.selectedCardTag,order].filter(Boolean).join(' · ');
     if(e.kind==='changeCardTags')return selected+' · '+(e.changedCardTags||[]).join(', ')+' '+(e.cardTagMode==='remove'?'제거':'부여');
     const cost=e.numberExprs?.autoActionCost?describeValue(e.numberExprs.autoActionCost):e.autoActionCost??1;
-    return selected+' · '+(e.autoSource==='copy'?'사본 ':'')+'자동 발동 · '+(e.autoCost==='custom'?'행동력 '+cost+' 소모':autoCardCosts[e.autoCost||'free']);
+    const aim=[autoCardTargets[e.autoTarget||'event'],e.autoTargetNames,e.autoTargetStack].filter(Boolean).join(' · ');
+    return selected+' · '+(e.autoSource==='copy'?'사본 ':'')+'자동 발동 · '+aim+' · '+(e.autoCost==='custom'?'행동력 '+cost+' 소모':autoCardCosts[e.autoCost||'free']);
   }
   if(e.kind==='saveDamageRecord'&&e.damageRead){
     const from={self:'자신',target:'현재 카드 대상',recipient:'효과를 받을 유닛'}[e.damageFrom]||'자신';
@@ -1204,12 +1206,41 @@ function effectRow(row,refresh,scoped,passive,stack,mindKind){
       field('카드 조건',filter),fixedLabel,nameLabel,
       field('필수 태그',input('selectedCardTag',row.selectedCardTag||'','text',{maxlength:24,placeholder:'비우면 태그 제한 없음'})),
       field('순번 방향',select('cardOrder',Object.entries(cardSelectionOrders),row.cardOrder||'front')));
-    if(row.kind==='autoPlayCard')cardSelectionFields.push(
-      field('원본 처리',select('autoSource',[['move','원본 카드 사용'],['copy','사본 사용 · 원본 유지']],row.autoSource||'move')),
-      field('자동 전투 대상',select('autoTarget',Object.entries(autoCardTargets),row.autoTarget||'event')),
-      field('행동력 대가',select('autoCost',Object.entries(autoCardCosts),row.autoCost||'free')),
-      field('행동력을 낼 유닛',select('autoPayer',[['owner','발동할 카드의 주인'],['self','이 효과의 시전자']],row.autoPayer||'owner')),
-      note('보관함과 발동 중인 카드는 사본으로 사용해요. 행동력이 부족하거나 유효한 대상이 없으면 건너뛰어요.'));
+    if(row.kind==='autoPlayCard'){
+      const target=select('autoTarget',Object.entries(autoCardTargets),row.autoTarget||'event');
+      const stackTest=select('autoTargetStackTest',Object.entries(instantMoveStackTests),row.autoTargetStackTest||'any');
+      const unitNames=input('autoTargetNames',row.autoTargetNames||'','text',{maxlength:360,placeholder:'이름을 쉼표로 구분'});
+      const namesField=field('유닛 이름 · 적은 순서로 우선',unitNames);
+      const stackName=stackSelect(row.autoTargetStack||'',undefined,'autoTargetStack');
+      const stackField=searchableSelect('기준 중첩',stackName);
+      const metricField=field('중첩 비교 기준',select('autoTargetStackMetric',Object.entries(instantMoveStackMetrics),row.autoTargetStackMetric||'count'));
+      const numericFields=Object.fromEntries(settings.splice(2).map(label=>[label.querySelector('input').name,label]));
+      const wrap=key=>{const node=el('div');node.append(numericFields[key]);return node;};
+      const score=wrap('autoTargetScore'),minimum=wrap('autoTargetStackMin'),maximum=wrap('autoTargetStackMax');
+      const hint=note('연산의 ‘대상’은 순위를 계산 중인 후보예요. 예를 들어 대상 정신력과 중첩의 합을 비교할 수 있어요.');
+      const manualHint=note('전투의 ‘자동 발동 대상 직접 지정’에서 유닛이나 중심 칸을 고른 다음 행동을 확정하세요.');
+      const options=el('fieldset',undefined,{class:'effect-block'});
+      options.append(el('legend','자동 전투 대상'),field('대상 선택 방식',target),namesField,manualHint,
+        field('대상 범위 필터',select('autoTargetSide',Object.entries(autoCardTargetSides),row.autoTargetSide||'card')),
+        field('조건에 맞는 대상이 없을 때',select('autoTargetFallback',Object.entries(autoCardTargetFallbacks),row.autoTargetFallback||'skip')),
+        wrap('autoTargetCount'),score,hint,field('대상 중첩 필터',stackTest),stackField,metricField,minimum,maximum);
+      function syncTarget(){
+        const useStack=stackTest.value!=='any'||['mostStacks','fewestStacks'].includes(target.value);
+        namesField.hidden=!(unitNames.required=target.value==='named');
+        stackField.hidden=metricField.hidden=!(stackName.required=useStack);
+        minimum.hidden=maximum.hidden=!['inside','outside'].includes(stackTest.value);
+        score.hidden=hint.hidden=!['highestValue','lowestValue'].includes(target.value);
+        manualHint.hidden=target.value!=='manual';
+      }
+      target.addEventListener('change',syncTarget);
+      stackTest.addEventListener('change',syncTarget);
+      syncTarget();
+      cardSelectionFields.push(
+        field('원본 처리',select('autoSource',[['move','원본 카드 사용'],['copy','사본 사용 · 원본 유지']],row.autoSource||'move')),
+        options,field('행동력 대가',select('autoCost',Object.entries(autoCardCosts),row.autoCost||'free')),
+        field('행동력을 낼 유닛',select('autoPayer',[['owner','발동할 카드의 주인'],['self','이 효과의 시전자']],row.autoPayer||'owner')),
+        note('보관함과 발동 중인 카드는 사본으로 사용해요. 행동력이 부족하거나 유효한 대상이 없으면 건너뛰어요.'));
+    }
     else cardSelectionFields.push(
       field('태그 처리',select('cardTagMode',[['add','태그 부여'],['remove','태그 제거']],row.cardTagMode||'add')),
       field('태그 이름',input('changedCardTags',(row.changedCardTags||[]).join(', '),'text',{required:true,maxlength:300,placeholder:'소멸, 하루살이, 사용자 태그'})));
@@ -3585,6 +3616,8 @@ function battlePanel(){
   const draftKey=b.round+':'+self.id+(collapsed?':collapsed':crisis?':crisis':'');
   if(!battleDraft||battleDraft.key!==draftKey){
     battleDraft={key:draftKey,card:planned?.card??(planned?'':null),targetTile:planned?.targetTile??null,pos:planned?.pos??self.pos,targets:planned?.targets??[],clash:!!planned?.clash,stance:planned?.stance||(planned?.clash?'clash':'unopposed'),copyId:planned?.copyId||'',vow:planned?.vow||self.crisisVow||''};
+    battleDraft.autoTargets=[...(planned?.autoTargets||[])];
+    battleDraft.autoTargetTile=planned?.autoTargetTile??null;
   }
   const editable=!self.ready;
   const actionLimit=self.actionLimit??baseActions;
@@ -3709,18 +3742,60 @@ function battlePanel(){
   if(collapsed)vowInfo.textContent='붕괴 · 카드와 이동 위치를 선택할 수 있어요. 공격 표적은 피아 구분 없이 사거리 내에서 가까운 순서로 결정돼요.';
   vow.onchange=()=>{draft.vow=vow.value;refresh();};
   const commit=button('행동 확정',()=>{
-    if(!commit.disabled)send('plan',{vow:draft.vow,cards:slotChoices().filter(slot=>slot.card),pos:draft.pos});
+    if(!commit.disabled)send('plan',{vow:draft.vow,cards:slotChoices().filter(slot=>slot.card),pos:draft.pos,
+      autoTargets:draft.autoTargets,autoTargetTile:draft.autoTargetTile});
   },true);
+  const direct=el('details',undefined,{class:'battle-selection battle-auto-targets'});
+  const directList=el('div',undefined,{class:'row'});
+  const directUnits=b.units.filter(unit=>unit.hp>0);
+  const addTarget=select(undefined,[['','고르기'],...directUnits.map(unit=>[unit.id,unit.name])],'');
+  const tileOptions=Array.from({length:gridSize},(_,tile)=>{
+    const {x,y}=gridPoint(tile);
+    return [tile,String.fromCharCode(65+x)+(y+1)];
+  }).filter(([tile])=>!b.walls.includes(tile));
+  const directTile=select(undefined,[['','고르기'],...tileOptions],draft.autoTargetTile??'');
+  directTile.disabled=!editable;
+  directTile.onchange=()=>{draft.autoTargetTile=directTile.value===''?null:Number(directTile.value);};
+  const refreshDirect=()=>{
+    const ids=draft.autoTargets||[];
+    directList.replaceChildren(...ids.map((id,index)=>{
+      const label=(index+1)+'. '+(directUnits.find(unit=>unit.id===id)?.name||'대상');
+      if(!editable)return el('span',label);
+      const remove=button(label+' 삭제',()=>{
+        draft.autoTargets=ids.filter(selected=>selected!==id);
+        refreshDirect();
+        addTarget.focus();
+      });
+      return remove;
+    }));
+    for(const option of addTarget.options)option.disabled=ids.includes(option.value);
+    addTarget.disabled=!editable||ids.length>=8;
+  };
+  addTarget.onchange=()=>{
+    if(!addTarget.value)return;
+    draft.autoTargets=[...(draft.autoTargets||[]),addTarget.value];
+    addTarget.value='';
+    refreshDirect();
+  };
+  direct.open=!!(draft.autoTargets?.length||draft.autoTargetTile!=null);
+  direct.append(el('summary','자동 발동 대상 직접 지정'),
+    note('직접 지정 방식으로 설정한 효과에만 적용돼요. 유닛은 추가한 순서대로 시도합니다.'),
+    field('자동 발동 대상 추가',addTarget),directList,field('자동 발동 광역 중심 칸',directTile));
+  refreshDirect();
   const cancel=button('선택 초기화',()=>{
     draft.slots=Array.from({length:slotCount},()=>actionFields());
     Object.assign(draft,actionFields({card:actionLimit||freeActions?null:''}),{slot:0,pos:self.pos});
+    draft.autoTargets=[];
+    draft.autoTargetTile=null;
+    directTile.value='';
+    refreshDirect();
     moveMode=false;
     refresh();
   });
   setup.append(moveInfo,tileMode,clashLabel,foeIntentLabel,copyLabel);
   if(crisis)setup.prepend(vowLabel);
   const planning=el('div',undefined,{class:'battle-planning-controls'});
-  planning.append(queue,setup);
+  planning.append(queue,setup,direct);
   dock.insertBefore(planning,footer);
   dock.insertBefore(hand,footer);
   if(editable)controls.prepend(cancel,commit);

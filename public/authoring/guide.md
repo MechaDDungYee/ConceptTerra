@@ -75,9 +75,14 @@
 | 방향과 순번 | 조건에 맞는 카드만 모은 뒤 `cardOrder`에 따라 `cardIndex`로 한 장을 선택합니다. `front`의 1은 손패의 맨 앞, 덱의 다음 드로우, 묘지·제외·찢긴 구역의 가장 최근 카드입니다. `back`의 1은 그 반대입니다. `random`은 후보 중 무작위 한 장을 선택합니다. |
 | 순번 연산 | `numberExprs.cardIndex`에 수식을 연결합니다. 예를 들어 `{"type":"math","op":"min","terms":[{"type":"number","value":2},{"type":"stat","stat":"selfDeck"}]}`는 덱에 두 장 이상이면 2, 한 장이면 1을 반환합니다. 0이거나 해당 순번이 비어 있으면 건너뜁니다. |
 | 원본과 사본 | `autoSource:"move"`는 원본을 구역에서 꺼내 사용합니다. `"copy"`는 원본을 두고 임시 사본을 발동합니다. 발동 중인 카드, 보관함 카드, 보조 손패의 가상 슬롯은 사본으로 발동합니다. `any` 검색은 보관함을 제외합니다. |
-| 자동 전투 대상 `autoTarget` | 이벤트 상대 우선 `event`, 가까운 순 `nearest`, 먼 순 `farthest`, 현재 체력 낮은 순 `lowestHp`, 높은 순 `highestHp`, 무작위 `random`. 카드의 대상·사거리·상태 규칙을 먼저 확인합니다. |
+| 자동 전투 대상 `autoTarget` | 이벤트 상대 우선 `event`, 이벤트 상대만 `eventOnly`, 원래 카드의 대상만 `same`, 행동 확정 시 직접 지정 `manual`, 유닛 이름 지정 `named`, 거리순, 무작위, 현재 체력·체력 비율·정신력순, 중첩순, 연산 결과순을 고를 수 있습니다. 전체 값은 규칙 목록 JSON의 `autoCardTargets`에서 확인하세요. |
 
 `any`의 앞쪽 순서는 손패 → 보조 손패 → 덱 → 묘지 → 제외 → 찢긴 카드 → 발동 중인 카드입니다. 태그나 이름으로 필터를 걸면 순번은 필터를 통과한 카드만 셉니다. 예를 들어 **덱 맨 아래의 출혈 태그 카드**는 `cardZone:"deck", cardOrder:"back", cardIndex:1, selectedCardTag:"출혈"`입니다.
+
+- 사거리와 카드의 대상 규칙을 통과한 후보 중에서 고릅니다. `autoTargetSide`로 피아 범위를 좁히고, `autoTargetFallback`으로 후보가 없을 때 사용할 방식을 정할 수 있습니다. 기본값은 발동 건너뜀입니다.
+- `mostStacks`와 `fewestStacks`는 `autoTargetStack`의 중첩을 비교합니다. `autoTargetStackMetric`은 `count` 또는 `power`입니다. `autoTargetStackTest`로 중첩 보유 여부나 수치 구간을 필터로 쓸 수도 있습니다.
+- `highestValue`와 `lowestValue`는 `numberExprs.autoTargetScore`의 수식을 후보마다 계산합니다. 이 수식의 **대상**은 현재 순위를 계산하는 후보입니다. `autoTargetCount`로 카드가 고를 최대 대상 수를 더 줄일 수 있습니다. 0은 카드 기본값입니다.
+- `named`에는 `autoTargetNames`에 정확한 유닛 이름을 쉼표로 구분해 적습니다. `manual`은 전투에서 **자동 발동 대상 직접 지정**을 열어 유닛을 순서대로 고르거나 광역 중심 칸을 지정한 뒤 행동을 확정합니다. 광역 중심 칸은 칸 지정 카드에 쓰이며, 광역 카드의 부 대상은 카드의 범위 규칙으로 결정됩니다.
 
 #### 행동력 쓰기
 

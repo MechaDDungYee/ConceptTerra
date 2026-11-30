@@ -2,6 +2,7 @@ import {gridCanAimTile,gridIndex,gridValid, gridSize, gridTileGroups, gridDistan
 import {displacementOrigins} from '../public/rules.js';
 import {cardSelectionZones,cardSelectionOrders,cardSelectionFilters,autoCardTargets,autoCardCosts,maxCardTags,parseCardTags} from '../public/rules.js';
 import {mindDiscountModes,mindDiscountScopes,baseCardMindCost,discountMindCost} from '../public/rules.js';
+import {autoCardTargetSides,autoCardTargetFallbacks} from '../public/rules.js';
 import {battleVisualLimits} from '../public/rules.js';
 import {conceptToolFileFormat} from '../public/rules.js';
 import {canonicalActivityLocation,stackFileFormat} from '../public/rules.js';
@@ -192,8 +193,11 @@ function gameCardSelectionSettings(row,id,owned){
   const choices={cardZone:cardSelectionZones,cardOrder:cardSelectionOrders,cardFilter:cardSelectionFilters};
   const settings={cardZone:'hand',cardOrder:'front',cardFilter:'any'};
   if(row.kind==='autoPlayCard'){
-    Object.assign(choices,{autoTarget:autoCardTargets,autoCost:autoCardCosts,autoSource:{move:true,copy:true},autoPayer:{owner:true,self:true}});
-    Object.assign(settings,{autoTarget:'event',autoCost:'free',autoSource:'move',autoPayer:'owner'});
+    Object.assign(choices,{autoTarget:autoCardTargets,autoTargetSide:autoCardTargetSides,autoTargetFallback:autoCardTargetFallbacks,
+      autoTargetStackMetric:instantMoveStackMetrics,autoTargetStackTest:instantMoveStackTests,
+      autoCost:autoCardCosts,autoSource:{move:true,copy:true},autoPayer:{owner:true,self:true}});
+    Object.assign(settings,{autoTarget:'event',autoTargetSide:'card',autoTargetFallback:'skip',autoTargetStackMetric:'count',
+      autoTargetStackTest:'any',autoCost:'free',autoSource:'move',autoPayer:'owner'});
   }else{
     choices.cardTagMode={add:true,remove:true};
     settings.cardTagMode='add';
@@ -203,6 +207,18 @@ function gameCardSelectionSettings(row,id,owned){
   for(const [key,options] of Object.entries(choices)){
     settings[key]=row[key]??settings[key];
     if(!Object.hasOwn(options,settings[key]))gameFail('카드 선택 옵션을 확인하세요.');
+  }
+  if(row.kind==='autoPlayCard'){
+    if(settings.autoTarget==='named'){
+      const names=gameText(row.autoTargetNames,360).split(/[,，\n]/).map(name=>name.trim().normalize('NFKC')).filter(Boolean);
+      if(!names.length||names.length>12||names.some(name=>name.length>80))gameFail('자동 발동 대상의 이름을 확인하세요.');
+      settings.autoTargetNames=[...new Set(names)].join(', ');
+    }
+    if(['mostStacks','fewestStacks'].includes(settings.autoTarget)||settings.autoTargetStackTest!=='any'){
+      const name=gameText(row.autoTargetStack,maxStackNameLength);
+      if(!name||Object.hasOwn(Object.prototype,name))gameFail('자동 발동 대상의 기준 중첩을 선택하세요.');
+      settings.autoTargetStack=name;
+    }
   }
   if(settings.cardFilter==='specific'){
     if(!row.selectedCardId||row.selectedCardId!==id&&!owned.some(card=>card.id===row.selectedCardId))gameFail('선택할 카드를 지정하세요.');
@@ -465,6 +481,9 @@ function gameCard(input,id=gameId(),owned=[],passive=false,stack=false) {
       if(!gameInt(value,min,max))gameFail(label+' 값은 '+min+'~'+max+'로 설정하세요.');
       settings[key]=value;
     }
+    if(row.kind==='autoPlayCard'&&['inside','outside'].includes(settings.autoTargetStackTest)&&
+      !row.numberExprs?.autoTargetStackMin&&!row.numberExprs?.autoTargetStackMax&&settings.autoTargetStackMin>settings.autoTargetStackMax)
+      gameFail('자동 발동 대상의 중첩 최소값은 최대값을 넘을 수 없어요.');
     if(row.kind==='replaceGrantedCard'){
       if(!owned.some(card=>card.id===row.replacementId)||row.replacementId===id)gameFail('대신 받을 카드를 선택하세요.');
       settings.replacementId=row.replacementId;
@@ -637,6 +656,7 @@ function gamePassives(b,actor,when,target,source){
       brokeShield:source.brokeShield,diceRolls:source.diceRolls,clashDifference:source.clashDifference,
       actionCard:source.actionCard||source.card,zoneEvent:source.zoneEvent,hitIndex:source.hitIndex,hitRolls:source.hitRolls,rawHitRolls:source.rawHitRolls,totalDamage:source.totalDamage,
       paidHealth:source.paidHealth,paidMind:source.paidMind,mindPaymentSucceeded:source.mindPaymentSucceeded,discarded:source.discarded,
+      originalTargets:source.originalTargets||source.targets,targetTile:source.targetTile,
       totalDamageUsed:(source.totalDamageUsed??=new Set()),actionGroups:source.actionGroups||gameActionGroups(b,source)});
     if(when==='hit')gameTriggerHit(b,ctx,target);
     else gameTriggers(b,ctx,when,target);
@@ -4685,14 +4705,20 @@ function gameSelect(b,u,input) {
   return {card:cardId,...(crisis?{vow}:{}),pos:goal,targets,clash,stance:intercept?'intercept':clash?'clash':'unopposed',...(intercept?{intercept:true}:{}),...(clash&&intent.id?{foeIntent:intent.id}:{}),...(typeof input.actionLink==='string'&&input.actionLink.length<=100?{actionLink:input.actionLink}:{}),...(copyId?{copyId}:{})};
 }
 function gameSelectTurn(b,u,input){
-  if(!Object.hasOwn(input,'cards'))return gameSelect(b,u,input);
+  const autoTargets=input.autoTargets??[];
+  const autoTargetTile=input.autoTargetTile;
+  if(!Array.isArray(autoTargets)||autoTargets.length>8||autoTargets.some(id=>typeof id!=='string'||!gameAlive(b.units[id]))||
+    autoTargetTile!=null&&(!gridValid(autoTargetTile)||gameBattleWalls(b).includes(autoTargetTile)))
+    gameFail('자동 발동에 직접 지정한 대상이나 칸을 확인하세요.');
+  const direct={...(autoTargets.length?{autoTargets:[...new Set(autoTargets)]}:{}),...(autoTargetTile==null?{}:{autoTargetTile})};
+  if(!Object.hasOwn(input,'cards'))return {...gameSelect(b,u,input),...direct};
   const {cards,pos,vow}=input;
   if(!Array.isArray(cards)||cards.length>maxActions+1||gamePaidActions(u,cards.filter(Boolean))>gameActionsLeft(u))gameFail('이번 턴 행동량까지만 카드를 예약할 수 있어요.');
   if(cards.some(card=>!card||typeof card.card!=='string'||!card.card))gameFail('예약할 카드를 확인하세요.');
   const clashes=cards.filter(card=>card.clash===true||['clash','intercept'].includes(card.stance));
   const clashTargets=new Set(clashes.map(card=>gameIsRail(b)?card.foeIntent:'enemy'));
   if(clashes.length!==clashTargets.size)gameFail('예고 공격 하나에는 카드 한 장만 합을 걸 수 있어요.');
-  if(!cards.length)return gameSelect(b,u,{pos,vow});
+  if(!cards.length)return {...gameSelect(b,u,{pos,vow}),...direct};
   const hand=[...u.hand], auxiliary=gameAuxHand(u);
   const draft={...u,hand,sealedHighest:u.sealedHighest?{...u.sealedHighest}:undefined};
   const chosen=cards.map(choice=>{
@@ -4706,7 +4732,7 @@ function gameSelectTurn(b,u,input){
     }
     return plan;
   });
-  return {...chosen[0],cards:chosen};
+  return {...chosen[0],cards:chosen,...direct};
 }
 function gameBotPlan(b,u,allowClash=true) {
   const enemy=b.units.enemy;
@@ -5652,6 +5678,7 @@ function gameApplyVisibleEffect(b,ctx,when,target,depth,effect,u,applied,consume
   if(effect.numberExprs){
     effect={...effect};
     for(const [key,expr] of Object.entries(effect.numberExprs)){
+      if(effect.kind==='autoPlayCard'&&key==='autoTargetScore')continue;
       const bounds=effectNumberBounds(effect.kind,key,effect.hitIndex,cardHitPowers(ctx.card).length,Object.hasOwn(diceConditions,effect.condition));
       const percentMode={healCap:effect.capMode,mindAmount:effect.mindMode,mindCap:effect.mindCapMode,axisPower:effect.axisPowerMode,axisCount:effect.axisCountMode}[key]==='percent';
       const evaluated=percentMode&&expr.type==='percent'?expr.value:gameFlowValue(b,ctx,effect.kind==='adjustStackGrant'&&target?target:u,expr,effect.hitIndex);
@@ -7030,6 +7057,71 @@ function gameReplacement(b,u,original,plan,moved,originalTargets){
     }
   }
 }
+function gameAutomaticTargets(b,ctx,unit,card,effect,eventTarget){
+  if(['counter','evade'].includes(card.role))return {targets:[unit],tile:null};
+  if(card.target==='self'&&card.role!=='guard')return {targets:unit.collapsed?[unit]:gameAllowedTargets(b,unit,card),tile:null};
+  const guard=card.role==='guard',tileCard=card.target==='tile';
+  const validTile=tile=>gridValid(tile)&&!gameBattleWalls(b).includes(tile)&&gridCardInRange(card,unit.pos,tile);
+  const stackValue=target=>effect.autoTargetStackMetric==='power'?stackPotency(target,effect.autoTargetStack):target.stacks?.[effect.autoTargetStack]||0;
+  const test=effect.autoTargetStackTest||'any',side=effect.autoTargetSide||'card';
+  const filter=target=>{
+    if(side==='self'&&target!==unit||side==='enemy'&&target.enemy===unit.enemy||
+      ['ally','otherAlly'].includes(side)&&target.enemy!==unit.enemy||side==='otherAlly'&&target===unit)return false;
+    if(test==='any')return true;
+    const value=stackValue(target);
+    const inside=value>=effect.autoTargetStackMin&&value<=effect.autoTargetStackMax;
+    return test==='present'?value>0:test==='absent'?value===0:test==='inside'?inside:!inside;
+  };
+  const tileGroups=tile=>gameGroupUnits(gameTileGroups(b,card,unit,tile));
+  const all=Object.values(b.units);
+  const allowed=guard?all.filter(target=>target!==unit&&target.enemy===unit.enemy&&gameAlive(target)&&gameReach(b,card,unit,target)):
+    tileCard?all.filter(target=>gameAlive(target)&&validTile(target.pos)&&tileGroups(target.pos).includes(target)):
+    unit.collapsed?collapseTargets({...card,target:'area'},unit,all,gameBattleWalls(b)):gameAllowedTargets(b,unit,card);
+  const candidates=allowed.filter(filter);
+  const originals=ctx.originalTargets||ctx.targets||[];
+  const plan=b.plans?.[ctx.actor.id];
+  const fromEvent=eventTarget||originals[0];
+  const distance=target=>gameDistance(unit,target);
+  const tie=(a,c)=>distance(a)-distance(c)||a.pos-c.pos;
+  const names=(effect.autoTargetNames||'').split(', ');
+  const nameIndex=target=>names.indexOf(target.name.normalize('NFKC'));
+  const scoreExpr=effect.numberExprs?.autoTargetScore;
+  const limit=guard?1:gridTargetLimit(card)||Infinity;
+  const count=Math.min(limit,effect.autoTargetCount||Infinity);
+  function choose(mode){
+    let picks;
+    if(mode==='same')picks=originals.filter(target=>candidates.includes(target));
+    else if(mode==='eventOnly')picks=candidates.includes(eventTarget)?[eventTarget]:[];
+    else if(mode==='manual')picks=(plan?.autoTargets||[]).map(id=>b.units[id]).filter(target=>candidates.includes(target));
+    else if(mode==='named')picks=candidates.filter(target=>nameIndex(target)>=0).sort((a,c)=>nameIndex(a)-nameIndex(c)||tie(a,c));
+    else if(mode==='random')picks=gameShuffle(candidates);
+    else{
+      const formula=target=>scoreExpr?gameFlowValue(b,ctx,target,scoreExpr,effect.hitIndex):effect.autoTargetScore||0;
+      const scorers={event:target=>target===fromEvent?-1:0,nearest:distance,farthest:target=>-distance(target),
+        lowestHp:target=>target.hp,highestHp:target=>-target.hp,lowestRatio:target=>target.hp/target.maxHp,
+        highestRatio:target=>-target.hp/target.maxHp,lowestMind:target=>target.mind??0,highestMind:target=>-(target.mind??0),
+        mostStacks:target=>-stackValue(target),fewestStacks:stackValue,highestValue:target=>-formula(target),lowestValue:formula};
+      const score=scorers[mode]||scorers.event;
+      picks=candidates.map(target=>({target,value:score(target)})).sort((a,c)=>a.value-c.value||tie(a.target,c.target)).map(entry=>entry.target);
+      if(guard&&mode==='event')picks=picks.filter(target=>target===fromEvent);
+    }
+    if(!tileCard)return {targets:picks.slice(0,count),tile:null};
+    const selected=mode==='manual'?plan?.autoTargetTile:mode==='same'?ctx.targetTile:
+      mode==='event'||mode==='eventOnly'?(mode==='event'?fromEvent:eventTarget)?.pos:null;
+    const selectedUnit=mode==='event'?fromEvent:eventTarget;
+    if(validTile(selected)&&(test==='any'&&side==='card'||tileGroups(selected).some(filter))&&
+      (mode!=='eventOnly'&&mode!=='event'||candidates.includes(selectedUnit)||mode==='event'&&test==='any'&&side==='card'))
+      return {targets:[],tile:selected};
+    const strict=['same','eventOnly','manual','named'].includes(mode);
+    return {targets:[],tile:picks[0]?.pos??(!strict&&test==='any'&&side==='card'?gameChooseTile(b,card,unit):null)};
+  }
+  const mode=effect.autoTarget||'event';
+  const first=choose(mode);
+  if(first.targets.length||first.tile!=null)return first;
+  const fallback=effect.autoTargetFallback;
+  if(fallback&&fallback!=='skip'&&fallback!==mode)return choose(fallback);
+  return first;
+}
 function gameAutomaticPlan(b,ctx,unit,selection,effect,eventTarget){
   const {zone,id,virtual}=selection;
   const card=gameCombatCard(selection.card);
@@ -7041,25 +7133,14 @@ function gameAutomaticPlan(b,ctx,unit,selection,effect,eventTarget){
   const key=unit.id+':'+(card.tagOrigin||card.id);
   if(chain?.size>=12||chain?.has(key)||(!copy&&b.activeCards?.some(ctx=>ctx.actor===unit&&ctx.originId===id&&ctx.temporary)))return;
   if(b.automaticCardUses>=64)return;
-  const targets=card.target==='tile'?[]:unit.collapsed?
-    collapseTargets(card,unit,Object.values(b.units),gameBattleWalls(b)):gameAllowedTargets(b,unit,card);
-  const distance=target=>gameDistance(unit,target);
-  const fromEvent=eventTarget||ctx.targets[0];
-  const order=effect.autoTarget;
-  if(order==='random')targets.splice(0,targets.length,...gameShuffle(targets));
-  else targets.sort((a,c)=>order==='farthest'?distance(c)-distance(a):
-    order==='lowestHp'?a.hp-c.hp:order==='highestHp'?c.hp-a.hp:
-    order==='event'&&(a===fromEvent||c===fromEvent)?Number(c===fromEvent)-Number(a===fromEvent):distance(a)-distance(c));
-  const targetTile=card.target==='tile'?(order==='event'&&fromEvent&&
-    gridCardInRange(card,unit.pos,fromEvent.pos)&&!b.walls.includes(fromEvent.pos)?fromEvent.pos:gameChooseTile(b,card,unit)):null;
-  const chosen=gridTargetLimit(card)?targets.slice(0,gridTargetLimit(card)):targets;
-  if(card.target==='tile'?targetTile==null:!['guard','counter','evade'].includes(card.role)&&!chosen.length)return;
-  const guardTarget=card.role==='guard'&&fromEvent!==unit&&fromEvent?.enemy===unit.enemy&&gameReach(b,card,unit,fromEvent)?fromEvent.id:null;
+  const {targets,tile:targetTile}=gameAutomaticTargets(b,ctx,unit,card,effect,eventTarget);
+  const automaticCover=card.role==='guard'&&(!effect.autoTarget||effect.autoTarget==='event');
+  if(card.target==='tile'?targetTile==null:!automaticCover&&!targets.length)return;
   const payer=effect.autoPayer==='self'?ctx.actor:unit;
   const cost=effect.autoCost==='custom'?effect.autoActionCost:effect.autoCost==='normal'&&!card.freeAction?1:0;
   const copyId=unit.hand.find((other,index)=>index!==selection.index||zone!=='hand'||copy);
   if(card.effects.some(effect=>effect.kind==='copyChosen')&&!copyId)return;
-  return {card,copy,key,payer,cost,plan:{card:id,targets:guardTarget?[guardTarget]:chosen.map(target=>target.id),targetTile,copyId}};
+  return {card,copy,key,payer,cost,plan:{card:id,targets:targets.map(target=>target.id),targetTile,copyId}};
 }
 function gameActivateAutomaticCard(b,unit,selection,auto){
   const chain=b.automaticCardChain??=new Set();
@@ -7142,7 +7223,9 @@ function gamePrepareAction(b,u,plan,moved,automatic){
     if(temporary)gameCardMove(b,u,'field','aux',[originId]);
     else gamePlaceCards(b,u,'grave',[originId]);
   };
-  const originalTargets=original.target==='tile'?gameGroupUnits(gameTileGroups(b,original,u,plan.targetTile)):['guard','counter'].includes(original.role)?[u]:u.collapsed?[]:!gridTargetLimit(original)?gameAllowedTargets(b,u,original):plan.targets.map(id=>b.units[id]).filter(v=>gameAlive(v)&&gameReach(b,original,u,v));
+  const originalTargets=original.target==='tile'?gameGroupUnits(gameTileGroups(b,original,u,plan.targetTile)):
+    ['guard','counter'].includes(original.role)?[u]:automatic?plan.targets.map(id=>b.units[id]):
+    u.collapsed?[]:!gridTargetLimit(original)?gameAllowedTargets(b,u,original):plan.targets.map(id=>b.units[id]).filter(v=>gameAlive(v)&&gameReach(b,original,u,v));
   const replacement=original.unredirectable?null:gameReplacement(b,u,original,plan,moved,originalTargets);
   const card=replacement?.card||original;
   const targets=replacement?.targets||originalTargets;

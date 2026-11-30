@@ -4641,6 +4641,8 @@ test('all activity locations persist and allocations set combat attributes',asyn
   await f.act('start',{solo:true,bots:0});
   let unit=livingForm(f);
   assert.deepEqual(unit.combat,characterCombatStats(stats));
+  assert.equal(unit.combat.critChance,-20);
+  assert.equal(unit.combat.mindGuard,-15);
   assert.equal(unit.hp,90);
   assert.equal(unit.move,4);
   assert.equal(unit.actionLimit,3);
@@ -4653,6 +4655,33 @@ test('all activity locations persist and allocations set combat attributes',asyn
   const guarded=characterCombatStats([5,5,50,40,100,100]);
   assert.equal(guarded.critChance,25);
   assert.equal(guarded.mindGuard,25);
+  assert.equal(characterCombatStats([50,50,50,50,49,50]).critChance,-1);
+  assert.equal(characterCombatStats([50,50,50,50,49,50]).mindGuard,0);
+});
+
+test('negative ability modifiers offset critical bonuses and amplify mental damage only',async t=>{
+  t.mock.method(Math,'random',()=>0);
+  for(const [guard,expectedMind] of [[0,27],[50,37]]){
+    const f=await fixture();
+    await f.act('profile',{name:'낮은 감각과 의지',country:'제4국',status:'하위층 시민',stats:[75,75,75,75,0,0]});
+    await f.act('card',{card:{name:'음수 보정 확인',power:'10',range:'1~4',role:'normal',target:1,clash:false,effects:[
+      {kind:'critChance',when:'use',to:'self',amount:25},
+      ...(guard?[{kind:'mindGuard',when:'use',to:'self',amount:guard,duration:1}]:[]),
+      {kind:'drain',when:'use',to:'self',amount:20},
+      {kind:'mind',when:'use',to:'self',amount:10},
+      {kind:'mindCost',when:'use',to:'self',amount:8}
+    ]}});
+    const id=f.state.profile.cards[0].id;
+    await f.act('start',{solo:true,bots:0});
+    configureBattle(f,(b,self)=>{
+      Object.assign(self,{hand:[id],pos:16,mind:50});
+      Object.assign(b.units.enemy,{pos:18,blockedRounds:1});
+    });
+    await f.act('plan',{card:id,targets:['enemy']});
+    await f.act('round');
+    assert.equal(livingForm(f).mind,expectedMind);
+    assert.ok(!f.state.battle.log.some(line=>line.includes(' · 치명타 (')));
+  }
 });
 
 test('independent stack effects grant and spend one axis without changing the other',async()=>{

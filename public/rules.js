@@ -435,8 +435,8 @@ export function characterCombatStats(stats=[]){
     movement:agility>=90?4:agility>=70?3:agility<30?1:2,
     actions:agility>=95?3:agility>=75?2:baseActions,
     handSize:intellect>=75?5:intellect<25?3:4,
-    critChance:Math.max(0,Math.floor((sense-50)/2)),
-    mindGuard:Math.max(0,Math.floor((will-50)/2))
+    critChance:Math.floor((sense-50)/2),
+    mindGuard:Math.floor((will-50)/2)
   };
 }
 

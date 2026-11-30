@@ -2900,7 +2900,8 @@ function gameMental(b,u,delta,unmodified=false,damage=null) {
   if(u.enemy||u.collapsed||!delta)return 0;
   if(delta>0&&b.encounter?.id==='artist01'&&b.encounter.aura==='black')delta=Math.floor(delta/2);
   if(!unmodified){
-    const resist=bounded(gameMindStatus(b,u,delta<0?'mindGuard':'mindRecoveryCut')+(delta<0?u.combat?.mindGuard||0:0),0,100);
+    const resist=delta<0?Math.min(100,(u.combat?.mindGuard||0)+gameMindStatus(b,u,'mindGuard')):
+      bounded(gameMindStatus(b,u,'mindRecoveryCut'),0,100);
     delta=Math.sign(delta)*Math.floor(Math.abs(delta)*(100-resist)/100);
     if(!delta)return 0;
   }

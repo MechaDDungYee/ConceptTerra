@@ -314,7 +314,7 @@ function character(){
     const combat=characterCombatStats(values);
     hp.textContent='최대 체력 '+combat.maxHp+' · 이동력 '+combat.movement+' · 턴당 행동 '+combat.actions+
       ' · 공격 위력 '+signed(combat.attackPower)+' · 손패 보충 목표 '+combat.handSize+
-      ' · 치명타 확률 +'+combat.critChance+'%p · 정신 피해 저항 '+combat.mindGuard+'%';
+      ' · 치명타 확률 '+signed(combat.critChance)+'%p · 정신 피해 저항 '+combat.mindGuard+'%';
   };
   statNames.forEach((name,i)=>list.append(field(name,input('stat'+i,p.stats[i],'number',{min:0,max:100,required:true}))));
   list.addEventListener('input',total);total();
@@ -557,12 +557,13 @@ function combatStatusLabels(unit){
     labels.push((rule.shield?'방어막 흡수량 변환':'생명력 흡수')+' · '+(rule.through?rule.through+'라운드까지':'전투 종료까지'));
   }
   if(unit.collapseResist)labels.push('붕괴 저항 '+unit.collapseResist+'회');
+  if(unit.combat?.mindGuard)labels.push('정신 피해 저항 '+unit.combat.mindGuard+'% · 능력치');
   for(const [kind,{amount,through}] of Object.entries(unit.mindStatuses||{})){
     const suffix=kind==='collapseImmune'?'':kind==='mindGuard'||kind==='mindRecoveryCut'?' '+amount+'%':' '+amount;
     labels.push(effects[kind]+suffix+' · '+through+'라운드까지');
   }
-  const chance=(unit.critChance||0)+(unit.critStacks||0)*5+(unit.stacks?.집중||0);
-  if(chance)labels.push('치명타 확률 '+Math.max(0,Math.min(100,chance))+'%');
+  const chance=(unit.combat?.critChance||0)+(unit.critChance||0)+(unit.critStacks||0)*5+Math.min(100,stackPotency(unit,'집중'));
+  if(chance)labels.push('치명타 확률 '+Math.min(100,chance)+'%');
   if(unit.critCharges)labels.push('확정 치명타 '+unit.critCharges+'타');
   const criticalDamage=(unit.critMultiplier||0)+(unit.stacks?.강타||0);
   if(criticalDamage)labels.push('치명타 피해 '+(150+Math.max(-50,Math.min(850,criticalDamage)))+'%');

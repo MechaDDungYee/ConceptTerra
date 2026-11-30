@@ -4684,6 +4684,27 @@ test('negative ability modifiers offset critical bonuses and amplify mental dama
   }
 });
 
+test('sense changes critical damage above and below 50 and stacks with card modifiers',async()=>{
+  for(const [sense,multiplier] of [[30,150],[50,160],[70,170]]){
+    const f=await fixture();
+    await f.act('profile',{name:'치명타 피해 확인',country:'제4국',status:'하위층 시민',stats:[50,50,50,100-sense,sense,50]});
+    await f.act('card',{card:{name:'확정 치명타 타격',power:'20',range:'1~4',role:'normal',target:1,clash:false,effects:[
+      {kind:'critCharges',when:'use',to:'self',amount:1},
+      {kind:'critMultiplier',when:'use',to:'self',amount:10}
+    ]}});
+    const id=f.state.profile.cards[0].id;
+    await f.act('start',{solo:true,bots:0});
+    configureBattle(f,(b,self)=>{
+      Object.assign(self,{hand:[id],pos:16});
+      Object.assign(b.units.enemy,{pos:18,hp:60,maxHp:60,blockedRounds:1});
+    });
+    await f.act('plan',{card:id,targets:['enemy']});
+    await f.act('round');
+    assert.ok(f.state.battle.log.some(line=>line.includes('치명타 ('+multiplier+'%)')));
+    assert.equal(livingForm(f,'enemy').hp,60-20*multiplier/100);
+  }
+});
+
 test('independent stack effects grant and spend one axis without changing the other',async()=>{
   const f=await fixture();
   const rows=[['stack',{axisPower:8}],['stack',{axisCount:2}],['consume',{axisPower:3}],['remove',{axisCount:1}]];

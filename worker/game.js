@@ -1,5 +1,5 @@
 import {gridCanAimTile,gridIndex,gridValid, gridSize, gridTileGroups, gridDistance, gridPoint, gridLineOfSight, gridPaths, gridTravelCost, gridDisplacement, gridCardInRange,gridCardHasReach, gridTargetLimit, gridSplashTargets, maxRangeX, maxRangeY, customRangeRadius, maxRangeRadius, collapseTargets} from '../public/grid.js';
-import {displacementOrigins} from '../public/rules.js';
+import {criticalDamagePercent,displacementOrigins} from '../public/rules.js';
 import {cardSelectionZones,cardSelectionOrders,cardSelectionFilters,autoCardTargets,autoCardCosts,maxCardTags,parseCardTags} from '../public/rules.js';
 import {mindDiscountModes,mindDiscountScopes,baseCardMindCost,discountMindCost} from '../public/rules.js';
 import {autoCardTargetSides,autoCardTargetFallbacks} from '../public/rules.js';
@@ -6649,7 +6649,8 @@ function gameStrike(b,ctx,target,roll){
   if(ctx.critical){
     if(actor.critCharges>0&&ctx.fieldCrit===undefined)actor.critCharges--;
     ctx.anyCritical=true;
-    const multiplier=150+bounded((actor.critMultiplier||0)+(held.critMultiplier||0)+(actor.stacks.강타||0)+(ctx.fieldCrit||0)+(ctx.applauseCrit?Math.max(0,rawChance-100):0),-50,850);
+    const multiplier=criticalDamagePercent((actor.combat?.critDamageBonus||0)+(actor.critMultiplier||0)+
+      (held.critMultiplier||0)+(actor.stacks.강타||0)+(ctx.fieldCrit||0)+(ctx.applauseCrit?Math.max(0,rawChance-100):0));
     roll=Math.floor(roll*multiplier/100);
     gameLog(b,actor.name+' · 치명타 ('+multiplier+'%) → '+target.name);
   }

@@ -427,15 +427,18 @@ export const trainReturnMind=25;
 export const baseHp=100;
 export const maxHpBounds=[60,150];
 export const characterMaxHp=stamina=>Math.min(maxHpBounds[1],Math.max(maxHpBounds[0],baseHp+(stamina??50)-50));
+export const criticalDamagePercent=bonus=>150+Math.max(-50,Math.min(850,bonus));
 export function characterCombatStats(stats=[]){
   const [strength=50,agility=50,stamina=50,intellect=50,sense=50,will=50]=stats;
+  const senseBonus=Math.floor((sense-50)/2);
   return {
     maxHp:characterMaxHp(stamina),
     attackPower:Math.trunc((strength-50)/10),
     movement:agility>=90?4:agility>=70?3:agility<30?1:2,
     actions:agility>=95?3:agility>=75?2:baseActions,
     handSize:intellect>=75?5:intellect<25?3:4,
-    critChance:Math.floor((sense-50)/2),
+    critChance:senseBonus,
+    critDamageBonus:senseBonus,
     mindGuard:Math.floor((will-50)/2)
   };
 }

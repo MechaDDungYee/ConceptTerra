@@ -8,7 +8,7 @@ import {bindFileDrop} from './file-drop.js';
 import {conceptToolFileFormat,effectiveCardCost} from './rules.js';
 import {blockStackDefaults,passiveCombatEvents,evadeTimings,normalizeDamageTiming,pendingDamageResources,pendingDamageTypes,damageFilterTimings,normalizeStackGrantAdjustment,normalizeStackTransfer,stackGrantAdjustModes,stackGrantSources,stackGrantRecipients,keywordTriggerTimings,keywordTriggerTargets,maxKeywordTriggers,actionPreparationEffects} from './rules.js';
 import {cardBodyKeywordTraits,cardKeywordPattern,encounterKeywordTraits,explainCardEffect} from './effect-help.js';
-import {cardSelectionZones,cardSelectionOrders,cardSelectionFilters,autoCardTargets,autoCardCosts,cardTagRules,parseCardTags} from './rules.js';
+import {cardSelectionZones,cardSelectionOrders,cardSelectionFilters,autoCardTargets,autoCardCosts,cardTagRules,criticalDamagePercent,parseCardTags} from './rules.js';
 import {autoCardTargetSides,autoCardTargetFallbacks} from './rules.js';
 import {mindDiscountModes,mindDiscountScopes} from './rules.js';
 import {battleVisualLimits,displacementOrigins,stackClassification} from './rules.js';
@@ -314,7 +314,8 @@ function character(){
     const combat=characterCombatStats(values);
     hp.textContent='최대 체력 '+combat.maxHp+' · 이동력 '+combat.movement+' · 턴당 행동 '+combat.actions+
       ' · 공격 위력 '+signed(combat.attackPower)+' · 손패 보충 목표 '+combat.handSize+
-      ' · 치명타 확률 '+signed(combat.critChance)+'%p · 정신 피해 저항 '+combat.mindGuard+'%';
+      ' · 치명타 확률 '+signed(combat.critChance)+'%p · 치명타 피해율 '+criticalDamagePercent(combat.critDamageBonus)+
+      '% · 정신 피해 저항 '+combat.mindGuard+'%';
   };
   statNames.forEach((name,i)=>list.append(field(name,input('stat'+i,p.stats[i],'number',{min:0,max:100,required:true}))));
   list.addEventListener('input',total);total();
@@ -565,8 +566,8 @@ function combatStatusLabels(unit){
   const chance=(unit.combat?.critChance||0)+(unit.critChance||0)+(unit.critStacks||0)*5+Math.min(100,stackPotency(unit,'집중'));
   if(chance)labels.push('치명타 확률 '+Math.min(100,chance)+'%');
   if(unit.critCharges)labels.push('확정 치명타 '+unit.critCharges+'타');
-  const criticalDamage=(unit.critMultiplier||0)+(unit.stacks?.강타||0);
-  if(criticalDamage)labels.push('치명타 피해 '+(150+Math.max(-50,Math.min(850,criticalDamage)))+'%');
+  const criticalDamage=(unit.combat?.critDamageBonus||0)+(unit.critMultiplier||0)+(unit.stacks?.강타||0);
+  if(criticalDamage)labels.push('치명타 피해 '+criticalDamagePercent(criticalDamage)+'%');
   if(unit.dodge)labels.push('타격 회피 '+unit.dodge+'타');
   if(unit.trueStrike)labels.push('회피 무효화 '+unit.trueStrike+'회');
   if(unit.healCuts?.length)labels.push('받는 회복량 −'+Math.max(...unit.healCuts.map(entry=>entry.amount))+'%');

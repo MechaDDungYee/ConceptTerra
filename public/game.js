@@ -132,21 +132,57 @@ async function send(action,payload={},reportImport=false){
   }finally{busy=false;}
 }
 const selectSearches=new WeakMap();
-function searchableSelect(label,control){
+const pickerSearchKey=text=>text.normalize('NFKC').toLocaleLowerCase().replace(/\s/g,'');
+function searchableSelect(label,control,{showList=false}={}){
   const box=el('div',undefined,{class:'stack searchable-effect-select'});
   const search=input(undefined,'','search',{placeholder:label+' 검색','aria-label':label+' 검색'});
-  const key=text=>text.normalize('NFKC').toLocaleLowerCase().replace(/\s/g,'');
+  const empty=el('small','일치하는 카드가 없어요.',{role:'status',hidden:true});
   let options=[...control.options];
   const filter=()=>{
     const selected=control.value;
-    const query=key(search.value);
-    control.replaceChildren(...options.filter(option=>!option.value||option.value===selected||key(option.textContent).includes(query)));
+    const query=pickerSearchKey(search.value);
+    const matches=options.filter(option=>option.value&&pickerSearchKey(option.textContent).includes(query));
+    const visible=options.filter(option=>!option.value||option.value===selected||matches.includes(option));
+    control.replaceChildren(...visible);
     control.value=selected;
+    if(showList){
+      control.size=Math.max(2,Math.min(6,visible.length));
+      empty.hidden=matches.length>0;
+    }
   };
   search.addEventListener('input',event=>{event.stopPropagation();filter();});
   search.onkeydown=event=>{if(event.key==='Enter'){event.preventDefault();control.focus();}};
   selectSearches.set(control,()=>{options=[...control.options];filter();});
   box.append(search,field(label,control));
+  if(showList){box.append(empty);filter();}
+  return box;
+}
+function searchableCardName(label,control,cards){
+  const box=el('div',undefined,{class:'stack searchable-effect-select'});
+  const names=[...new Set(cards.map(card=>card.name))];
+  const choices=el('select',undefined,{'aria-label':label+' 검색 결과'});
+  const empty=el('small','일치하는 카드가 없어요. 정확한 이름을 직접 입력할 수 있어요.',{role:'status'});
+  const filter=()=>{
+    const query=pickerSearchKey(control.value);
+    const matches=names.filter(name=>pickerSearchKey(name).includes(query));
+    choices.replaceChildren(...matches.map(name=>el('option',name,{value:name})));
+    choices.value=control.value;
+    choices.size=Math.max(2,Math.min(6,matches.length));
+    choices.hidden=!(matches.length);
+    empty.hidden=!!matches.length;
+  };
+  control.placeholder='이름 일부로 검색하거나 정확한 이름 입력';
+  control.addEventListener('input',filter);
+  control.addEventListener('keydown',event=>{
+    if(event.key==='Enter'&&!choices.hidden){event.preventDefault();choices.focus();}
+  });
+  choices.addEventListener('change',()=>{
+    if(!choices.value)return;
+    control.value=choices.value;
+    control.dispatchEvent(new Event('input',{bubbles:true}));
+  });
+  box.append(field(label,control),choices,empty);
+  filter();
   return box;
 }
 function fillStackSelect(control,value){
@@ -1190,19 +1226,28 @@ function effectRow(row,refresh,scoped,passive,stack,mindKind){
   const cardOptions=[['','카드를 골라 주세요'],...availableCards.map(card=>[card.id,card.name])];
   const cardSelectionFields=[];
   if(['autoPlayCard','changeCardTags'].includes(row.kind)){
+    const zone=select('cardZone',Object.entries(cardSelectionZones),row.cardZone||'hand');
     const filter=select('cardFilter',Object.entries(cardSelectionFilters),row.cardFilter||'any');
     const fixedCard=select('selectedCardId',cardOptions,row.selectedCardId||'');
     const namedCard=input('selectedCardName',row.selectedCardName||'','text',{maxlength:80});
-    const fixedLabel=searchableSelect('선택할 카드',fixedCard);
-    const nameLabel=field('선택할 정확한 카드명',namedCard);
+    const fixedLabel=searchableSelect('선택할 카드',fixedCard,{showList:true});
+    const nameLabel=searchableCardName('선택할 정확한 카드명',namedCard,availableCards);
     const syncFilter=()=>{
-      fixedLabel.hidden=!(fixedCard.required=filter.value==='specific');
+      fixedCard.required=filter.value==='specific';
+      fixedLabel.hidden=!fixedCard.required&&!(zone.value==='library'&&filter.value==='any');
       nameLabel.hidden=!(namedCard.required=filter.value==='named');
     };
     filter.addEventListener('change',syncFilter);
+    zone.addEventListener('change',syncFilter);
+    fixedCard.addEventListener('change',()=>{
+      if(zone.value==='library'&&filter.value==='any'&&fixedCard.value){
+        filter.value='specific';
+        syncFilter();
+      }
+    });
     syncFilter();
     cardSelectionFields.push(
-      field('카드 구역',select('cardZone',Object.entries(cardSelectionZones),row.cardZone||'hand')),
+      field('카드 구역',zone),
       field('카드 조건',filter),fixedLabel,nameLabel,
       field('필수 태그',input('selectedCardTag',row.selectedCardTag||'','text',{maxlength:24,placeholder:'비우면 태그 제한 없음'})),
       field('순번 방향',select('cardOrder',Object.entries(cardSelectionOrders),row.cardOrder||'front')));
@@ -1250,8 +1295,8 @@ function effectRow(row,refresh,scoped,passive,stack,mindKind){
   const zoneId=select('zoneCardId',cardOptions,row.zoneCardId||'');
   const zoneName=input('zoneCardName',row.zoneCardName||'','text',{maxlength:80});
   const ownerName=input('zoneOwnerName',row.zoneOwnerName||'','text',{maxlength:80});
-  const zoneIdField=searchableSelect('어떤 카드?',zoneId);
-  const zoneNameField=field('이동한 카드의 정확한 이름',zoneName);
+  const zoneIdField=searchableSelect('어떤 카드?',zoneId,{showList:true});
+  const zoneNameField=searchableCardName('이동한 카드의 정확한 이름',zoneName,availableCards);
   const ownerNameField=field('카드 주인의 정확한 이름',ownerName);
   const zoneFields=el('fieldset',undefined,{class:'effect-block','data-part':'condition'});
   zoneFields.append(el('legend','카드 이동 조건'),field('어떤 카드가 이동하면?',zoneCard),zoneIdField,zoneNameField,

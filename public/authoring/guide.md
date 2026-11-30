@@ -79,6 +79,8 @@
 
 `any`의 앞쪽 순서는 손패 → 보조 손패 → 덱 → 묘지 → 제외 → 찢긴 카드 → 발동 중인 카드입니다. 태그나 이름으로 필터를 걸면 순번은 필터를 통과한 카드만 셉니다. 예를 들어 **덱 맨 아래의 출혈 태그 카드**는 `cardZone:"deck", cardOrder:"back", cardIndex:1, selectedCardTag:"출혈"`입니다.
 
+제작 화면에서는 **지정 카드**와 **정확한 카드명**을 카드 이름 일부로 검색할 수 있습니다. 정확한 카드명은 검색 결과에서 고르거나 직접 입력합니다. **카드 보관함** 구역을 고르면 후보 목록에서 바로 카드를 지정할 수 있습니다.
+
 - 사거리와 카드의 대상 규칙을 통과한 후보 중에서 고릅니다. `autoTargetSide`로 피아 범위를 좁히고, `autoTargetFallback`으로 후보가 없을 때 사용할 방식을 정할 수 있습니다. 기본값은 발동 건너뜀입니다.
 - `mostStacks`와 `fewestStacks`는 `autoTargetStack`의 중첩을 비교합니다. `autoTargetStackMetric`은 `count` 또는 `power`입니다. `autoTargetStackTest`로 중첩 보유 여부나 수치 구간을 필터로 쓸 수도 있습니다.
 - `highestValue`와 `lowestValue`는 `numberExprs.autoTargetScore`의 수식을 후보마다 계산합니다. 이 수식의 **대상**은 현재 순위를 계산하는 후보입니다. `autoTargetCount`로 카드가 고를 최대 대상 수를 더 줄일 수 있습니다. 0은 카드 기본값입니다.

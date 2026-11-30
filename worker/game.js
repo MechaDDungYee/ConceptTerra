@@ -4204,6 +4204,12 @@ function gameCollection(profile,row){
     deck:deck.length?deck:profile?.deck||[],stackNames:stacks.map(stack=>typeof stack==='string'?stack:stack.name),
     stackTraits:stacks.filter(stack=>typeof stack==='object').map(gameUpgradeStackTrait),revision:row?.revision||0};
 }
+function gameSheetCollection(collection,setup){
+  if(!setup)return collection;
+  return {...collection,cards:[...collection.cards],deleted:[...collection.deleted],deck:[...setup.deck],
+    stackNames:setup.stacks.map(stack=>typeof stack==='string'?stack:stack.name),
+    stackTraits:setup.stacks.filter(stack=>typeof stack==='object').map(gameUpgradeStackTrait)};
+}
 function gameShareBundle(card,cards){
   const builtIns=new Set(gameCatalogue.map(entry=>entry.id));
   const owned=new Map(cards.map(entry=>[entry.id,entry]));
@@ -8069,8 +8075,9 @@ async function gameApi(db,room,actor,input,artQuery,account=null,collectionId=nu
       ownRow=await readCollection();
     }
   }
-  const ownCollection=gameCollection(legacy,ownRow);
-  let importedCollection;
+  const sharedCollection=gameCollection(legacy,ownRow);
+  const ownCollection=gameSheetCollection(sharedCollection,legacy?.sheetSetup);
+  let importedCollection,editedSheetCardId;
   const characterSnapshot=(includeCollection=false)=>{
     const saved=gameView(state,revision,actor,manager,members).profile;
     const conceptTools=saved.conceptTools||[];
@@ -8112,7 +8119,8 @@ async function gameApi(db,room,actor,input,artQuery,account=null,collectionId=nu
       if(!names.length)gameFail('다운로드할 중첩이 없어요.');
       const stacks=names.map(name=>ownCollection.stackTraits.find(trait=>trait.name===name)||blockStackDefaults[name]||{name,effects:[]});
       const visible=manager?stacks:gamePublicView(stacks);
-      const owned=[...gameUnlockedCards(state.profiles[actor]||{}),...ownCollection.cards];
+      const profile=state.profiles[actor]||{};
+      const owned=[...gameUnlockedCards(profile),...ownCollection.cards,...(profile.passiveCards||[])];
       const cards=gameExportPassives(visible.map((trait,index)=>({...trait,id:'stack-export:'+index})),owned).cards;
       const data={format:stackFileFormat,version:1,stacks:visible,cards};
       return json(manager?data:gamePublicView(data));
@@ -8149,8 +8157,11 @@ async function gameApi(db,room,actor,input,artQuery,account=null,collectionId=nu
   let unlockedMusic=musicRows.map(row=>row.track);
   const musicAwards=[];
   const importDiagnostics=[];
-  const view=async(version=revision,collection=ownCollection,editedCardId)=>{
+  const view=async(version=revision,storedCollection=sharedCollection,editedCardId)=>{
+    const setup=state.profiles[actor]?.sheetSetup;
+    const collection=gameSheetCollection(storedCollection,setup);
     const data=gameView(state,version,actor,manager,members);
+    delete data.profile.sheetSetup;
     data.profile.activityLocations=gameStoredActivityLocations(data.profile.activityLocations);
     if(importDiagnostics.length)data.importDiagnostics=importDiagnostics;
     data.roster=data.roster.map(({id,name,seat})=>({id,name,seat}));
@@ -8169,7 +8180,8 @@ async function gameApi(db,room,actor,input,artQuery,account=null,collectionId=nu
       const member=members.find(entry=>entry.id===owner);
       const row=await query(db,'SELECT cards, deck, stack_names, revision FROM player_collections WHERE id = ?',
         member.account_collection_id||member.collection_id).first();
-      ownerTraits.set(owner,gameCollection(state.profiles[owner],row).stackTraits);
+      const profile=state.profiles[owner];
+      ownerTraits.set(owner,gameSheetCollection(gameCollection(profile,row),profile?.sheetSetup).stackTraits);
     }));
     data.sharedCards=posts.map(({id,owner,bundle})=>{
       const card=bundle[0];
@@ -8182,7 +8194,8 @@ async function gameApi(db,room,actor,input,artQuery,account=null,collectionId=nu
     }));
     if(editedCardId)data.editedCardId=editedCardId;
     data.profile.cards=collection.cards.map(({shareOrigin,...card})=>({...card,requiredState:cardState(card.requiredState)}));
-    data.profile.deck=gameDeck([...gameCatalogue,...gameUnlockedCards(state.profiles[actor]),...collection.cards],collection.deck).map(card=>card.id);
+    data.profile.deck=setup&&!collection.deck.length?[]:
+      gameDeck([...gameCatalogue,...gameUnlockedCards(state.profiles[actor]),...collection.cards],collection.deck).map(card=>card.id);
     data.profile.deckSaved=collection.deck.length===deckSize;
     if(!studio){
       const locked=state.campaign?.party.find(unit=>unit.id===actor);
@@ -8273,7 +8286,8 @@ async function gameApi(db,room,actor,input,artQuery,account=null,collectionId=nu
   const collectionEdit=['card','deck','cardClone','cardDelete','cardImport','cardTake','stackCreate','stackEdit','stackImport','stackDelete'].includes(input.action);
   if(['characterAccountSave','characterAccountSelect','characterAccountDelete','characterAccountClone'].includes(input.action)&&!account)
     return error('캐릭터 보관함을 사용하려면 ChatGPT로 로그인하세요.',401);
-  if(collectionEdit?input.collectionRevision!==ownCollection.revision:input.revision!==revision){
+  if(collectionEdit&&input.collectionRevision!==ownCollection.revision||
+    (!collectionEdit||legacy?.sheetSetup)&&input.revision!==revision){
     return error('저장 데이터가 먼저 변경됐어요. 다시 시도해 주세요.',409);
   }
   let rewardEntry;
@@ -8286,6 +8300,14 @@ async function gameApi(db,room,actor,input,artQuery,account=null,collectionId=nu
   const previousOpen=new Set((state.dialogueChecks||[]).filter(check=>check.status==='open').map(check=>check.id));
   const lastDialogueId=state.dialogue?.at(-1)?.id;
   const profile=state.profiles[actor]??={cards:[],deck:[]};
+  const saveSheetCollection=({cards,deleted,deck,stackData})=>{
+    profile.sheetSetup={deck,stacks:JSON.parse(stackData)};
+    if(JSON.stringify([...cards,...deleted])===JSON.stringify([...sharedCollection.cards,...sharedCollection.deleted]))return;
+    const sharedDeck=input.action==='cardDelete'&&sharedCollection.deck.includes(input.id)?
+      gameDeck([...gameCatalogue,...cards],sharedCollection.deck.filter(id=>id!==input.id)).map(card=>card.id):sharedCollection.deck;
+    importedCollection={...sharedCollection,cards,deleted,deck:sharedDeck,stackData:ownRow?.stack_names||'[]',
+      revision:sharedCollection.revision+1};
+  };
   try{
     if(Object.hasOwn(gameAuthoringFormats,input.action)&&input.file?.format===gameAuthoringFormats[input.action]&&input.file.version===1){
       input={...input,file:gameInspectAuthoringImport(input.file,importDiagnostics)};
@@ -8546,6 +8568,12 @@ async function gameApi(db,room,actor,input,artQuery,account=null,collectionId=nu
         profile.artVersion=(profile.artVersion||0)+1;
         break;
       }
+      case 'characterSheetReset': {
+        if(!studio)return error('개인 제작실에서 현재 캐릭터 시트를 비울 수 있어요.',403);
+        if(input.confirm!==true)gameFail('현재 캐릭터 시트를 비울지 확인하세요.');
+        state.profiles[actor]={artVersion:(profile.artVersion||0)+1,sheetSetup:{deck:[],stacks:[]}};
+        break;
+      }
       case 'profile': {
         const fields=gameProfileFields(input,profile.mind??50);
         if(input.mindRules!==undefined){
@@ -8558,6 +8586,7 @@ async function gameApi(db,room,actor,input,artQuery,account=null,collectionId=nu
       case 'characterAccountSave': {
         if(gameActive(b)&&b.units[actor])gameFail('전투가 끝난 후 캐릭터를 저장할 수 있어요.');
         const snapshot=characterSnapshot();
+        if(profile.sheetSetup)snapshot.sheetSetup=profile.sheetSetup;
         if(!state.profiles[actor]?.name)gameFail('캐릭터 시트를 먼저 저장하세요.');
         const data=JSON.stringify(snapshot);
         if(data.length>850000)gameFail('캐릭터 데이터가 너무 커요. 일러스트 용량을 줄여 주세요.');
@@ -8580,7 +8609,16 @@ async function gameApi(db,room,actor,input,artQuery,account=null,collectionId=nu
         if(typeof input.id!=='string')gameFail('불러올 캐릭터를 선택하세요.');
         const saved=await query(db,'SELECT data FROM account_characters WHERE id = ? AND owner_id = ?',input.id,account).first();
         if(!saved)return error('이 계정에 저장된 캐릭터를 찾을 수 없어요.',404);
-        gameLoadCharacter(profile,JSON.parse(saved.data));
+        const snapshot=JSON.parse(saved.data);
+        const ids=new Map();
+        gameLoadCharacter(profile,snapshot,ids);
+        if(snapshot.sheetSetup){
+          const remap=id=>ids.get(id)||id;
+          profile.sheetSetup={deck:[...snapshot.sheetSetup.deck],
+            stacks:snapshot.sheetSetup.stacks.map(stack=>typeof stack==='string'?stack:{
+              ...stack,effects:stack.effects.map(effect=>mapEffectCardReferences(effect,remap))
+            })};
+        }else delete profile.sheetSetup;
         profile.accountCharacterId=input.id;
         break;
       }
@@ -8688,8 +8726,9 @@ async function gameApi(db,room,actor,input,artQuery,account=null,collectionId=nu
               const stackData=JSON.stringify(stackNames.map(name=>stackTraits.find(trait=>trait.name===name)||name));
               if(stackData.length>150000)gameFail('중첩 효과 보관함 용량을 초과했어요.');
               if(JSON.stringify([...mergedCards,...ownCollection.deleted]).length>900000)gameFail('카드 보관함 용량을 초과했어요.');
-              importedCollection={...ownCollection,stackNames,stackTraits,stackData,
+              const next={...ownCollection,stackNames,stackTraits,stackData,
                 cards:mergedCards,deck,revision:ownCollection.revision+1};
+              if(profile.sheetSetup)saveSheetCollection(next);else importedCollection=next;
             }
             if(incomingCards.length){
               const references=new Set(gameExportPassives([
@@ -8827,7 +8866,7 @@ async function gameApi(db,room,actor,input,artQuery,account=null,collectionId=nu
               if(stackNames.length>=maxCustomStacks)gameFail('중첩 보관 한도를 확인하세요.');
               stackNames.push(input.name);
             }
-            const trait=gameStackTrait(input,owned);
+            const trait=gameStackTrait(input,[...owned,...(profile.passiveCards||[])]);
             const index=stackTraits.findIndex(item=>item.name===trait.name);
             if(index<0)stackTraits.push(trait);else stackTraits[index]=trait;
             break;
@@ -8933,6 +8972,11 @@ async function gameApi(db,room,actor,input,artQuery,account=null,collectionId=nu
         if(serializedCards.length>900000)gameFail('카드 보관함 용량을 초과했어요.');
         const serializedStacks=JSON.stringify(stackNames.map(name=>stackTraits.find(trait=>trait.name===name)||name));
         if(serializedStacks.length>150000)gameFail('중첩 효과 보관함 용량을 초과했어요.');
+        if(profile.sheetSetup){
+          editedSheetCardId=editedCardId;
+          saveSheetCollection({cards,deleted,deck,stackData:serializedStacks});
+          break;
+        }
         const saved=ownRow?
           await query(db,'UPDATE player_collections SET cards = ?, deck = ?, stack_names = ?, revision = revision+1 WHERE id = ? AND revision = ?',serializedCards,JSON.stringify(deck),serializedStacks,self.collection_id,ownCollection.revision).run():
           await query(db,'INSERT OR IGNORE INTO player_collections(id, cards, deck, stack_names, revision) VALUES (?, ?, ?, ?, 1)',self.collection_id,serializedCards,JSON.stringify(deck),serializedStacks).run();
@@ -8999,7 +9043,8 @@ async function gameApi(db,room,actor,input,artQuery,account=null,collectionId=nu
         const players=members.filter(member=>member.seat>0&&member.id!==actor);
         const collections=new Map(await Promise.all(players.map(async member=>{
           const row=await query(db,'SELECT cards, deck, stack_names, revision FROM player_collections WHERE id = ?',member.account_collection_id||member.collection_id).first();
-          return [member.id,gameCollection(state.profiles[member.id],row)];
+          const profile=state.profiles[member.id];
+          return [member.id,gameSheetCollection(gameCollection(profile,row),profile?.sheetSetup)];
         })));
         collections.set(actor,ownCollection);
         const source=settings.mode==='custom'?{...state,campaign:null,profiles:structuredClone(state.profiles)}:state;
@@ -9281,5 +9326,5 @@ async function gameApi(db,room,actor,input,artQuery,account=null,collectionId=nu
   if(saved.meta.changes&&musicAwards.length)
     unlockedMusic=[...new Set([...unlockedMusic,...musicAwards.filter(award=>award.collection===self.collection_id).map(award=>award.track)])];
   if(!saved.meta.changes)return error('동시에 변경이 들어왔어요. 다시 시도해 주세요.',409);
-  return view(revision+1,importedCollection||ownCollection);
+  return view(revision+1,importedCollection||sharedCollection,editedSheetCardId);
 }

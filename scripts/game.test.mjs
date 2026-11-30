@@ -244,6 +244,68 @@ test('local accounts make characters and cards in a private studio for use in an
   assert.equal((await f.send(studio,undefined,login.cookie)).status,401);
 });
 
+test('clearing a studio sheet isolates deck and stacks from the account and other rooms',async()=>{
+  const f=await fixture();
+  const account=await f.send('/api/account/register',{username:'sheetreset',password:'test-only-password'});
+  assert.equal(account.status,200,JSON.stringify(account.body));
+  const {cookie}=account;
+  const studio='/api/studio';
+  let draft=(await f.send(studio,undefined,cookie)).body;
+  const post=(action,payload={})=>f.send(studio,{action,revision:draft.revision,collectionRevision:draft.collectionRevision,...payload},cookie);
+  const edit=async(action,payload)=>{
+    const result=await post(action,payload);
+    assert.equal(result.status,200,JSON.stringify(result.body));
+    draft=result.body;
+  };
+  const get=path=>worker.fetch(new Request('https://game.test'+path),{DB:f.DB});
+  const source=await (await get('/authoring/example-character.json')).json();
+  await edit('characterImport',{file:source});
+  await edit('characterAccountSave');
+  const stored=(await f.send('/api/account/characters',undefined,cookie)).body.characters[0];
+  const originalDeck=draft.profile.deck;
+  const originalStacks=draft.profile.customStacks;
+  const originalCards=draft.profile.cards.map(card=>card.id);
+  const previousRevision=draft.revision;
+  assert.equal((await post('characterSheetReset')).status,400);
+  assert.equal((await f.send(f.endpoint,{action:'characterSheetReset',revision:0,confirm:true},f.host.cookie+'; '+cookie)).status,403);
+  await edit('characterSheetReset',{confirm:true});
+  assert.equal(draft.profile.name,'');
+  assert.deepEqual(draft.profile.stats,[50,50,50,50,50,50]);
+  assert.deepEqual(draft.profile.passives,[]);
+  for(const key of ['conceptTools','mindRules','artSlots','customStacks','deck'])assert.deepEqual(draft.profile[key]||[],[],key);
+  assert.equal(draft.profile.deckSaved,false);
+  assert.equal(draft.profile.accountCharacterId,undefined);
+  assert.deepEqual(draft.profile.cards.map(card=>card.id),originalCards);
+  assert.equal((await post('stackCreate',{revision:previousRevision,name:'낡은 창'})).status,409);
+  const other=async()=>(await f.send(f.endpoint,undefined,f.host.cookie+'; '+cookie)).body;
+  assert.deepEqual((await other()).profile.deck,originalDeck);
+  assert.deepEqual((await other()).profile.customStacks,originalStacks);
+  const deck=['strike','strike','guard','guard','hold','hold','shot','rush','strike','guard'];
+  await edit('stackCreate',{name:'새 시트 중첩'});
+  await edit('stackEdit',{name:'새 시트 중첩',stackAxesMode:'count',effects:[]});
+  await edit('deck',{cards:deck});
+  await edit('profile',{name:'새로운 승객',country:'제4국',status:'하위층 시민',stats:[50,50,50,50,50,50]});
+  await edit('characterAccountSave');
+  const saved=(await f.send('/api/account/characters',undefined,cookie)).body.characters;
+  assert.ok(saved.some(character=>character.id===stored.id&&character.name===stored.name));
+  const isolated=saved.find(character=>character.name==='새로운 승객');
+  await edit('characterSheetReset',{confirm:true});
+  await edit('characterAccountSelect',{id:isolated.id});
+  assert.deepEqual(draft.profile.deck,deck);
+  assert.deepEqual(draft.profile.customStacks,['새 시트 중첩']);
+  assert.deepEqual((await other()).profile.customStacks,originalStacks);
+  const roomState=await other();
+  const roomCookie=f.host.cookie+'; '+cookie;
+  const selected=await f.send(f.endpoint,{action:'characterAccountSelect',id:isolated.id,revision:roomState.revision},roomCookie);
+  assert.equal(selected.status,200,JSON.stringify(selected.body));
+  const battle=await f.send(f.endpoint,{action:'start',revision:selected.body.revision,solo:true,bots:0},roomCookie);
+  assert.equal(battle.status,200,JSON.stringify(battle.body));
+  const savedBattle=JSON.parse(f.DB.prepare('SELECT state FROM game_states WHERE room_code = ?').bind(f.host.body.code).first().state);
+  const unit=savedBattle.battle.units[selected.body.me];
+  assert.deepEqual(unit.configuredDeck,[...deck].sort());
+  assert.ok(unit.stackDefinitions['새 시트 중첩']);
+});
+
 test('mid-battle edits only enter live combat after GM approval',async()=>{
   const f=await fixture();
   const guest=await f.send(f.room+'/join',{name:'승객'},null);

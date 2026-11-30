@@ -103,6 +103,13 @@ async function send(action,payload={},reportImport=false){
     }
     if(action==='card'||action==='cardDelete'&&payload.id===edit)edit=null;
     if(action==='cardClone')edit=state.editedCardId;
+    if(action==='characterSheetReset'){
+      passiveEdit=conceptToolEdit=null;
+      for(const kind of ['character','passive','conceptTool','stack']){
+        characterJsonDrafts.delete(kind);
+        authoringReports.delete(kind);
+      }
+    }
     if(['conceptTool','conceptToolDelete','characterImport','characterAccountSelect'].includes(action))conceptToolEdit=null;
     if(['passive','passiveDelete','passiveTake','passiveClone','passiveImport','characterImport','characterAccountSelect'].includes(action))passiveEdit=null;
 
@@ -115,7 +122,7 @@ async function send(action,payload={},reportImport=false){
     }
     if(action==='cardClone')panel.querySelector('input[name="name"]')?.focus();
     showFeedback({plan:'행동을 확정했어요.',unplan:'행동을 수정할 수 있어요.',card:'카드 보관함에 저장했어요.',deck:'전투 덱을 저장했어요.',cardClone:'카드 사본을 만들었어요.',cardDelete:'카드를 삭제했어요.',cardShare:'이 방에 카드를 공유했어요.',cardUnshare:'공유를 해제했어요.',cardTake:'공유 카드를 보관함에 가져왔어요.',cardImport:'파일의 카드를 보관함에 가져왔어요.',passive:'패시브를 저장했어요.',passiveClone:'패시브 사본을 만들었어요.',passiveShare:'이 방에 패시브를 공유했어요.',passiveUnshare:'패시브 공유를 해제했어요.',passiveTake:'패시브를 가져왔어요. 장착하면 전투에서 발동해요.',
-      dialogue:'메시지를 보냈어요.',characterImport:'캐릭터를 가져왔어요.',passiveImport:'패시브를 가져왔어요.',conceptToolImport:'개념 도구를 가져왔어요.',characterAccountSave:'계정에 캐릭터를 저장했어요.',characterAccountSelect:'캐릭터를 불러왔어요.',requestEdit:'GM에게 변경 적용을 요청했어요.'}[action]);
+      dialogue:'메시지를 보냈어요.',characterImport:'캐릭터를 가져왔어요.',characterSheetReset:'현재 캐릭터 시트를 비웠어요.',passiveImport:'패시브를 가져왔어요.',conceptToolImport:'개념 도구를 가져왔어요.',characterAccountSave:'계정에 캐릭터를 저장했어요.',characterAccountSelect:'캐릭터를 불러왔어요.',requestEdit:'GM에게 변경 적용을 요청했어요.'}[action]);
     return reportImport?state:true;
   }catch(err){
     errors.textContent=err.message;
@@ -308,6 +315,11 @@ function character(){
   art.classList.add('full');
   const locked=state.battle?.phase==='planning'&&state.battle.units.some(unit=>unit.id===state.me);
   const files=section('캐릭터 파일',note('캐릭터 시트, 일러스트, 패시브, 사용 중인 중첩, 제작 카드와 저장한 덱을 한 파일로 옮길 수 있어요. 파일에 덱이 있으면 현재 덱을 바꿉니다.'),characterFileControls('character',locked));
+  if(studio)files.append(button('현재 캐릭터 시트 비우기',()=>{
+    if(!busy&&confirm('현재 캐릭터 시트와 일러스트, 패시브, 개념 도구, 정신력 조건, 제작 중첩, 덱을 비울까요? 저장하지 않은 편집 내용도 사라져요.')){
+      send('characterSheetReset',{confirm:true});
+    }
+  }));
   files.classList.add('full');
   const account=accountPanel({
     locked,selected:p.accountCharacterId,sheetFiles:files,

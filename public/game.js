@@ -1689,7 +1689,7 @@ function renderCardFace(preview,card,ownerStacks){
   const body=el('div',undefined,{class:'forge-face'});
   const strip=el('div',undefined,{class:'forge-strip'});
   strip.append(el('span',card.concept?'개념물 · '+roles[role]:roles[role]),el('strong',powers.map(power=>power||'—').join(' + ')),
-    el('span',role==='guard'?'자동 합':role==='counter'?'자동 반격':role==='evade'?'자동 회피':clash?'합 가능':'합 불가'));
+    el('span',role==='guard'?(clash?'합 가능':'자동 엄호'):role==='counter'?'자동 반격':role==='evade'?'자동 회피':clash?'합 가능':'합 불가'));
   const rangeLabel=role==='guard'?'원호 범위':role==='counter'?'반격 범위':target==='area'?'시전자 기준 광역':
     target==='tile'||target==='splash'?'주 사거리':target==='self'?'자신':target+'명';
   body.append(strip,el('h3',card.name||'이름 없는 카드'),note(rangeLabel+' · '+gridCardRangeLabel(card)));
@@ -1702,7 +1702,7 @@ function renderCardFace(preview,card,ownerStacks){
   if(powers.length>1)body.append(note(powers.map((power,index)=>(index+1)+'타 '+(power||'—')).join(' · ')));
   if(card.unredirectable)body.append(note('대상 변경 불가'));
   if(unstoppable)body.append(note('저지불가 · 합 패배 시 최소 위력으로 공격'));
-  if(role==='guard')body.append(note(coverHelp));
+  if(role==='guard')body.append(note(coverHelp+(clash?' 공격 예고에 직접 합을 걸어 이기면 그 공격을 취소해요.':'')));
   if(role==='counter')body.append(note(counterHelp));
   if(role==='evade')body.append(note(evadeHelp));
   if(!(card.revealHidden||[]).includes('cost')&&(role==='overload'||cost&&card.concept))body.append(note('정신력 −'+cost+(card.concept?' · 부족하면 사용 불가':'')));
@@ -2213,7 +2213,7 @@ function cards(){
     cost.hidden=costInput.disabled=role.value!=='overload';
     const form=makeCard.elements;
     form.target.disabled=['guard','counter','evade'].includes(role.value);
-    form.clash.disabled=form.target.disabled||form.target.value==='tile';
+    form.clash.disabled=['counter','evade'].includes(role.value)||!form.target.disabled&&form.target.value==='tile';
     splashEnabled.disabled=form.target.disabled;
     splashEnabled.checked=!form.target.disabled&&isSplashTarget(form.target.value);
     splashSettings.disabled=!splashEnabled.checked;
@@ -3731,7 +3731,7 @@ function battlePanel(){
       if(self.cardMarks?.[card.id])label.append(el('small','피해 표식 '+self.cardMarks[card.id],{class:'tag'}));
       if(card.power){
         const range=gridCardRangeLabel(card);
-        const stance=card.role==='guard'?'자동 합':card.role==='counter'?'자동 반격':card.role==='evade'?'자동 회피':
+        const stance=card.role==='guard'?(card.clash?'합 가능':'자동 엄호'):card.role==='counter'?'자동 반격':card.role==='evade'?'자동 회피':
           card.clash&&card.role!=='assist'?'합 가능':'합 불가';
         const meta=el('span',undefined,{class:'compact-card-meta'});
         meta.append(el('span','사거리 ',{class:'compact-range-label'}),document.createTextNode(range),
@@ -3847,7 +3847,14 @@ function battlePanel(){
   dock.insertBefore(hand,footer);
   if(editable)controls.prepend(cancel,commit);
   else controls.prepend(button('확정 취소 · 수정',()=>send('unplan')));
-  clash.onchange=()=>{draft.stance=clash.value;draft.clash=draft.stance!=='unopposed';refresh();};
+  clash.onchange=()=>{
+    draft.stance=clash.value;draft.clash=draft.stance!=='unopposed';
+    if(battleCards.find(card=>card.id===draft.card)?.role==='guard'){
+      if(draft.clash)draft.targets=[];
+      draft.actionLink=draft.clash?(draft.foeIntent||'enemy'):'';
+    }
+    refresh();
+  };
   copy.onchange=()=>{draft.copyId=copy.value;refresh();};
 
 
@@ -3970,20 +3977,32 @@ function battlePanel(){
     if(intent?.id){draft.foeIntent=intent.id;foeIntent.value=intent.id;}
     const clashTaken=others.some(slot=>slot.clash&&(!intent?.id||slot.foeIntent===intent.id));
     const incoming=intent?.reachable&&!intent.card.support&&target&&foe&&gridCardHasReach(intent.card,foe.pos,targetPos(target),b.walls);
-    const canClash=!targetingTile&&!collapsed&&card?.clash&&!['guard','assist','counter'].includes(card.role)&&incoming&&chosen.has(foe?.id)&&!clashTaken&&(!intent.card.unredirectable||intent.target===self.id);
+    const guardClashAllowed=(choice,scheduled,legal=candidates)=>{
+      const attacker=b.units.find(unit=>unit.id===(scheduled?.attacker||'enemy'));
+      const victim=b.units.find(unit=>unit.id===scheduled?.target);
+      return !collapsed&&choice.clash&&attacker?.hp>0&&victim?.hp>0&&scheduled.reachable&&!scheduled.card.support&&
+        gridCardHasReach(scheduled.card,attacker.pos,targetPos(victim),b.walls)&&
+        gridCardHasReach(scheduled.card,attacker.pos,pos,b.walls)&&
+        (victim.id===self.id||!scheduled.card.unredirectable&&legal.includes(victim));
+    };
+    const canClash=!targetingTile&&!collapsed&&card?.clash&&!clashTaken&&(guarding?guardClashAllowed(card,intent):
+      !['assist','counter','evade'].includes(card.role)&&incoming&&chosen.has(foe?.id)&&(!intent.card.unredirectable||intent.target===self.id));
     if(editable){
       draft.targets=manual?[...chosen]:[];
       const canIntercept=canClash&&intent.target!==self.id&&
         gridCardHasReach(intent.card,foe.pos,pos,b.walls);
-      clash.options[1].disabled=!canClash;
+      clash.options[1].disabled=!canClash||guarding&&intent.target!==self.id;
       clash.options[2].disabled=!canIntercept;
-      if(!canClash||draft.stance==='intercept'&&!canIntercept){
+      if(!canClash||draft.stance==='intercept'&&!canIntercept||guarding&&draft.stance==='clash'&&clash.options[1].disabled){
         draft.clash=false;
         draft.stance='unopposed';
       }
+      if(guarding&&draft.clash)draft.actionLink=intent.id||'enemy';
     }
-    clashLabel.hidden=true;
-    foeIntentLabel.hidden=true;
+    clashLabel.hidden=!guarding||!card.clash;
+    clashLabel.firstChild.textContent=guarding?'방어 방식':'공격 방식';
+    clash.options[0].textContent=guarding?'엄호 준비':'일방행동';
+    foeIntentLabel.hidden=!guarding||!card.clash||!intentQueue.length;
     clashLabel.title=clashTaken?'이 예고에 이미 다른 행동을 예약했어요.':'합을 걸려면 적을 선택하세요.';
     clash.value=draft.stance||'unopposed';
     clash.disabled=!editable;
@@ -4006,7 +4025,8 @@ function battlePanel(){
       if(choice.target==='tile'||gridCanAimTile(choice)&&slot.targetTile!=null)return !legalTile(choice,slot.targetTile);
       if(choice.role==='counter')return false;
       const legal=candidatesFor(choice);
-      if(choice.role==='guard')return slot.targets.some(id=>!legal.some(u=>u.id===id));
+      if(choice.role==='guard')return slot.clash?!guardClashAllowed(choice,b.intentQueue?intentQueue.find(item=>item.id===slot.foeIntent):b.intent,legal):
+        slot.targets.some(id=>!legal.some(u=>u.id===id));
       if(!legal.length)return true;
       if(!collapsed&&gridTargetLimit(choice)){
         if(!slot.targets.length||slot.targets.some(id=>!legal.some(u=>u.id===id)))return true;
@@ -4029,9 +4049,9 @@ function battlePanel(){
     else if(!actionLimit&&!freeActions)status.textContent='행동량 0 · 카드를 사용할 수 없어요. 이동하거나 대기하세요.';
     else if(!card)status.textContent='이동할 칸을 선택하거나 현재 위치에서 대기하세요.';
     else if(requiresCopy&&!copy.value)status.textContent=copy.options.length>1?'손패에서 복제할 카드를 고르세요.':'복제할 다른 카드가 손패에 없어요.';
-    else if(guarding)status.textContent=designated
+    else if(guarding)status.textContent=draft.clash?'원호 방어 합 · 승리하면 예고 공격을 취소해요.':designated
       ?'지정 엄호 · '+designated.name+(coverInRange?' · 다시 누르면 자동 엄호':' · 사거리 밖 · 이동하거나 대상을 다시 눌러 해제하세요.')
-      :'자동 엄호 · 아군을 눌러 지정하거나 그대로 확정하세요.';
+      :card.clash?'공격 예고에 직접 합을 걸거나 아군을 지정해 엄호할 수 있어요.':'자동 엄호 · 아군을 눌러 지정하거나 그대로 확정하세요.';
     else if(countering)status.textContent=counterHelp;
     else if(card.role==='evade')status.textContent=evadeHelp;
     else if(aimOnClick&&moveMode)status.textContent='이동할 칸을 누르세요.';
@@ -4051,6 +4071,10 @@ function battlePanel(){
       if(!editable||!card)return false;
       if(intentNode&&guarding){
         const protectedUnit=b.units.find(value=>value.id===intentNode.target);
+        if(guardClashAllowed(card,intentNode)&&!others.some(slot=>slot.clash&&(!intentNode.id||slot.foeIntent===intentNode.id))){
+          draft.targets=[];draft.actionLink=intentNode.id||'enemy';draft.foeIntent=intentNode.id||'';
+          draft.clash=true;draft.stance=protectedUnit.id===self.id?'clash':'intercept';refresh();return true;
+        }
         if(protectedUnit&&!protectedUnit.enemy&&(protectedUnit.id===self.id||candidates.includes(protectedUnit))){
           draft.targets=protectedUnit.id===self.id?[]:[protectedUnit.id];draft.actionLink=intentNode.id||'enemy';draft.clash=false;draft.stance='unopposed';refresh();return true;
         }
@@ -4086,6 +4110,9 @@ function battlePanel(){
     };
     for(const {node,intent:scheduled,unit} of fieldView.nodes){
       node.setAttribute('aria-pressed',String(draft.clash&&(scheduled.id?scheduled.id===draft.foeIntent:unit.id==='enemy')));
+      node.onclick=guarding&&card.clash&&editable&&unit.enemy?event=>{
+        if(pickUnit(unit,scheduled))event.stopPropagation();
+      }:null;
       dropTargets.set(node,()=>{
         if(!pickUnit(unit,scheduled)){
           if(editable&&card?.target==='tile'&&legalTile(card,unit.pos)){draft.targetTile=unit.pos;refresh();}

@@ -1018,6 +1018,31 @@ test('cover persists out of range and replaces only an unopposed attack',async()
   }
 });
 
+test('crafted guard cards can win a declared clash and cancel the attack without a counterattack',async()=>{
+  for(const [stance,power,hp] of [['clash','20',100],['intercept','20',100],['clash','4',92]]){
+    const f=await fixture();
+    await f.act('card',{card:{name:'정면 방어',role:'guard',target:'self',range:'1~3',power,clash:true,effects:[]}});
+    const card=f.state.profile.cards[0];
+    assert.equal(card.clash,true);
+    await f.act('start',{solo:true,bots:1});
+    configureBattle(f,(battle,defender)=>{
+      Object.assign(defender,{pos:16,hand:[card.id]});
+      Object.assign(battle.units.bot0,{pos:19,blockedRounds:1});
+      const target=stance==='intercept'?'bot0':defender.id;
+      battle.units.enemy.pos=18;
+      Object.assign(battle.intent,{target,reachable:true,card:{...battle.intent.card,power:'8',range:'1~4'}});
+    });
+    await f.act('plan',{card:card.id,pos:16,targets:[],stance});
+    await f.act('round');
+    assert.equal(livingForm(f).hp,hp);
+    assert.equal(livingForm(f).mind,50);
+    assert.equal(livingForm(f).coverCount,0);
+    assert.equal(livingForm(f,'bot0').hp,100);
+    assert.equal(livingForm(f,'enemy').hp,54);
+    assert.equal(f.state.battle.log.some(line=>line.includes('원호 방어 합 승리')&&line.includes('행동 취소')),hp===100);
+  }
+});
+
 test('new card effects save and resolve in sequence with conditions and card destinations',async()=>{
   const f=await fixture();
   const effect=(kind,when,to,amount,extra={})=>({kind,when,to,amount,...extra});

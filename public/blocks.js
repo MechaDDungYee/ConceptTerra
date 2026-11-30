@@ -433,6 +433,7 @@ export function blockWorkspace(config){
     if(type==='condition'){
       const isResult=node.type==='hitResult';
       const conditions={...effectConditions,...combatScanConditions,stackScan:'특정 중첩을 가진 대상 수',keywordScan:'특정 키워드 카드를 사용한 대상 수',keywordOwned:'특정 키워드 카드를 보유한 대상 있음',keywordOwnedCount:'특정 키워드 카드를 보유한 대상 수'};delete conditions[''];
+      delete conditions.payActions;
       if(when==='hit')for(const [result,label] of Object.entries(hitResultTests))conditions['hit:'+result]=label;
       const current=isResult?'hit:'+node.result:node.condition;
       field.append(choose('전투 조건',conditions,current,condition=>{
@@ -449,7 +450,14 @@ export function blockWorkspace(config){
         const keyword=holding||node.condition==='keywordScan';
         const set=(key,value)=>{node[key]=value;onChange();};
         const scope=node.scope||'allies';
-        field.append(stackSelect(node.tag,value=>set('tag',value)),
+        const tagInput=create('input');
+        tagInput.value=node.tag||'';
+        tagInput.placeholder='키워드 또는 카드 태그 이름';
+        tagInput.maxLength=24;
+        tagInput.required=true;
+        tagInput.setAttribute('aria-label','키워드 또는 카드 태그 이름');
+        tagInput.oninput=()=>set('tag',tagInput.value);
+        field.append(keyword?tagInput:stackSelect(node.tag,value=>set('tag',value)),
           choose('감지할 대상 범위',stackScanScopes,scope,value=>replace({...node,scope:value})),
           holding?choose('확인할 카드 위치',keywordOwnedZones,node.zone||'active',value=>set('zone',value)):
           keyword?choose('카드 사용 기록 범위',keywordScanPeriods,node.period||'round',value=>set('period',value)):

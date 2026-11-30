@@ -60,6 +60,46 @@
 - 혹사, 붕괴·각성 전용 카드와 일부 임시·개념물 카드는 전투에서 보조 패로 관리됩니다. 카드 사용과 보조 패 지급을 일반 손패 순환과 구분해 설계하세요.
 - 가져오기는 보관함 추가입니다. 기존 파일의 ID를 다시 써도 기존 카드를 수정하지 않습니다. 제작 카드 한도는 24장이고, 전투 덱은 보관함과 별도로 10장을 고릅니다. 같은 카드는 덱에 최대 3장입니다.
 
+### 카드 자동 발동, 행동력, 태그
+
+제작기에서 **카드 · 덱 → 카드 스크립트**로 들어갑니다. 원하는 이벤트 아래에 **효과 → 카드와 덱 → 카드 자동 발동** 또는 **카드 태그 변경**을 연결합니다. 순번이나 지정 행동력 대가를 계산하려면 해당 숫자 옆의 **연산 연결**을 누릅니다. **효과 → 행동력 → 행동력 소모**는 독립된 효과이고, **효과 자체 조건**에서도 행동력을 다룰 수 있습니다.
+
+#### 어느 카드를 고를지 정하기
+
+`autoPlayCard`와 `changeCardTags`의 `to`는 카드 구역을 검색할 유닛입니다. `self`는 효과 시전자의 카드를 검색합니다. 발동할 카드가 실제로 공격하거나 지원할 대상은 별도의 `autoTarget`으로 정합니다.
+
+| 설정 | 값과 동작 |
+| --- | --- |
+| 카드 구역 `cardZone` | 손패 `hand`, 보조 손패 `auxHand`, 덱 `deck`, 묘지 `grave`, 제외 `exile`, 찢긴 카드 `paperExiled`, 발동 중인 카드 `field`, 보관함 `library`, 전투 내 모든 구역 `any` |
+| 카드 조건 `cardFilter` | `any`는 전체, `specific`은 `selectedCardId`로 지정, `named`는 `selectedCardName`과 정확히 일치. `selectedCardTag`를 함께 지정하면 해당 태그까지 확인합니다. |
+| 방향과 순번 | 조건에 맞는 카드만 모은 뒤 `cardOrder`에 따라 `cardIndex`로 한 장을 선택합니다. `front`의 1은 손패의 맨 앞, 덱의 다음 드로우, 묘지·제외·찢긴 구역의 가장 최근 카드입니다. `back`의 1은 그 반대입니다. `random`은 후보 중 무작위 한 장을 선택합니다. |
+| 순번 연산 | `numberExprs.cardIndex`에 수식을 연결합니다. 예를 들어 `{"type":"math","op":"min","terms":[{"type":"number","value":2},{"type":"stat","stat":"selfDeck"}]}`는 덱에 두 장 이상이면 2, 한 장이면 1을 반환합니다. 0이거나 해당 순번이 비어 있으면 건너뜁니다. |
+| 원본과 사본 | `autoSource:"move"`는 원본을 구역에서 꺼내 사용합니다. `"copy"`는 원본을 두고 임시 사본을 발동합니다. 발동 중인 카드, 보관함 카드, 보조 손패의 가상 슬롯은 사본으로 발동합니다. `any` 검색은 보관함을 제외합니다. |
+| 자동 전투 대상 `autoTarget` | 이벤트 상대 우선 `event`, 가까운 순 `nearest`, 먼 순 `farthest`, 현재 체력 낮은 순 `lowestHp`, 높은 순 `highestHp`, 무작위 `random`. 카드의 대상·사거리·상태 규칙을 먼저 확인합니다. |
+
+`any`의 앞쪽 순서는 손패 → 보조 손패 → 덱 → 묘지 → 제외 → 찢긴 카드 → 발동 중인 카드입니다. 태그나 이름으로 필터를 걸면 순번은 필터를 통과한 카드만 셉니다. 예를 들어 **덱 맨 아래의 출혈 태그 카드**는 `cardZone:"deck", cardOrder:"back", cardIndex:1, selectedCardTag:"출혈"`입니다.
+
+#### 행동력 쓰기
+
+| 의도 | 편집기와 JSON |
+| --- | --- |
+| 자동 발동의 비용 정하기 | **행동력 대가**에서 무료 `autoCost:"free"`, 일반 비용 `"normal"`, 지정 비용 `"custom"`을 선택합니다. 일반 비용은 일반 카드 행동 1, 무료 행동 카드 0입니다. |
+| 비용의 양과 지불자 정하기 | 지정 비용은 `autoActionCost` 또는 `numberExprs.autoActionCost`에 적습니다. `autoPayer:"owner"`는 발동할 카드의 주인, `"self"`는 효과 시전자입니다. |
+| 이번 라운드 행동력 소모 | **행동력 소모** `spendActions`의 `amount` 또는 `amountExpr`에 수치를 넣습니다. 효과 대상의 남은 행동력이 충분할 때 지정량을 소모합니다. |
+| 지불해야 발동하는 효과 | **효과 자체 조건**에 `condition:"payActions", threshold:2`를 적으면 효과 대상이 행동력 2를 지불합니다. 비용을 계산하려면 `numberExprs.threshold`를 연결합니다. |
+| 상태만 확인 | `actionsAtLeast`는 남은 행동력, `actionsSpent`는 이번 라운드에 소모한 행동력의 하한입니다. 두 조건은 행동력을 차감하지 않으며 논리 블록에도 연결할 수 있습니다. |
+
+자동 발동 비용과 `payActions`를 함께 지정하면 두 비용을 모두 확인합니다. 자동으로 쓸 카드나 유효한 전투 대상이 없으면 그 효과의 행동력 비용은 차감되지 않습니다. 연산에서 `selfActions`·`targetActions`는 남은 행동력, `selfActionsSpent`·`targetActionsSpent`는 이번 라운드에 소모한 행동력을 읽습니다.
+
+#### 태그 붙이기
+
+- 카드 정의의 **카드 태그** 입력란에 쉼표로 구분해 입력합니다. JSON에서는 `"cardTags":["하루살이","연쇄"]`처럼 배열로 적습니다. 태그는 카드당 최대 12개, 이름은 태그당 최대 24자입니다.
+- **소멸**은 사용을 마친 카드를 제외로, **하루살이**는 사용을 마쳤거나 라운드 종료까지 손패·보조 손패에 남은 카드를 묘지로 보냅니다. 사용을 마칠 때 두 태그가 함께 있으면 소멸이 우선합니다.
+- `changeCardTags`의 `cardTagMode`를 `add` 또는 `remove`로 지정하고 `changedCardTags`에 태그 이름을 적습니다. 전투 구역에서 고르면 해당 사본에만 적용하고, 보관함에서 고르면 그 전투의 카드 정의에 적용합니다.
+- 사용자 태그는 `selectedCardTag`로 카드를 고르거나, **특정 키워드 카드를 보유한 대상**과 **특정 키워드 카드를 사용한 대상** 조건에서 처리 방식 `any`로 검사할 수 있습니다. 이름이 같은 태그는 정확히 일치시킵니다.
+
+[자동 발동 예제 JSON](example-auto-play.json)에는 **연쇄 지령**과 **임시 방벽**이 들어 있습니다. 연쇄 지령은 덱 아래에서 계산한 순번에 소멸·연쇄 태그를 붙인 뒤, 그 조건에 맞는 임시 방벽을 행동력 1을 지불하고 발동합니다. 남은 행동력이 1 이상이면 독립된 마지막 효과로 1을 더 소모합니다. 카드 목록으로 가져온 후, 임시 방벽이 덱 아래에서 두 번째인 상황에서 사용하면 보호막과 제외 이동을 확인할 수 있습니다.
+
 ## 패시브, 개념 도구와 중첩
 
 | 항목 | 패시브 항목 | 중첩 항목 |
@@ -98,6 +138,28 @@
 `amountMode:"percent"`에서 `amount:30`은 30%입니다. `ratioBasis`는 해당 효과와 이벤트에서 지원할 때만 넣습니다. 비율을 적용할 중첩 이름은 `ratioStackTag`이며, 독립 축에서는 각각의 `axisPowerTag` 또는 `axisCountTag`입니다.
 
 `condition` 및 `threshold`로 단순 조건을 붙일 수 있습니다. `condition:"stack"`에는 `conditionStackTag`를, `condition:"cardUsed"`에는 `conditionCardId`를 적습니다. 키워드 카드 보유자를 효과 대상으로 삼으려면 `to:"keywordHolders"`와 `recipientKeyword:{"tag":"집중","scope":"party","zone":"configured","mode":"any","minimum":1}`를 사용합니다.
+
+### 정신력 비용 감소
+
+제작기에서 **효과 → 체력과 정신력 대가 → 정신력 비용 감소**를 연결합니다. 예를 들어 다음 패시브 효과는 턴 시작에 자신의 다음 카드 기본 비용을 30% 줄입니다.
+
+```json
+{
+  "kind": "mindCostDiscount",
+  "when": "turnStart",
+  "to": "self",
+  "amount": 30,
+  "mindDiscountMode": "percent",
+  "mindDiscountScope": "card",
+  "discountRounds": 1,
+  "discountUses": 1
+}
+```
+
+- `mindDiscountMode`는 `fixed` 또는 `percent`입니다. 비율은 할인 후 값을 내림하고, 최종 비용의 하한은 0입니다. 감소량은 `amountExpr`로 계산할 수 있습니다.
+- `mindDiscountScope`는 카드에 적힌 기본 비용 `card`, 별도 **정신력 지불** 효과 `effect`, 양쪽 `both` 중 하나입니다. 정신력 피해와 전투 규칙이 따로 붙이는 추가 요금은 별도로 처리합니다.
+- `discountRounds`는 부여한 라운드를 포함하며 0은 전투 종료까지입니다. `discountUses`는 실제로 비용을 줄인 결제 건마다 차감하며 0은 무제한입니다. 따라서 카드 한 장의 기본 비용과 별도 정신력 지불에 모두 적용하려면 두 건을 처리할 수 있는 횟수를 설정합니다.
+- 여러 블록이 부여한 할인은 부여 순서대로 적용합니다. 같은 블록이 다시 발동하면 그 할인의 수치·기간·횟수를 갱신합니다. 유지 라운드와 횟수에도 `numberExprs.discountRounds`·`numberExprs.discountUses`로 연산을 연결할 수 있습니다.
 
 ## 자주 필요한 발동과 조합
 

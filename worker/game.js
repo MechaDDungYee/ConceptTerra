@@ -1,5 +1,7 @@
 import {gridCanAimTile,gridIndex,gridValid, gridSize, gridTileGroups, gridDistance, gridPoint, gridLineOfSight, gridPaths, gridTravelCost, gridDisplacement, gridCardInRange,gridCardHasReach, gridTargetLimit, gridSplashTargets, maxRangeX, maxRangeY, customRangeRadius, maxRangeRadius, collapseTargets} from '../public/grid.js';
 import {displacementOrigins} from '../public/rules.js';
+import {cardSelectionZones,cardSelectionOrders,cardSelectionFilters,autoCardTargets,autoCardCosts,maxCardTags,parseCardTags} from '../public/rules.js';
+import {mindDiscountModes,mindDiscountScopes,baseCardMindCost,discountMindCost} from '../public/rules.js';
 import {battleVisualLimits} from '../public/rules.js';
 import {conceptToolFileFormat} from '../public/rules.js';
 import {canonicalActivityLocation,stackFileFormat} from '../public/rules.js';
@@ -118,7 +120,7 @@ function gameFlowTest(raw,row,id,owned,depth=0,budget={left:maxGateTests}){
   if(type==='condition'&&['stackScan','keywordScan','keywordOwned','keywordOwnedCount'].includes(raw.condition)){
     const holding=raw.condition.startsWith('keywordOwned');
     const keyword=holding||raw.condition==='keywordScan',period=raw.period??'round',mode=raw.mode??'any',zone=raw.zone??'active';
-    const tag=gameText(raw.tag,maxStackNameLength),scope=raw.scope??'allies',metric=raw.metric??'count',op=raw.op??'gte';
+    const tag=gameText(raw.tag,keyword?Math.max(24,maxStackNameLength):maxStackNameLength),scope=raw.scope??'allies',metric=raw.metric??'count',op=raw.op??'gte';
     const minimum=raw.minimum??1,threshold=raw.condition==='keywordOwned'?1:raw.threshold??1;
     const names=typeof raw.names==='string'?[...new Set(raw.names.split(/[,\n]/).map(name=>name.trim().normalize('NFKC')).filter(Boolean))]:[];
     if(!tag||Object.hasOwn(Object.prototype,tag)||!Object.hasOwn(stackScanScopes,scope)||(!keyword&&!Object.hasOwn(stackScanMetrics,metric)||keyword&&(!Object.hasOwn(keywordScanPeriods,period)||!Object.hasOwn(keywordScanModes,mode)))||
@@ -129,6 +131,7 @@ function gameFlowTest(raw,row,id,owned,depth=0,budget={left:maxGateTests}){
   }
   if(type==='condition'&&raw.condition&&Object.hasOwn(effectConditions,raw.condition)&&['self','target'].includes(raw.subject)){
     const {condition,subject}=raw;
+    if(condition==='payActions')gameFail('행동력 지불은 효과 자체 조건에 연결하세요.');
     if(row.when==='replace'&&condition!=='cardUsed'&&!replacementConditions.includes(condition))
       gameTimingFail('카드 교체 전에 확인할 수 있는 조건을 사용하세요.');
     const dice=Object.hasOwn(diceConditions,condition);
@@ -179,8 +182,43 @@ function gameValidateFlow(rows, limitActivations){
   }
   if(limitActivations&&activations>maxFlowActivations)gameFail('반복을 포함해 효과 블록은 최대 '+maxFlowActivations+'회 실행할 수 있어요.');
 }
+function gameCardTags(value){
+  if(value!=null&&(!Array.isArray(value)||value.some(tag=>typeof tag!=='string')))gameFail('카드 태그를 확인하세요.');
+  const tags=parseCardTags(value);
+  if(tags.length>maxCardTags||tags.some(tag=>tag.length>24))gameFail('카드 태그는 24자씩 최대 '+maxCardTags+'개까지 설정할 수 있어요.');
+  return tags;
+}
+function gameCardSelectionSettings(row,id,owned){
+  const choices={cardZone:cardSelectionZones,cardOrder:cardSelectionOrders,cardFilter:cardSelectionFilters};
+  const settings={cardZone:'hand',cardOrder:'front',cardFilter:'any'};
+  if(row.kind==='autoPlayCard'){
+    Object.assign(choices,{autoTarget:autoCardTargets,autoCost:autoCardCosts,autoSource:{move:true,copy:true},autoPayer:{owner:true,self:true}});
+    Object.assign(settings,{autoTarget:'event',autoCost:'free',autoSource:'move',autoPayer:'owner'});
+  }else{
+    choices.cardTagMode={add:true,remove:true};
+    settings.cardTagMode='add';
+    settings.changedCardTags=gameCardTags(row.changedCardTags);
+    if(!settings.changedCardTags.length)gameFail('부여하거나 제거할 카드 태그를 입력하세요.');
+  }
+  for(const [key,options] of Object.entries(choices)){
+    settings[key]=row[key]??settings[key];
+    if(!Object.hasOwn(options,settings[key]))gameFail('카드 선택 옵션을 확인하세요.');
+  }
+  if(settings.cardFilter==='specific'){
+    if(!row.selectedCardId||row.selectedCardId!==id&&!owned.some(card=>card.id===row.selectedCardId))gameFail('선택할 카드를 지정하세요.');
+    settings.selectedCardId=row.selectedCardId;
+  }
+  if(settings.cardFilter==='named'){
+    settings.selectedCardName=gameText(row.selectedCardName,80);
+    if(!settings.selectedCardName)gameFail('선택할 카드의 이름을 입력하세요.');
+  }
+  const filterTag=gameText(row.selectedCardTag,24);
+  if(filterTag)settings.selectedCardTag=filterTag;
+  return settings;
+}
 function gameCard(input,id=gameId(),owned=[],passive=false,stack=false) {
   const name=gameText(input.name,36);
+  const cardTags=gameCardTags(input.cardTags);
   const formulas=input.hitPowers??[input.power];
   if(!Array.isArray(formulas)||!gameInt(formulas.length,1,maxCardHits))gameFail('타수는 1~'+maxCardHits+'타로 설정하세요.');
   const hitTargets=input.hitTargets;
@@ -222,6 +260,7 @@ function gameCard(input,id=gameId(),owned=[],passive=false,stack=false) {
   const entries=rows.map(inputEffect=>{
     const row=normalizeStackTransfer(normalizeStackGrantAdjustment(normalizeDamageTiming(inputEffect)));
     if(!row||!Object.hasOwn(effects,row.kind)||!Object.hasOwn(effectRecipients,row.to))gameFail('효과 항목을 확인하세요.');
+    if(row.kind==='focusedAreaDamage'&&row.to!=='self')gameFail('광역 피해 합산 집중의 기준은 자신이에요.');
     if(!Object.hasOwn(timings,row.when))gameTimingFail('등록된 발동 시점 키를 입력하세요.');
     if(row&&actionPreparationEffects.includes(row.kind)&&(passive||row.when!=='battleStart'||row.to!=='self'))
       gameTimingFail('타수 보정은 카드의 전투 시작 이벤트에서 자신에게 설정하세요.');
@@ -349,7 +388,7 @@ function gameCard(input,id=gameId(),owned=[],passive=false,stack=false) {
     }
     const axisPower=independent?row.axisPower:undefined,axisCount=independent?row.axisCount:undefined;
     if(independent&&([axisPower,axisCount].every(value=>value==null)&&!row.numberExprs?.axisPower&&!row.numberExprs?.axisCount||axisPower!=null&&!gameInt(axisPower,row.kind==='consume'?1:0,maxStackPotency)||axisCount!=null&&!gameInt(axisCount,transferring?0:1,maxStatusStacks)))gameFail('중첩 위력 또는 횟수를 입력하세요.');
-    const amount=consumeAll||independent||row.kind==='adjustStackGrant'?1:row.amount;
+    const amount=consumeAll||independent||['adjustStackGrant','autoPlayCard','changeCardTags'].includes(row.kind)?1:row.amount;
     const maxAmount=consuming?(consumeScope==='total'?maxCollectiveStackConsume:maxStatusStacks):
       ['awakenBody','inscribeMeaning'].includes(row.kind)?10000:row.kind==='blockAction'?maxStatusRounds:row.kind==='reduceActions'?maxActions:row.kind==='damageFloor'?999:row.kind==='triggerKeyword'?maxKeywordTriggers:amplify&&ratio?300:100;
     if(!gameInt(amount,signed?-100:1,maxAmount)||amount===0)gameFail('효과 수치를 확인하세요.');
@@ -415,7 +454,12 @@ function gameCard(input,id=gameId(),owned=[],passive=false,stack=false) {
     if(scaleCost&&(!(scaleResource||row.scaleDiscard===true)||!gameInt(scaleCost.amount,1,100)||!['fixed','percent'].includes(scaleCost.mode)||!Object.hasOwn(healthBases,scaleCost.healthBasis||'max')))gameFail('대가의 소비량과 수치 단위를 확인하세요.');
     const copyId=row.kind==='copyFixed'?row.copyId:undefined;
     if(row.kind==='copyFixed'&&!owned.some(card=>card.id===copyId))gameFail('복제할 카드를 지정하세요.');
-    const settings={};
+    const settings=['autoPlayCard','changeCardTags'].includes(row.kind)?gameCardSelectionSettings(row,id,owned):{};
+    if(row.kind==='mindCostDiscount'){
+      const mode=row.mindDiscountMode??'fixed',scope=row.mindDiscountScope??'both';
+      if(!Object.hasOwn(mindDiscountModes,mode)||!Object.hasOwn(mindDiscountScopes,scope))gameFail('정신력 비용 감소 방식을 확인하세요.');
+      Object.assign(settings,{mindDiscountMode:mode,mindDiscountScope:scope});
+    }
     for(const [key,[label,defaultValue,min,max]] of Object.entries(effectSettings[row.kind]||{})){
       const value=row[key]??defaultValue;
       if(!gameInt(value,min,max))gameFail(label+' 값은 '+min+'~'+max+'로 설정하세요.');
@@ -519,7 +563,7 @@ function gameCard(input,id=gameId(),owned=[],passive=false,stack=false) {
   gameValidateFlow(entries,passive||stack);
   const hitFlavors=Array.isArray(input.hitFlavors)?hitPowers.map((_,index)=>gameText(input.hitFlavors[index],180)):[];
   const flavor=gameText(input.flavor,300);
-  return {id,name,...gameVisibility(input,true),unredirectable:input.unredirectable===true,power:hitPowers[0],...(flavor?{flavor}:{}),...(hitFlavors.some(Boolean)?{hitFlavors}:{}),...(hitPowers.length>1?{hitPowers}:{}),...(hitTargets?{hitTargets}:{}),range,...(rangeShape?{rangeShape}:{}),target,...(splash?{splash}:{}),requiredState,clash:!counter&&!evade&&target!=='tile'&&input.clash===true,unstoppable:!counter&&!evade&&target!=='tile'&&input.unstoppable===true&&!['guard','assist'].includes(input.role)&&target!=='self',role:input.role,cost,notes:gameText(input.notes,300),effects:entries,image};
+  return {id,name,...(cardTags.length?{cardTags}:{}),...gameVisibility(input,true),unredirectable:input.unredirectable===true,power:hitPowers[0],...(flavor?{flavor}:{}),...(hitFlavors.some(Boolean)?{hitFlavors}:{}),...(hitPowers.length>1?{hitPowers}:{}),...(hitTargets?{hitTargets}:{}),range,...(rangeShape?{rangeShape}:{}),target,...(splash?{splash}:{}),requiredState,clash:!counter&&!evade&&target!=='tile'&&input.clash===true,unstoppable:!counter&&!evade&&target!=='tile'&&input.unstoppable===true&&!['guard','assist'].includes(input.role)&&target!=='self',role:input.role,cost,notes:gameText(input.notes,300),effects:entries,image};
 }
 function gamePassive(input,id=gameId(),owned=[],stack=false){
   const limit=maxPassiveEffects+Number(stack);
@@ -592,7 +636,7 @@ function gamePassives(b,actor,when,target,source){
     Object.assign(ctx,{base:source.base,critical:source.critical,anyCritical:source.anyCritical,
       brokeShield:source.brokeShield,diceRolls:source.diceRolls,clashDifference:source.clashDifference,
       actionCard:source.actionCard||source.card,zoneEvent:source.zoneEvent,hitIndex:source.hitIndex,hitRolls:source.hitRolls,rawHitRolls:source.rawHitRolls,totalDamage:source.totalDamage,
-      paidHealth:source.paidHealth,paidMind:source.paidMind,discarded:source.discarded,
+      paidHealth:source.paidHealth,paidMind:source.paidMind,mindPaymentSucceeded:source.mindPaymentSucceeded,discarded:source.discarded,
       totalDamageUsed:(source.totalDamageUsed??=new Set()),actionGroups:source.actionGroups||gameActionGroups(b,source)});
     if(when==='hit')gameTriggerHit(b,ctx,target);
     else gameTriggers(b,ctx,when,target);
@@ -1167,6 +1211,11 @@ const scribeRewind={...gamePreset('conceptScribeRewind','속기 · 되감기 버
 function gameRuleCost(b,unit,card){
   return effectiveCardCost(unit,card,b.round);
 }
+function gameConsumeMindDiscount(unit,applied){
+  if(!applied.length)return;
+  for(const rule of applied)if(rule.remaining!=null)rule.remaining--;
+  unit.mindCostDiscounts=unit.mindCostDiscounts.filter(rule=>rule.remaining!==0);
+}
 function gameBeyondTarget(b,actor,target){
   const {x,y}=gridPoint(target.pos),blocked=gameBlocked(b,actor);
   return [[-1,0],[1,0],[0,-1],[0,1]].map(([dx,dy])=>gridIndex(x+dx,y+dy))
@@ -1628,7 +1677,7 @@ function gameBrightHit(b,ctx,unit,id){
 function gameBrightResolve(b){
   const enemy=b.units.enemy,card=b.intent.card,party=brightPassengers(b);
   const controlled=party.filter(unit=>unit.brainwashed);
-  if(gameAlive(enemy)&&gameActionLimit(enemy)>0&&brightScripted.has(card.id)){
+  if(gameAlive(enemy)&&gameActionsLeft(enemy)>0&&brightScripted.has(card.id)){
     if(card.id==='blissBless'){
       const target=b.units[b.intent.target];
       if(gameAlive(target)&&gameReach(b,card,enemy,target)){
@@ -2592,7 +2641,7 @@ function gameNormalizeAuxHand(unit){
     const cards=unit[zone];
     for(let index=(cards?.length??0)-1;index>=0;index--){
       const id=cards[index],card=unit.library[id];
-      if(!gameAuxCard(card))continue;
+      if(!gameAuxCard(card)||zone!=='hand'&&card.cardTags?.some(tag=>tag==='소멸'||tag==='하루살이'))continue;
       if(zone==='hand')gameSpliceHand(unit,index,1);
       else cards.splice(index,1);
       if(!card.temporary)unit.auxHand.push(id);
@@ -2652,6 +2701,71 @@ function gameHandCleanup(b,unit,removed){
   }
 }
 const gameZoneEvents={hand:'toHand',deck:'toDeck',grave:'toGrave',exile:'toExile'};
+const gameSelectablePiles=['hand','auxHand','deck','grave','exile','paperExiled','field'];
+function gameSelectCardInstance(b,ctx,unit,effect){
+  const zones=effect.cardZone==='any'?gameSelectablePiles:[effect.cardZone];
+  const entries=zones.flatMap(zone=>{
+    if(zone==='field'){
+      const active=(b.activeCards||[]).filter(action=>action.actor===unit);
+      if(ctx.inPlay&&ctx.actor===unit&&!active.includes(ctx))active.push(ctx);
+      return active.map(action=>({zone,action,id:action.originId||action.card.id,card:action.card}));
+    }
+    if(zone==='library')return Object.entries(unit.library).filter(([,card])=>!card.tagOrigin)
+      .map(([id,card])=>({zone,id,card}));
+    const ids=zone==='auxHand'?gameAuxHand(unit):unit[zone]||[];
+    const list=ids.map((id,index)=>({zone,index,id,card:unit.library[id],
+      virtual:zone==='auxHand'&&index>=(unit.auxHand?.length||0)}));
+    return zone==='deck'||zone==='grave'||zone==='exile'||zone==='paperExiled'?list.reverse():list;
+  }).filter(({id,card})=>card&&
+    (effect.cardFilter!=='specific'||gameCardMatches(card,effect.selectedCardId)||id===effect.selectedCardId)&&
+    (effect.cardFilter!=='named'||card.name===effect.selectedCardName)&&
+    (!effect.selectedCardTag||card.cardTags?.includes(effect.selectedCardTag)));
+  if(!effect.cardIndex)return null;
+  if(effect.cardOrder==='random')return entries.length?entries[gameRoll(entries.length)-1]:null;
+  return entries.at(effect.cardOrder==='back'?-effect.cardIndex:effect.cardIndex-1);
+}
+function gameChangeCardTags(unit,selection,effect){
+  const {card,zone,index,action,id}=selection;
+  const tags=card.cardTags||[];
+  const changed=effect.cardTagMode==='remove'?tags.filter(tag=>!effect.changedCardTags.includes(tag)):
+    [...new Set([...tags,...effect.changedCardTags])].slice(0,maxCardTags);
+  if(changed.length===tags.length&&changed.every((tag,index)=>tag===tags[index]))return;
+  if(zone==='library'){
+    unit.library[id]={...card,cardTags:changed};
+    return;
+  }
+  if(action?.autoCopy||selection.virtual||action?.virtualCard){
+    if(action)action.card={...card,cardTags:changed};
+    return;
+  }
+  const original=unit.library[id]||card;
+  const alias=gameId();
+  unit.library[alias]={...original,id:alias,tagOrigin:original.tagOrigin||original.id,cardTags:changed};
+  if(action){
+    action.originId=alias;
+    action.card={...card,cardTags:changed};
+    if(action.temporary&&unit.auxHand?.includes(id))unit.auxHand[unit.auxHand.indexOf(id)]=alias;
+    if(action.coverCharge)action.coverCharge.card=alias;
+  }else unit[zone][index]=alias;
+  if(zone==='hand'&&unit.sealedHighest?.index===index&&unit.sealedHighest.id===id)unit.sealedHighest.id=alias;
+}
+function gameExpireCardTags(b){
+  for(const unit of Object.values(b.units)){
+    const expired=[];
+    for(let index=unit.hand.length-1;index>=0;index--){
+      if(unit.library[unit.hand[index]]?.cardTags?.includes('하루살이'))expired.unshift(...gameSpliceHand(unit,index,1));
+    }
+    if(expired.length){
+      gamePlaceCards(b,unit,'grave',expired,false,undefined,'hand');
+      gameLog(b,unit.name+' · 하루살이 카드 '+expired.length+'장 만료');
+    }
+    const aux=unit.auxHand||[];
+    for(let index=aux.length-1;index>=0;index--){
+      const id=aux[index];
+      if(unit.library[id]?.cardTags?.includes('하루살이'))gamePlaceCards(b,unit,'grave',aux.splice(index,1),false,undefined,'aux',true);
+    }
+  }
+}
 function gameCardZoneEvents(b,unit,ids,when){
   if(!b||!ids.length)return;
   const entries=ids.map(id=>({unit,card:unit.library[id],when}));
@@ -2685,8 +2799,8 @@ function gameCardZoneEvents(b,unit,ids,when){
     if(queue.length>128)gameLog(b,'카드 이동 효과의 연쇄를 128회에서 멈췄습니다.');
   }finally{delete b.zoneEvents;}
 }
-function gamePlaceCards(b,unit,zone,ids,bottom=false,when=gameZoneEvents[zone],from='field'){
-  if(!unit.enemy){
+function gamePlaceCards(b,unit,zone,ids,bottom=false,when=gameZoneEvents[zone],from='field',keepZone=false){
+  if(!unit.enemy&&!keepZone){
     const auxiliary=ids.filter(id=>gameAuxCard(unit.library[id]));
     if(auxiliary.length){
       (unit.auxHand??=[]).push(...auxiliary.filter(id=>!unit.library[id].temporary));
@@ -4076,7 +4190,7 @@ function gameNext(b) {
   gameApplauseRound(b,'turnStart');
   gameFieldRound(b,'turnStart');
   for(const unit of Object.values(b.units).filter(gameAlive))gameItchRound(b,unit,'turnStart');
-  if(!gameIsFirstStop(b)&&!gameIsRail(b))b.intent.reachable=b.intent.reachable&&gameActionLimit(enemy)>0&&
+  if(!gameIsFirstStop(b)&&!gameIsRail(b))b.intent.reachable=b.intent.reachable&&gameActionsLeft(enemy)>0&&
     gameReach(b,b.intent.card,enemy,b.units[b.intent.target]);
   if(!foes.some(gameAlive)||!party.some(gameAlive))gameNext(b);
 }
@@ -4489,6 +4603,14 @@ function gameBegin(state,members,settings,actor,collections) {
 }
 
 const gameActionLimit=u=>u.blockedRounds?0:bounded((u.baseActions??baseActions)+(u.bonusActions||0)-(u.actionPenalty||0),0,maxActions);
+const gameActionsLeft=u=>Math.max(0,gameActionLimit(u)-(u.actionsSpent||0));
+function gameSpendActions(b,unit,amount,log=true){
+  if(!amount)return true;
+  if(amount>gameActionsLeft(unit))return false;
+  unit.actionsSpent=(unit.actionsSpent||0)+amount;
+  if(log)gameLog(b,unit.name+' · 행동력 '+amount+' 소모 (남은 '+gameActionsLeft(unit)+')');
+  return true;
+}
 const gamePlannedCards=plan=>plan?.cards??(plan?.card?[plan]:[]);
 const gamePaidActions=(unit,cards)=>cards.filter(plan=>plan.card&&!unit.library[plan.card]?.freeAction).length;
 const gameHasClash=plan=>gamePlannedCards(plan).some(card=>card.clash);
@@ -4502,7 +4624,7 @@ function gameAllowedTargets(b,u,card) {
 }
 function gameSelect(b,u,input) {
   const cardId=input.card||null;
-  if(cardId&&!gameActionLimit(u)&&!u.library[cardId]?.freeAction)gameFail('이번 턴에 사용할 수 있는 카드가 없어요.');
+  if(cardId&&!gameActionsLeft(u)&&!u.library[cardId]?.freeAction)gameFail('이번 턴에 사용할 수 있는 카드가 없어요.');
   const crisis=u.zero==='crisis';
   const vow=u.crisisVow||input.vow;
   if(crisis&&!Object.hasOwn(crisisVows,vow))gameFail('붕괴 직전 지킬 뜻을 선택하세요.');
@@ -4559,7 +4681,7 @@ function gameSelect(b,u,input) {
 function gameSelectTurn(b,u,input){
   if(!Object.hasOwn(input,'cards'))return gameSelect(b,u,input);
   const {cards,pos,vow}=input;
-  if(!Array.isArray(cards)||cards.length>maxActions+1||gamePaidActions(u,cards.filter(Boolean))>gameActionLimit(u))gameFail('이번 턴 행동량까지만 카드를 예약할 수 있어요.');
+  if(!Array.isArray(cards)||cards.length>maxActions+1||gamePaidActions(u,cards.filter(Boolean))>gameActionsLeft(u))gameFail('이번 턴 행동량까지만 카드를 예약할 수 있어요.');
   if(cards.some(card=>!card||typeof card.card!=='string'||!card.card))gameFail('예약할 카드를 확인하세요.');
   const clashes=cards.filter(card=>card.clash===true||['clash','intercept'].includes(card.stance));
   const clashTargets=new Set(clashes.map(card=>gameIsRail(b)?card.foeIntent:'enemy'));
@@ -4623,9 +4745,9 @@ function gameBotPlan(b,u,allowClash=true) {
 }
 
 function gameBotTurn(b,u){
-  if(!gameActionLimit(u))return gameSelect(b,u,{pos:u.pos,vow:u.crisisVow||'face'});
+  if(!gameActionsLeft(u))return gameSelect(b,u,{pos:u.pos,vow:u.crisisVow||'face'});
   const first=gameBotPlan(b,u);
-  if(!first.card||gameActionLimit(u)===1||u.zero==='crisis'||u.collapsed)return first;
+  if(!first.card||gameActionsLeft(u)===1||u.zero==='crisis'||u.collapsed)return first;
   const cards=[first],hand=[...u.hand],auxHand=[...(u.auxHand||[])];
   const reserve=id=>{
     const zone=hand.includes(id)?hand:auxHand;
@@ -4633,7 +4755,7 @@ function gameBotTurn(b,u){
   };
   reserve(first.card);
   // Additional cards use the same position and the first card's clash choice.
-  for(let slot=1;slot<gameActionLimit(u)&&(hand.length||auxHand.length);slot++){
+  for(let slot=1;slot<gameActionsLeft(u)&&(hand.length||auxHand.length);slot++){
     const extra=gameBotPlan(b,{...u,pos:first.pos,move:0,hand,auxHand},false);
     if(!extra.card)break;
     cards.push(extra);
@@ -4642,7 +4764,8 @@ function gameBotTurn(b,u){
   return gameSelectTurn(b,u,{pos:first.pos,cards});
 }
 
-const gameCardMatches=(card,id)=>card?.id===id||card?.shareOrigin===id;
+const gameCardMatches=(card,id)=>!!id&&(card?.id===id||card?.shareOrigin===id||card?.tagOrigin===id);
+const gameCombatCard=card=>card?.tagOrigin?{...card,id:card.tagOrigin}:card;
 const gameGroupUnits=({primary,secondary})=>primary?[primary,...secondary]:secondary;
 function gameTileGroups(b,card,actor,tile){
   return gridTileGroups(card,actor,tile,Object.values(b.units),b.walls);
@@ -4672,6 +4795,9 @@ function gameEffectCondition(b,ctx,u,e,target,when){
     return total<=n;
   }
   switch(e.condition){
+    case 'actionsAtLeast':
+    case 'payActions':return gameActionsLeft(u)>=n;
+    case 'actionsSpent':return (u.actionsSpent||0)>=n;
     case 'replayedHit':return !!ctx.replayingHit;
     case 'evadeAttempt':return ctx.evadeResult==='attempt';
     case 'evadeSuccess':return ctx.evadeResult==='success';
@@ -4696,8 +4822,8 @@ function gameEffectCondition(b,ctx,u,e,target,when){
       return action.role==='normal'&&!action.concept&&!action.passive;
     }
     case 'healthPaid': return ctx.paidHealth>0;
-    case 'mindPaid': return ctx.paidMind>0;
-    case 'bothPaid': return ctx.paidHealth>0&&ctx.paidMind>0;
+    case 'mindPaid': return ctx.paidMind>0||ctx.mindPaymentSucceeded===true;
+    case 'bothPaid': return ctx.paidHealth>0&&(ctx.paidMind>0||ctx.mindPaymentSucceeded===true);
     case 'discardPaid': return ctx.discarded>0;
     case 'discardCount': return ctx.discarded>=n;
     case 'targeted': return b.intent.target===u.id;
@@ -5127,6 +5253,18 @@ function gameFlowValue(b,ctx,unit,node,hitIndex=ctx.hitIndex||0){
       case 'selfMind': return actor.mind??0;
       case 'selfShield': return actor.shield;
       case 'selfHand': return actor.hand.length;
+      case 'selfActions': return gameActionsLeft(actor);
+      case 'targetActions': return unit?gameActionsLeft(unit):0;
+      case 'selfActionsSpent': return actor.actionsSpent??0;
+      case 'targetActionsSpent': return unit?.actionsSpent??0;
+      case 'selfDeck': return actor.deck.length;
+      case 'selfGrave': return actor.grave.length;
+      case 'selfExile': return actor.exile.length;
+      case 'selfAuxHand': return gameAuxHand(actor).length;
+      case 'targetDeck': return unit?.deck.length??0;
+      case 'targetGrave': return unit?.grave.length??0;
+      case 'targetExile': return unit?.exile.length??0;
+      case 'targetAuxHand': return unit?gameAuxHand(unit).length:0;
       case 'targetHp': return unit?.hp??0;
       case 'targetMaxHp': return unit?.maxHp??0;
       case 'targetLostHp': return unit?unit.maxHp-unit.hp:0;
@@ -5164,7 +5302,7 @@ const gameKeywordMode=effect=>stackGrantEffects.includes(effect.kind)?'grant':ef
 function gameRecordKeywordUse(b,ctx){
   if(ctx.keywordRecorded||ctx.card.passive)return;
   ctx.keywordRecorded=true;
-  const tags=new Set();
+  const tags=new Set(ctx.card.gmOnly?[]:(ctx.card.cardTags||[]).map(tag=>'any:'+tag));
   for(const effect of ctx.card.effects){
     if(effect.gmOnly||!effect.tag)continue;
     const mode=gameKeywordMode(effect);
@@ -5198,8 +5336,9 @@ function gameKeywordOwned(b,unit,test){
     test.zone==='active'?['hand','auxHand','deck','grave']:test.zone==='configured'?['configuredDeck']:[test.zone];
   return zones.flatMap(zone=>foeDeck&&['deck','configuredDeck'].includes(zone)?foeDeck.cards:unit[zone]||[]).filter(id=>{
     const card=unit.library[id]||(foeDeck?foeCards[id]:null);
-    return card&&!card.gmOnly&&card.effects.some(effect=>!effect.gmOnly&&effect.tag===test.tag&&
-      (test.mode==='any'||gameKeywordMode(effect)===test.mode));
+    return card&&!card.gmOnly&&((test.mode==='any'&&card.cardTags?.includes(test.tag))||
+      card.effects.some(effect=>!effect.gmOnly&&effect.tag===test.tag&&
+      (test.mode==='any'||gameKeywordMode(effect)===test.mode)));
   }).length;
 }
 function gameScanCandidates(b,ctx,test){
@@ -5323,7 +5462,7 @@ function gameZoneMatches(ctx,effect){
     owner==='party'&&unit.enemy!==actor.enemy||
     owner==='enemy'&&unit.enemy===actor.enemy)return false;
   const match=effect.zoneCard||(source.passive?'any':'same');
-  const same=card.id===source.id;
+  const same=(card.tagOrigin||card.id)===(source.tagOrigin||source.id);
   if(match==='same')return same;
   if(match==='other')return !same;
   if(match==='specific')return gameCardMatches(card,effect.zoneCardId);
@@ -5567,7 +5706,7 @@ function gameApplyVisibleEffect(b,ctx,when,target,depth,effect,u,applied,consume
   // Only numerical effects belonging to this hit use the bonuses accumulated earlier in this sequence.
   const amplifier=effect.hitIndex===ctx.hitIndex&&ctx.hitAmplifiers?.get(ctx.hitIndex);
   const amplifiable=effect.kind!=='amplifyHit'&&!unnumberedEffects.includes(effect.kind);
-  const raw=effect.amountExpr?Math.trunc(effect.amountMode==='percent'&&effect.amountExpr.type==='percent'?
+  const raw=effect.amountExpr?Math.trunc((effect.amountMode==='percent'||effect.mindDiscountMode==='percent')&&effect.amountExpr.type==='percent'?
     effect.amountExpr.value:gameFlowValue(b,ctx,ctx.actionPreparation||effect.kind==='saveActionValue'?target||u:u,effect.amountExpr,effect.hitIndex)):effect.amount;
   const signed=signedEffects.includes(effect.kind)||ratioEffects[effect.kind]?.[1]===0;
   const maximum=effect.kind==='blockAction'?maxStatusRounds:effect.kind==='reduceActions'?maxActions:
@@ -5582,9 +5721,22 @@ function gameApplyVisibleEffect(b,ctx,when,target,depth,effect,u,applied,consume
   const amount=magnitude*multiplier*stackScale,tag=effect.tag;
   if(!amount&&effect.kind!=='adjustStackGrant')return;
   const converted=(effect.kind==='amplifyHit'||stagedPowerEffects.includes(effect.kind)&&!effect.ratioBasis)?amount:gameRatioAmount(ctx,effect,u,amount);
-  const n=effect.kind==='healthCost'&&gameHealthBase(u,effect.healthBasis)>0?Math.max(1,converted):converted;
+  const mindDiscount=effect.kind==='mindCost'&&converted>0?discountMindCost(u,converted,'effect',b.round):null;
+  const n=mindDiscount?mindDiscount.cost:effect.kind==='healthCost'&&gameHealthBase(u,effect.healthBasis)>0?Math.max(1,converted):converted;
   const ratioModifier=effect.amountMode==='percent'&&!effect.ratioBasis&&['power','focus','weaken','outgoingDamage','incomingDamage'].includes(effect.kind);
-  if(!n&&!ratioModifier&&effect.kind!=='adjustStackGrant')return;
+  if(!n&&!mindDiscount&&!ratioModifier&&effect.kind!=='adjustStackGrant')return;
+  const selectsCard=effect.kind==='autoPlayCard'||effect.kind==='changeCardTags';
+  const onceOnUse=when==='use'&&effect.to==='self'&&(selectsCard||['spendActions','mindCostDiscount','focusedAreaDamage'].includes(effect.kind)||effect.condition==='payActions');
+  if(onceOnUse&&ctx.once.has(sourceEffect))return;
+  const selection=selectsCard?gameSelectCardInstance(b,ctx,u,effect):null;
+  if(selectsCard&&!selection)return;
+  const auto=effect.kind==='autoPlayCard'?gameAutomaticPlan(b,ctx,u,selection,effect,target):null;
+  if(effect.kind==='autoPlayCard'&&!auto)return;
+  const conditionCost=effect.condition==='payActions'?(effect.threshold??1):0;
+  const separateCost=effect.kind==='spendActions'?n:0;
+  const ownerCost=auto?.payer===u?auto.cost:0;
+  if(conditionCost+separateCost+ownerCost>gameActionsLeft(u))return;
+  if(auto&&auto.cost>gameActionsLeft(auto.payer))return;
   if(charge){
     if(effect.kind==='healthCost'&&(!gameAlive(u)||u.hp<=n))return;
     if(effect.kind==='mindCost'&&(u.enemy||!gameAlive(u)||u.mind<n))return;
@@ -5592,13 +5744,15 @@ function gameApplyVisibleEffect(b,ctx,when,target,depth,effect,u,applied,consume
     (actor.effectUsage??={})[key]={period,count:count+1};
     if(effect.limitGroup)(ctx.chargedLimitGroups??=new Set()).add(key);
   }
+  if(onceOnUse)ctx.once.add(sourceEffect);
+  gameSpendActions(b,u,conditionCost+separateCost);
   if(card.passive&&!ctx.passiveLogged){
     gameLog(b,actor.name+' · '+(card.stackCount?'중첩':'패시브')+' 「'+card.name+'」 발동');
     if(!card.stackCount)gamePassiveVisual(b,actor,card.name);
     ctx.passiveLogged=true;
   }
   applied?.add(u.id);
-  if(!n&&effect.kind!=='adjustStackGrant')return;
+  if(!n&&!mindDiscount&&effect.kind!=='adjustStackGrant')return;
   if(singleTotal)(ctx.totalDamageUsed??=new Set()).add(sourceEffect);
     if(stagedPowerEffects.includes(effect.kind)){
       ctx.once.add(sourceEffect);
@@ -5628,6 +5782,19 @@ function gameApplyVisibleEffect(b,ctx,when,target,depth,effect,u,applied,consume
       return;
     }
     switch(effect.kind) {
+      case 'autoPlayCard': gameActivateAutomaticCard(b,u,selection,auto);break;
+      case 'changeCardTags': gameChangeCardTags(u,selection,effect);break;
+      case 'spendActions': break;
+      case 'mindCostDiscount': {
+        const key=actor.id+':'+card.id+':'+card.effects.indexOf(sourceEffect.flowSource||sourceEffect);
+        const rules=(u.mindCostDiscounts??=[]);
+        const index=rules.findIndex(rule=>rule.key===key);
+        const rule={key,mode:effect.mindDiscountMode,scope:effect.mindDiscountScope,amount:Math.min(100,n),
+          through:effect.discountRounds?b.round+effect.discountRounds-1:null,remaining:effect.discountUses||null};
+        if(index<0)rules.push(rule);else rules[index]=rule;
+        gameLog(b,u.name+' · 정신력 비용 감소 '+rule.amount+(rule.mode==='percent'?'%':''));
+        break;
+      }
       case 'shieldConversion':
       case 'lifeSteal': {
         const key=actor.id+':'+card.id+':'+card.effects.indexOf(sourceEffect.flowSource||sourceEffect);
@@ -5803,9 +5970,11 @@ function gameApplyVisibleEffect(b,ctx,when,target,depth,effect,u,applied,consume
         break;
       case 'mindCost':
         if(!u.enemy&&gameAlive(u)&&u.mind>=n){
-          gameMental(b,u,-n,true);
+          gameConsumeMindDiscount(u,mindDiscount.applied);
+          if(n)gameMental(b,u,-n,true);
           ctx.paidMind=n;
-          gameLog(b,u.name+' · 대가로 정신력 '+n+' 지불');
+          ctx.mindPaymentSucceeded=true;
+          gameLog(b,u.name+' · 대가로 정신력 '+n+' 지불'+(converted>n?' ('+(converted-n)+' 감소)':''));
         }else gameLog(b,u.name+' · 정신력 대가 미지불');
         break;
       case 'rallyHeal':
@@ -6140,6 +6309,17 @@ function gameApplyVisibleEffect(b,ctx,when,target,depth,effect,u,applied,consume
       case 'drain': if(origin.kind!=='stack'||!u.collapsed)gameMentalDamage(b,u,scaleKeywordDamage(n),actor,origin);break;
       case 'pierce':
       case 'recoil': damage(n,true);break;
+      case 'focusedAreaDamage': {
+        const enemies=gameEffectRecipients(b,actor,'allEnemies');
+        const priority=(a,c)=>c.hp-a.hp||gameDistance(actor,a)-gameDistance(actor,c)||a.pos-c.pos;
+        const focus=enemies.reduce((best,enemy)=>!best||priority(enemy,best)<0?enemy:best,null);
+        const total=enemies.reduce((sum,enemy)=>sum+gameDamage(b,enemy,scaleKeywordDamage(n),actor,true,false,true,origin),0);
+        if(total&&gameAlive(focus)){
+          gameLog(b,actor.name+' · 광역 피해 합산 '+total+' → '+focus.name);
+          gameDamage(b,focus,total,actor,true,false,true,origin);
+        }
+        break;
+      }
       case 'fixedDamage':
       case 'piercingFixedDamage': {
         damage(n,effect.kind==='piercingFixedDamage',true);
@@ -6297,6 +6477,7 @@ function gameEnemyAction(b,actor,target,card=b.intent.card){
   const effective=card.splash&&(intent?.noSplash||target.defenseSplashCut===b.round)?{...card,splash:null}:card;
   const selected=gameNewConcept(b)&&effective.target==='area'?gameConceptParty(b):[target];
   const ctx=gameContext(actor,effective,selected);
+  ctx.inPlay=true;
   gameCountCardUse(b,ctx);
   if(gameIsRail(b)){
     if(actor.id!=='enemy'&&b.encounter.leaderDownRound<b.round)ctx.mod-=3;
@@ -6314,13 +6495,21 @@ function gameEnemyAction(b,actor,target,card=b.intent.card){
   return ctx;
 }
 function gameFinishCard(b,ctx){
+  b.waitingCards?.get(ctx.actor.id)?.delete(ctx.waitingPlan);
   gameRecordGuestAction(b,ctx);
   gameTriggers(b,ctx,'end',ctx.targets[0]||ctx.actor);
   gamePassives(b,ctx.actor,'end',ctx.targets[0]||ctx.actor,ctx);
   const u=ctx.actor,id=ctx.originId||ctx.card.id;
-  if(u.enemy)return;
+  gameRemoveActiveCard(b,ctx);
+  if(ctx.autoCopy||u.enemy&&!ctx.autoPlayed)return;
+  const tags=u.library[id]?.cardTags||[];
+  if(tags.includes('소멸')||tags.includes('하루살이')){
+    if(ctx.temporary&&u.auxHand?.includes(id))u.auxHand.splice(u.auxHand.indexOf(id),1);
+    if(!ctx.temporary||!ctx.virtualCard)gamePlaceCards(b,u,tags.includes('소멸')?'exile':'grave',[id],false,undefined,'field',true);
+    return;
+  }
   if(ctx.temporary){gameCardMove(b,u,'field','aux',[id]);return;}
-  if(u.library[id]?.generated)return;
+  if(u.library[id]?.generated&&!ctx.autoPlayed)return;
   if(ctx.destination==='hand'&&u.hand.length<12)gamePlaceCards(b,u,'hand',[id]);
   else if(ctx.destination==='deckTop')gamePlaceCards(b,u,'deck',[id]);
   else if(ctx.destination==='deckBottom')gamePlaceCards(b,u,'deck',[id],true);
@@ -6343,7 +6532,7 @@ function gameCardReactions(b,unit,when,attacker,event){
     if(!source.card.effects.some(effect=>effect.when===when))continue;
     const ctx=gameContext(unit,source.card,[attacker],source.moved);
     Object.assign(ctx,{base:event.base,critical:event.critical,brokeShield:event.brokeShield,
-      discarded:source.discarded||0,paidHealth:source.paidHealth||0,paidMind:source.paidMind||0,
+      discarded:source.discarded||0,paidHealth:source.paidHealth||0,paidMind:source.paidMind||0,mindPaymentSucceeded:source.mindPaymentSucceeded,
       reactionRound:source.reactionRound,reactionWindows:source.reactionWindows});
     gameTriggers(b,ctx,when,attacker);
   }
@@ -6772,6 +6961,7 @@ function gameCover(b,attacker,target,attackCard=b.intent.card){
   ctx.discarded=charge.discarded||0;
   ctx.paidHealth=charge.paidHealth||0;
   ctx.paidMind=charge.paidMind||0;
+  ctx.mindPaymentSucceeded=charge.mindPaymentSucceeded;
   ctx.mod+=charge.powerBonus||0;
   ctx.powerPercent=charge.powerPercent||0;
   Object.assign(ctx,charge.powerStages);
@@ -6834,36 +7024,130 @@ function gameReplacement(b,u,original,plan,moved,originalTargets){
     }
   }
 }
-function gamePrepareAction(b,u,plan,moved){
+function gameAutomaticPlan(b,ctx,unit,selection,effect,eventTarget){
+  const {zone,id,virtual}=selection;
+  const card=gameCombatCard(selection.card);
+  const copy=effect.autoSource==='copy'||['library','field'].includes(zone)||virtual;
+  if(zone==='hand'&&unit.sealedHighest?.round===b.round&&unit.sealedHighest.index===selection.index)return;
+  if(!gameCanPlan(unit)||!cardUsable(unit,card,b.round)||(card.concept||card.refill)&&unit.mind<gameRuleCost(b,unit,card)||
+    (unit.censusSeals||[]).some(seal=>seal.through>=b.round&&seal.name===card.name)||b.encounter?.censusBan?.includes(card.name))return;
+  const chain=b.automaticCardChain;
+  const key=unit.id+':'+(card.tagOrigin||card.id);
+  if(chain?.size>=12||chain?.has(key)||(!copy&&b.activeCards?.some(ctx=>ctx.actor===unit&&ctx.originId===id&&ctx.temporary)))return;
+  if(b.automaticCardUses>=64)return;
+  const targets=card.target==='tile'?[]:unit.collapsed?
+    collapseTargets(card,unit,Object.values(b.units),gameBattleWalls(b)):gameAllowedTargets(b,unit,card);
+  const distance=target=>gameDistance(unit,target);
+  const fromEvent=eventTarget||ctx.targets[0];
+  const order=effect.autoTarget;
+  if(order==='random')targets.splice(0,targets.length,...gameShuffle(targets));
+  else targets.sort((a,c)=>order==='farthest'?distance(c)-distance(a):
+    order==='lowestHp'?a.hp-c.hp:order==='highestHp'?c.hp-a.hp:
+    order==='event'&&(a===fromEvent||c===fromEvent)?Number(c===fromEvent)-Number(a===fromEvent):distance(a)-distance(c));
+  const targetTile=card.target==='tile'?(order==='event'&&fromEvent&&
+    gridCardInRange(card,unit.pos,fromEvent.pos)&&!b.walls.includes(fromEvent.pos)?fromEvent.pos:gameChooseTile(b,card,unit)):null;
+  const chosen=gridTargetLimit(card)?targets.slice(0,gridTargetLimit(card)):targets;
+  if(card.target==='tile'?targetTile==null:!['guard','counter','evade'].includes(card.role)&&!chosen.length)return;
+  const guardTarget=card.role==='guard'&&fromEvent!==unit&&fromEvent?.enemy===unit.enemy&&gameReach(b,card,unit,fromEvent)?fromEvent.id:null;
+  const payer=effect.autoPayer==='self'?ctx.actor:unit;
+  const cost=effect.autoCost==='custom'?effect.autoActionCost:effect.autoCost==='normal'&&!card.freeAction?1:0;
+  const copyId=unit.hand.find((other,index)=>index!==selection.index||zone!=='hand'||copy);
+  if(card.effects.some(effect=>effect.kind==='copyChosen')&&!copyId)return;
+  return {card,copy,key,payer,cost,plan:{card:id,targets:guardTarget?[guardTarget]:chosen.map(target=>target.id),targetTile,copyId}};
+}
+function gameActivateAutomaticCard(b,unit,selection,auto){
+  const chain=b.automaticCardChain??=new Set();
+  const shock=b.shock;
+  chain.add(auto.key);
+  b.automaticCardUses=(b.automaticCardUses||0)+1;
+  try{
+    if(!gameSpendActions(b,auto.payer,auto.cost))return;
+    b.shock={};
+    const ctx=gamePrepareAction(b,unit,auto.plan,0,{...selection,...auto});
+    if(!ctx)return;
+    if(['guard','counter','evade'].includes(ctx.card.role)){
+      if(b.counterPlans)(b.autoReactionContexts??=[]).push(ctx);
+      else{
+        const {card,originId,autoCopy,rulePaid,discarded,paidHealth,paidMind,mindPaymentSucceeded,mod,destination,copyId}=ctx;
+        const power=Object.fromEntries(stagedPowerEffects.flatMap(kind=>[kind,kind+'Percent']).concat('powerPercent').filter(key=>ctx[key]).map(key=>[key,ctx[key]]));
+        (b.pendingAutomaticReactions??=[]).push({actorId:unit.id,card,originId,autoCopy,rulePaid,discarded,paidHealth,paidMind,mindPaymentSucceeded,mod,destination,copyId,power});
+        gameRemoveActiveCard(b,ctx);
+      }
+      return;
+    }
+    if(gameAlive(unit))gameUnopposedAttack(b,ctx);
+    gameFinishCard(b,ctx);
+  }finally{
+    if(shock===undefined)delete b.shock;else b.shock=shock;
+    chain.delete(auto.key);
+    if(!chain.size)delete b.automaticCardChain;
+  }
+}
+function gameRemoveActiveCard(b,ctx){
+  const index=b.activeCards?.indexOf(ctx)??-1;
+  if(index>=0)b.activeCards.splice(index,1);
+  if(!b.activeCards?.length)delete b.activeCards;
+}
+function gameRestoreAutomaticReactions(b){
+  const pending=b.pendingAutomaticReactions||[];
+  delete b.pendingAutomaticReactions;
+  for(const {actorId,card,power,...saved} of pending){
+    const actor=b.units[actorId];
+    if(!actor)continue;
+    const ctx=Object.assign(gameContext(actor,card,[actor]),saved,power,{autoPlayed:true});
+    (b.activeCards??=[]).push(ctx);
+    (b.autoReactionContexts??=[]).push(ctx);
+    if(!gameAlive(actor)||card.role==='guard')continue;
+    const reactions=card.role==='counter'?b.counterPlans:b.evasionPlans;
+    const queue=reactions.get(actor.id)||[];
+    queue.push(ctx);
+    reactions.set(actor.id,queue);
+  }
+}
+function gamePrepareAction(b,u,plan,moved,automatic){
   const waiting=b.waitingCards?.get(u.id);
   waiting?.delete(plan);
   if(!plan?.card||!gameCanPlan(u))return;
-  const baseCard=u.library[plan.card];
+  const storedCard=u.library[plan.card];
+  const baseCard=automatic?.card||gameCombatCard(storedCard);
   const original=plan.targetTile!=null&&gridCanAimTile(baseCard)&&baseCard.target!=='tile'?{...baseCard,target:'tile',clash:false}:baseCard;
   if(!cardUsable(u,original,b.round))return;
-  if(u.defenseSkip>0&&!original.freeAction){u.defenseSkip--;gameLog(b,u.name+' · 구르기로 행동 1회 봉쇄');return;}
-  const handIndex=gameHandCardIndex(u,original.id,b.round);
-  const temporary=handIndex<0;
-  if(temporary&&!gameAuxHand(u).includes(original.id)){
+  if(!automatic&&u.defenseSkip>0&&!original.freeAction){u.defenseSkip--;gameLog(b,u.name+' · 구르기로 행동 1회 봉쇄');return;}
+  const handIndex=gameHandCardIndex(u,plan.card,b.round);
+  const temporary=!automatic&&handIndex<0;
+  if(!automatic&&temporary&&!gameAuxHand(u).includes(plan.card)){
     gameLog(b,u.name+' · '+original.name+'이 손패에 없어 행동을 건너뜁니다.');
     return;
   }
-  if(!temporary)gameSpliceHand(u,handIndex,1);
-  gameCardMove(b,u,temporary?'aux':'hand','field',[original.id]);
+  if(!automatic&&!gameSpendActions(b,u,original.freeAction?0:1,false)){
+    const name=original.gmOnly?original.publicName||'숨겨진 카드':original.name;
+    gameLog(b,u.name+' · 행동력 부족으로 '+name+' 사용을 건너뜁니다.');
+    return;
+  }
+  const from=automatic?.zone==='auxHand'?'aux':automatic?.zone||(temporary?'aux':'hand');
+  const originId=automatic?.id||plan.card;
+  if(automatic&&!automatic.copy){
+    if(from==='hand')gameSpliceHand(u,automatic.index,1);
+    else u[automatic.zone].splice(automatic.index,1);
+  }else if(!automatic&&!temporary)gameSpliceHand(u,handIndex,1);
+  if(!automatic?.copy)gameCardMove(b,u,from,'field',[originId]);
+  const abandon=()=>{
+    if(automatic?.copy)return;
+    if(temporary)gameCardMove(b,u,'field','aux',[originId]);
+    else gamePlaceCards(b,u,'grave',[originId]);
+  };
   const originalTargets=original.target==='tile'?gameGroupUnits(gameTileGroups(b,original,u,plan.targetTile)):['guard','counter'].includes(original.role)?[u]:u.collapsed?[]:!gridTargetLimit(original)?gameAllowedTargets(b,u,original):plan.targets.map(id=>b.units[id]).filter(v=>gameAlive(v)&&gameReach(b,original,u,v));
   const replacement=original.unredirectable?null:gameReplacement(b,u,original,plan,moved,originalTargets);
   const card=replacement?.card||original;
   const targets=replacement?.targets||originalTargets;
   if(!gameAlive(u)){
-    if(temporary)gameCardMove(b,u,'field','aux',[original.id]);
-    else gamePlaceCards(b,u,'grave',[original.id]);
+    abandon();
     return;
   }
-  if(card.role!=='assist'){
+  if(automatic||card.role!=='assist'){
     gameTriggerCardMark(b,u,card);
     if(!gameAlive(u)){
-      if(temporary)gameCardMove(b,u,'field','aux',[original.id]);
-      else gamePlaceCards(b,u,'grave',[original.id]);
+      abandon();
       return;
     }
   }
@@ -6873,7 +7157,10 @@ function gamePrepareAction(b,u,plan,moved){
   const blackInk=b.encounter?.id==='artist01'&&b.encounter.aura==='black'?2:0;
   const inkMark=u.inkCostMark?.through===b.round&&u.inkCostMark.id===card.id;
   if(surcharge)delete u.conceptCost;
-  const paid=gameRuleCost(b,u,card)*(inkMark?2:1)+surcharge+blackInk;
+  const baseMindCost=baseCardMindCost(u,card,b.round);
+  const discount=discountMindCost(u,baseMindCost,'card',b.round);
+  gameConsumeMindDiscount(u,discount.applied);
+  const paid=discount.cost*(inkMark?2:1)+surcharge+blackInk;
   if(inkMark)delete u.inkCostMark;
   if(u.applauseRefund?.through===b.round&&u.applauseRefund.id===card.id){
     gameMental(b,u,2);
@@ -6882,6 +7169,7 @@ function gamePrepareAction(b,u,plan,moved){
   if(release)delete u.applauseRelease;
   if(card.cost&&u.ruleHalfCost>=b.round)delete u.ruleHalfCost;
   if(card.cost&&u.scribeDiscount>=b.round)delete u.scribeDiscount;
+  if(discount.cost<baseMindCost)gameLog(b,u.name+' · 기본 정신력 비용 '+(baseMindCost-discount.cost)+' 감소');
   if(paid){gameMental(b,u,-paid,true);gameLog(b,u.name+(card.concept?' 개념구':card.refill?' 재작성 카드':' 혹사')+' · 정신력 -'+paid);}
   const ctx=gameContext(u,card,targets,moved);
   ctx.rulePaid=paid;
@@ -6890,11 +7178,12 @@ function gamePrepareAction(b,u,plan,moved){
   gameCountCardUse(b,ctx);
   ctx.waitingPlan=plan;
   waiting?.set(plan,ctx);
-  if(card.effects.some(effect=>effect.reactionRounds||effect.numberExprs?.reactionRounds)&&u.library[card.id]===card){
+  const reactionCardId=card===original?originId:card.id;
+  if(card.effects.some(effect=>effect.reactionRounds||effect.numberExprs?.reactionRounds)&&u.library[reactionCardId]){
     const reactions=u.cardReactions??={};
-    if(!card.effects.some(effect=>effect.durationPolicy||effect.durationCap||effect.numberExprs?.durationCap))reactions[card.id]=b.round;
+    if(!card.effects.some(effect=>effect.durationPolicy||effect.durationCap||effect.numberExprs?.durationCap))reactions[reactionCardId]=b.round;
     else{
-      const previous=reactions[card.id];
+      const previous=reactions[reactionCardId];
       const windows=typeof previous==='object'?previous:{};
       for(const [index,effect] of card.effects.entries()){
         if(!['struck','hurt'].includes(effect.when))continue;
@@ -6907,10 +7196,12 @@ function gamePrepareAction(b,u,plan,moved){
         const through=gameRenewThrough(b.round,old,rounds,{...effect,durationCap:cap});
         if(through!==undefined)windows[index]=through;
       }
-      reactions[card.id]=windows;
+      reactions[reactionCardId]=windows;
     }
   }
-  ctx.originId=original.id;
+  ctx.originId=originId;
+  ctx.autoPlayed=!!automatic;
+  ctx.autoCopy=automatic?.copy;
   if(card.target==='tile'){
     ctx.targetTile=replacement?replacement.targetTile:plan.targetTile;
     ctx.actionGroups=gameActionGroups(b,ctx);
@@ -6918,43 +7209,46 @@ function gamePrepareAction(b,u,plan,moved){
   if(card.id===original.id)Object.assign(ctx,b.actionPreparations?.get(plan));
   const baseMod=ctx.mod;
   ctx.temporary=temporary;
+  ctx.virtualCard=temporary&&!u.auxHand?.includes(originId);
   ctx.copyId=replacement?replacement.copyId:plan.copyId;
   ctx.goal=plan.pos;
   ctx.intercept=plan.intercept===true;
   ctx.foeIntent=plan.foeIntent;
   const clashFoe=b.units[plan.foeIntent||'enemy'];
   ctx.clash=plan.clash&&gameAlive(clashFoe)&&(!replacement||card.clash&&targets.includes(clashFoe))&&gameReach(b,card,u,clashFoe);
-  gameLog(b,u.name+' · '+(card.gmOnly?(card.publicName||'숨겨진 카드'):card.name));
-  if(card.role!=='assist')gamePassives(b,u,'use',targets[0]||null,ctx);
+  (b.activeCards??=[]).push(ctx);
+  gameLog(b,u.name+' · '+(card.gmOnly?(card.publicName||'숨겨진 카드'):card.name)+(automatic?' 자동 발동':''));
+  if(automatic||card.role!=='assist')gamePassives(b,u,'use',targets[0]||null,ctx);
   if(card.role==='guard'){
     u.guardRound=b.round;
     const protectedId=(replacement?replacement.protectedId:plan.targets?.[0])||null;
-    ctx.coverCharge={card:card.id,target:protectedId,copyId:ctx.copyId};
+    ctx.coverCharge={card:card===original?originId:card.id,target:protectedId,copyId:ctx.copyId};
     (u.cover??=[]).push(ctx.coverCharge);
     gameLog(b,u.name+' · 원호 방어 1 획득 (보유 '+u.cover.length+') · '+(protectedId?b.units[protectedId].name+' 지정':'자동'));
   }
-  if(card.role==='evade'){
+  if(card.role==='evade'&&b.evasionPlans){
     const evasions=b.evasionPlans.get(u.id)??[];
     evasions.push(ctx);
     b.evasionPlans.set(u.id,evasions);
     gameLog(b,u.name+' · 회피 준비');
   }
-  if(card.role==='counter'){
+  if(card.role==='counter'&&b.counterPlans){
     const planned=b.counterPlans.get(u.id)??[];
     planned.push(ctx);
     b.counterPlans.set(u.id,planned);
     gameLog(b,u.name+' · 반격 준비');
   }
-  if((!u.collapsed&&card.role!=='assist')||['guard','counter','evade'].includes(card.role)){
+  if(automatic||(!u.collapsed&&card.role!=='assist')||['guard','counter','evade'].includes(card.role)){
     if(card.role==='counter')gameTriggers(b,ctx,'use',u);
     else if(targets.length){for(const target of targets)gameTriggers(b,ctx,'use',target);}
     else gameTriggers(b,ctx,'use',null);
   }
   if(card.role==='guard'){
-    const charge=u.cover.at(-1);
+    const charge=ctx.coverCharge;
     charge.discarded=ctx.discarded;
     charge.paidHealth=ctx.paidHealth;
     charge.paidMind=ctx.paidMind;
+    charge.mindPaymentSucceeded=ctx.mindPaymentSucceeded;
     charge.powerBonus=ctx.mod-baseMod;
     charge.powerPercent=ctx.powerPercent||0;
     charge.powerStages=Object.fromEntries(stagedPowerEffects.flatMap(kind=>[kind,kind+'Percent']).filter(key=>ctx[key]).map(key=>[key,ctx[key]]));
@@ -6968,7 +7262,7 @@ function gameEnemyReady(b){
   if(gameIsBright(b)&&brightScripted.has(b.intent.card.id))return false;
   if(gameIsRail(b)||gameIsFirstStop(b)||gameIsCollector(b)&&b.encounter.breakRound===b.round)return false;
   const enemy=b.units.enemy,target=b.units[b.intent.target];
-  return gameAlive(enemy)&&gameActionLimit(enemy)>0&&gameAlive(target)&&
+  return gameAlive(enemy)&&gameActionsLeft(enemy)>0&&gameAlive(target)&&
     (gameNewConcept(b)?gameConceptReach(b,b.intent.card,enemy,target):gameReach(b,b.intent.card,enemy,target));
 }
 function gameResolveClash(b,duelist,enemy,target,attackCard){
@@ -7130,6 +7424,9 @@ function gameResolve(b,members) {
   b.guestActions=[];
   b.exposedToAttack=new Set();
   b.poses=[];
+  b.counterPlans=new Map();
+  b.evasionPlans=new Map();
+  gameRestoreAutomaticReactions(b);
   for(const unit of Object.values(b.units))unit.pose=unit.hp?'idle':'down';
   gameLog(b,'라운드 '+b.round+' 처리');
   const paperUncollapsed=gameIsPaper(b)?party.filter(unit=>!unit.collapsed):[];
@@ -7157,8 +7454,6 @@ function gameResolve(b,members) {
     .filter(plan=>plan.card&&u.library[plan.card])
     .map(plan=>[plan,{card:u.library[plan.card]}]))]));
   const contexts=[],movedThisTurn=new Map();
-  b.counterPlans=new Map();
-  b.evasionPlans=new Map();
   for(const u of party) {
     const plan=b.plans[u.id];
     if(!gameAlive(u))continue;
@@ -7223,12 +7518,15 @@ function gameResolve(b,members) {
   delete b.waitingCards;
   for(const ctx of contexts){
     if(ctx.card.role==='assist'&&!ctx.triggered){
+      gameRemoveActiveCard(b,ctx);
       const id=ctx.originId||ctx.card.id;
       if(ctx.temporary)gameCardMove(b,ctx.actor,'field','aux',[id]);
       else gamePlaceCards(b,ctx.actor,'hand',[id]);
     }
     else gameFinishCard(b,ctx);
   }
+  for(const ctx of b.autoReactionContexts||[])gameFinishCard(b,ctx);
+  delete b.autoReactionContexts;
   for(const ctx of contexts){
     if(ctx.card.role==='assist'&&!ctx.triggered)continue;
     ctx.actor.lastCardRound=b.round;
@@ -7242,6 +7540,7 @@ function gameResolve(b,members) {
     b.encounter.damage=0;
   }
   gameDeckEffects(b,'turnEnd');
+  gameExpireCardTags(b);
   gameFieldRound(b,'turnEnd');
   for(const unit of Object.values(b.units).filter(gameAlive))gameItchRound(b,unit,'turnEnd');
   gameAttendanceEnd(b);
@@ -7426,6 +7725,14 @@ function gameAdvanceRoundCleanup(b,members){
 function gameFinishRound(b){
   delete b.postAttackMovement;
   delete b.roundDiscard;
+  delete b.automaticCardUses;
+  for(const unit of Object.values(b.units)){
+    delete unit.actionsSpent;
+    if(unit.mindCostDiscounts){
+      unit.mindCostDiscounts=unit.mindCostDiscounts.filter(rule=>rule.through==null||rule.through>b.round);
+      if(!unit.mindCostDiscounts.length)delete unit.mindCostDiscounts;
+    }
+  }
   b.round++;
   gameNext(b);
 }
@@ -7560,7 +7867,7 @@ function gameView(state,revision,actor,manager,members) {
         recorded:b.encounter.names?.length,monuments:b.encounter.monuments,coreHits:b.encounter.coreHits,coreExposed:b.encounter.coreRound===b.round,
         warm:b.encounter.warmRound===b.round,aura:b.encounter.aura}}:{}),subdueOrder:b.encounter.subdueOrder,rank:Array.isArray(b.encounter.rank)?b.encounter.rank:undefined,difficulty:b.encounter.difficulty??(typeof b.encounter.rank==='string'?b.encounter.rank:undefined),negotiating:b.encounter.breakRound===b.round,...(gameIsBright(b)&&(manager||b.encounter.stage>1)?{stage:b.encounter.stage}:{})},zones:b.zones,outcome:b.outcome}:{}),log:gameVisibleLog(b.log,manager),walls:b.walls,extraWalls:b.extraWalls,tiles:b.tiles,poses:b.poses||[],
     awaiting:gameActive(b)?gameAwaiting(b,members).map(u=>u.name):[],clashActor:Object.keys(b.plans||{}).find(id=>gameHasClash(b.plans[id])),
-    units:Object.values(b.units).map(({library,hand,deck,grave,exile,auxHand,cardMoves,cover,effectUsage,passives,cardMarks,configuredDeck,lifeSteal,poisonSources,shieldSlots,queuedShields,activityLocations,locationTags,stackTraits,stackDefinitions,sealedHighest,stackRuns,damageDebt,damageOverTime,delayedStrike,controlledIndex,controlledPower,cardUseCounts,keywordUses,...unit})=>({
+    units:Object.values(b.units).map(({library,hand,deck,grave,exile,auxHand,cardMoves,cover,effectUsage,passives,cardMarks,configuredDeck,lifeSteal,poisonSources,shieldSlots,queuedShields,activityLocations,locationTags,stackTraits,stackDefinitions,sealedHighest,stackRuns,damageDebt,damageOverTime,delayedStrike,controlledIndex,controlledPower,cardUseCounts,keywordUses,mindCostDiscounts,...unit})=>({
       ...unit,
       ...(!unit.enemy||visibleTier(unit.id)===3?{stackTraits,stackDefinitions}:{}),
       ...(stackTraits?{activeStackTraits:Object.fromEntries(Object.entries(stackTraits)
@@ -7580,9 +7887,10 @@ function gameView(state,revision,actor,manager,members) {
       ...(damageDebt?{damageDebt:damageDebt.map(({round,amount})=>({round,amount}))}:{}),
       ...(damageOverTime?{damageOverTime:damageOverTime.map(({through,amount})=>({through,amount}))}:{}),
       ...(delayedStrike?{delayedStrike:delayedStrike.map(({round,amount,source})=>({round,amount,source}))}:{}),
+      ...(unit.id===actor&&mindCostDiscounts?.length?{mindCostDiscounts:mindCostDiscounts.map(({scope,mode,amount,through,remaining})=>({scope,mode,amount,through,remaining}))}:{}),
       ...(lifeSteal?{damageConversions:Object.values(lifeSteal).map(rule=>({shield:!!rule.shieldConversion,through:rule.through})),
         lifeStealThrough:Math.max(...Object.values(lifeSteal).map(rule=>rule.through??0))}:{}),
-      passiveNames:!unit.enemy||manager||b.intel?.[unit.id]?.tier===3?(passives||[]).filter(passive=>!passive.mindRule).map(passive=>passive.name):[],actionLimit:gameActionLimit(unit),coverCount:cover?.length||0,handCount:hand.length,deckCount:deck.length,graveCount:grave.length,exileCount:exile.length+(unit.paperExiled?.length||0),ready:!!b.plans?.[unit.id],artVersion:state.profiles[unit.id]?.artVersion||0,artSlots:Object.keys(state.profiles[unit.id]?.art||{}),...(unit.id===actor?{cardMarks,sealedHighest,combatRound:b.round,...gameOwnCardZones({...unit,auxHand,cardMoves},library,hand,deck,grave,exile),plan:b.plans?.[actor]}:{})}))
+      passiveNames:!unit.enemy||manager||b.intel?.[unit.id]?.tier===3?(passives||[]).filter(passive=>!passive.mindRule).map(passive=>passive.name):[],actionLimit:gameActionsLeft(unit),coverCount:cover?.length||0,handCount:hand.length,deckCount:deck.length,graveCount:grave.length,exileCount:exile.length+(unit.paperExiled?.length||0),ready:!!b.plans?.[unit.id],artVersion:state.profiles[unit.id]?.artVersion||0,artSlots:Object.keys(state.profiles[unit.id]?.art||{}),...(unit.id===actor?{cardMarks,sealedHighest,combatRound:b.round,...gameOwnCardZones({...unit,auxHand,cardMoves},library,hand,deck,grave,exile),plan:b.plans?.[actor]}:{})}))
   }:null;
   return {revision,manager,me:actor,roster:members.filter(m=>m.seat>0),profile:{name:'',country:'제4국',status:'하위층 시민',wall:'',job:'',goal:'',concept:'',stats:[50,50,50,50,50,50],mind:50,cards:[],deck:[],...state.profiles[actor],passives:(state.profiles[actor]?.passives||[]).map(migrateHanPassives)},defaults:gameCatalogue,battle};
 }
@@ -8812,7 +9120,7 @@ async function gameApi(db,room,actor,input,artQuery,account=null,collectionId=nu
         const foe=b.units[intent.attacker||'enemy'];
         if(!gameAlive(foe))gameFail('행동할 수 있는 적을 선택하세요.');
         intent.target=target.id;
-        intent.reachable=!intent.card.support&&gameActionLimit(foe)>0&&gameReach(b,intent.card,foe,target);
+        intent.reachable=!intent.card.support&&gameActionsLeft(foe)>0&&gameReach(b,intent.card,foe,target);
         break;
       }
       case 'adjustActions': {
@@ -8820,7 +9128,7 @@ async function gameApi(db,room,actor,input,artQuery,account=null,collectionId=nu
         const target=b&&Object.hasOwn(b.units,input.target)?b.units[input.target]:null;
         if(!gameActive(b)||!gameAlive(target)||target.enemy||!gameInt(input.baseActions,baseActions,maxActions))gameFail('기본 행동량을 확인하세요.');
         target.baseActions=input.baseActions;
-        if(gamePaidActions(target,gamePlannedCards(b.plans[target.id]))>gameActionLimit(target))delete b.plans[target.id];
+        if(gamePaidActions(target,gamePlannedCards(b.plans[target.id]))>gameActionsLeft(target))delete b.plans[target.id];
         gameLog(b,target.name+' · 기본 행동량 '+target.baseActions);
         break;
       }

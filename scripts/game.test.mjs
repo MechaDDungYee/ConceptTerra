@@ -1509,6 +1509,140 @@ function configureBattle(f,apply){
 }
 const livingForm=(f,id=f.state.me)=>f.state.battle.units.find(u=>u.id===id);
 
+test('mental cost discounts persist until payment, apply to card costs, and expire by use',async()=>{
+  const f=await fixture();
+  const card={power:'0',range:'0',target:'self'};
+  await f.act('card',{card:{...card,name:'비용 절감',role:'normal',effects:[
+    {kind:'mindCostDiscount',when:'use',to:'self',amount:3,mindDiscountScope:'card',discountRounds:2,discountUses:1}
+  ]}});
+  await f.act('card',{card:{...card,name:'유료 행동',role:'overload',cost:8,effects:[]}});
+  const grant=f.state.profile.cards.find(card=>card.name==='비용 절감');
+  const paid=f.state.profile.cards.find(card=>card.name==='유료 행동');
+  await f.act('start',{solo:true,bots:0});
+  configureBattle(f,(b,self)=>{
+    Object.assign(self,{hand:[grant.id],auxHand:[paid.id],mind:60});
+    b.units.enemy.blockedRounds=3;
+  });
+  await f.act('plan',{card:grant.id});
+  await f.act('round');
+  assert.equal(livingForm(f).mindCostDiscounts[0].remaining,1);
+  await f.act('plan',{card:paid.id});
+  await f.act('round');
+  assert.equal(livingForm(f).mind,55);
+  assert.equal(livingForm(f).mindCostDiscounts,undefined);
+  assert.ok(f.state.battle.log.some(line=>line.includes('기본 정신력 비용 3 감소')));
+});
+
+test('a full mental payment discount still satisfies the payment condition',async()=>{
+  const f=await fixture();
+  const card={power:'0',range:'0',target:'self',role:'normal'};
+  await f.act('card',{card:{...card,name:'지불 면제',effects:[
+    {kind:'mindCostDiscount',when:'turnStart',to:'self',amount:1,mindDiscountMode:'percent',mindDiscountScope:'effect',
+      amountExpr:{type:'percent',value:100},discountRounds:1,discountUses:1}
+  ]}});
+  await f.act('card',{card:{...card,name:'정신력 지불 시험',effects:[
+    {kind:'mindCost',when:'use',to:'self',amount:20,limit:{period:'turn',count:1}},
+    {kind:'shield',when:'use',to:'self',amount:3,condition:'mindPaid'}
+  ]}});
+  const grant=f.state.profile.cards.find(card=>card.name==='지불 면제');
+  const paid=f.state.profile.cards.find(card=>card.name==='정신력 지불 시험');
+  await f.act('start',{solo:true,bots:0});
+  configureBattle(f,(b,self)=>{
+    Object.assign(self,{startingCards:[grant.id],hand:['draw',paid.id],mind:10,shield:0});
+    b.units.enemy.blockedRounds=3;
+  });
+  await f.act('plan',{card:'draw'});
+  await f.act('round');
+  assert.equal(livingForm(f).mindCostDiscounts[0].amount,100);
+  await f.act('plan',{card:paid.id});
+  await f.act('round');
+  assert.equal(livingForm(f).mind,10);
+  assert.equal(livingForm(f).shield,3);
+  assert.ok(f.state.battle.log.some(line=>line.includes('대가로 정신력 0 지불 (20 감소)')));
+});
+
+test('auto play can index both ends of a deck with an expression and copy a specific exiled card',async()=>{
+  const f=await fixture();
+  const add=async(name,effects=[],cardTags=[])=>{
+    await f.act('card',{card:{name,power:'0',role:'normal',range:'0',target:'self',effects,cardTags}});
+    return f.state.profile.cards.find(card=>card.name===name).id;
+  };
+  const top=await add('덱 맨 위');
+  const middle=await add('덱 가운데',[],['소멸']);
+  const bottom=await add('덱 맨 아래');
+  const exiled=await add('제외된 카드');
+  const auto={kind:'autoPlayCard',when:'use',to:'self',amount:1};
+  const trigger=await add('자동 선택',[
+    {...auto,cardZone:'deck',numberExprs:{cardIndex:{type:'stat',stat:'selfHand'}}},
+    {...auto,cardZone:'deck',cardOrder:'back'},
+    {...auto,cardZone:'exile',cardFilter:'specific',selectedCardId:exiled,autoSource:'copy',autoCost:'custom',
+      numberExprs:{autoActionCost:{type:'stat',stat:'selfActions'}}}
+  ]);
+  await f.act('start',{solo:true,bots:0});
+  configureBattle(f,(b,self)=>{
+    self.hand=[trigger,'draw','strike'];
+    self.deck=[bottom,'hold','guard','shot',middle,top];
+    self.exile=[exiled];
+    self.baseActions=3;
+    b.units.enemy.blockedRounds=1;
+  });
+  await f.act('plan',{card:trigger,targets:[]});
+  await f.act('round');
+  const log=f.state.battle.log.join('\n');
+  assert.match(log,/덱 가운데 자동 발동/);
+  assert.match(log,/덱 맨 아래 자동 발동/);
+  assert.match(log,/제외된 카드 자동 발동/);
+  assert.match(log,/행동력 2 소모 \(남은 0\)/);
+  assert.doesNotMatch(log,/덱 맨 위 자동 발동/);
+  assert.deepEqual(livingForm(f).piles.exile.map(card=>card.id).sort(),[middle,exiled].sort());
+});
+
+test('action payment conditions and effects share the action budget without charging for missing cards',async()=>{
+  const f=await fixture();
+  const card={name:'행동력 분기',power:'0',role:'normal',range:'0',target:'self',effects:[
+    {kind:'autoPlayCard',when:'use',to:'self',cardZone:'exile',autoCost:'custom',autoActionCost:2,condition:'payActions',threshold:1},
+    {kind:'mind',when:'use',to:'self',amount:5,condition:'payActions',numberExprs:{threshold:{type:'stat',stat:'selfActions'}}},
+    {kind:'mind',when:'use',to:'self',amount:12,condition:'actionsAtLeast',threshold:1},
+    {kind:'mind',when:'use',to:'self',amount:7,condition:'actionsSpent',threshold:3},
+  ]};
+  await f.act('card',{card});
+  const id=f.state.profile.cards[0].id;
+  await f.act('start',{solo:true,bots:0});
+  configureBattle(f,(b,self)=>{
+    Object.assign(self,{baseActions:3,mind:50,hand:[id,'draw'],exile:[]});
+    b.units.enemy.blockedRounds=1;
+  });
+  await f.act('plan',{cards:[{card:id,targets:[]},{card:'draw',targets:[]}]});
+  await f.act('round');
+  assert.equal(livingForm(f).mind,62);
+  assert.ok(f.state.battle.log.some(line=>line.includes('행동력 2 소모 (남은 0)')));
+  assert.ok(livingForm(f).hand.some(card=>card.id==='draw'));
+});
+
+test('changing tags in hand affects one copy and the ephemeral copy expires at round end',async()=>{
+  const f=await fixture();
+  const target={name:'같은 카드 두 장',power:'0',role:'normal',range:'0',target:'self',effects:[]};
+  await f.act('card',{card:target});
+  const selectedCardId=f.state.profile.cards[0].id;
+  await f.act('card',{card:{...target,name:'태그 추가',effects:[
+    {kind:'changeCardTags',when:'use',to:'self',cardZone:'hand',cardFilter:'specific',selectedCardId,cardIndex:2,changedCardTags:['하루살이','연쇄']},
+    {kind:'spendActions',when:'use',to:'self',amount:1},
+  ]}});
+  const trigger=f.state.profile.cards.find(card=>card.name==='태그 추가').id;
+  await f.act('start',{solo:true,bots:0});
+  configureBattle(f,(b,self)=>{
+    Object.assign(self,{baseActions:2,hand:[trigger,selectedCardId,selectedCardId],deck:['draw','strike','shot','guard'],grave:[]});
+    b.units.enemy.blockedRounds=1;
+  });
+  await f.act('plan',{card:trigger,targets:[]});
+  await f.act('round');
+  assert.equal(livingForm(f).hand.filter(card=>card.id===selectedCardId).length,1);
+  const expired=livingForm(f).piles.grave.find(card=>card.name===target.name);
+  assert.deepEqual(expired.cardTags,['하루살이','연쇄']);
+  assert.notEqual(expired.id,selectedCardId);
+  assert.ok(f.state.battle.log.some(line=>line.includes('행동력 1 소모 (남은 0)')));
+});
+
 test('awakening requires three consecutive rounds of the same vow and rejects form-locked cards',async()=>{
   const f=await fixture();
   for(const requiredState of ['crisis','awakened','any']){
@@ -4774,7 +4908,7 @@ test('homepage authoring downloads import each format and execute the character 
   const f=await fixture();
   const get=path=>worker.fetch(new Request('https://game.test'+path),{DB:f.DB});
   const home=await (await get('/')).text();
-  for(const name of ['guide.md','character-guide.md','reference.json','example-cards.json','example-passives.json','example-stacks.json','example-character.json','example-concept-tools.json']){
+  for(const name of ['guide.md','character-guide.md','reference.json','example-cards.json','example-auto-play.json','example-passives.json','example-stacks.json','example-character.json','example-concept-tools.json','nahilux-full.json']){
     assert.match(home,new RegExp('/authoring/'+name.replace('.','\\.')+'" download'));
   }
   const reference=await (await get('/authoring/reference.json')).json();
@@ -4813,6 +4947,28 @@ test('homepage authoring downloads import each format and execute the character 
   await f.act('round');
   assert.equal(livingForm(f).stacks[stack],1);
   assert.equal(livingForm(f).shield,4,JSON.stringify(f.state.battle.log));
+});
+
+test('the downloadable auto-play example imports and executes its tag, action costs, and selected card',async()=>{
+  const f=await fixture();
+  const response=await worker.fetch(new Request('https://game.test/authoring/example-auto-play.json'),{DB:f.DB});
+  assert.equal(response.status,200);
+  await f.act('cardImport',{file:await response.json()});
+  const order=f.state.profile.cards.find(card=>card.name==='연쇄 지령');
+  const wall=f.state.profile.cards.find(card=>card.name==='임시 방벽');
+  assert.equal(order.effects[1].selectedCardId,wall.id);
+  await f.act('start',{solo:true,bots:0});
+  configureBattle(f,(b,self)=>{
+    Object.assign(self,{baseActions:3,hand:[order.id],deck:['hold',wall.id,'guard','shot','draw'],exile:[],shield:0});
+    b.units.enemy.blockedRounds=2;
+  });
+  await f.act('plan',{card:order.id});
+  await f.act('round');
+  const unit=livingForm(f);
+  const exiled=unit.piles.exile.find(card=>card.name===wall.name);
+  assert.deepEqual(exiled?.cardTags,['하루살이','소멸','연쇄']);
+  assert.equal(unit.shield,3);
+  assert.equal(f.state.battle.log.filter(line=>line.includes('행동력 1 소모')).length,2);
 });
 
 test('authoring imports keep valid effects and report original paths and canonical activities',async()=>{

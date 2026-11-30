@@ -7,6 +7,8 @@ import {jsonSyntaxMessage,jsonDiagnosticLines} from './authoring-json.js';
 import {conceptToolFileFormat,effectiveCardCost} from './rules.js';
 import {blockStackDefaults,passiveCombatEvents,evadeTimings,normalizeDamageTiming,pendingDamageResources,pendingDamageTypes,damageFilterTimings,normalizeStackGrantAdjustment,normalizeStackTransfer,stackGrantAdjustModes,stackGrantSources,stackGrantRecipients,keywordTriggerTimings,keywordTriggerTargets,maxKeywordTriggers,actionPreparationEffects} from './rules.js';
 import {cardBodyKeywordTraits,cardKeywordPattern,encounterKeywordTraits,explainCardEffect} from './effect-help.js';
+import {cardSelectionZones,cardSelectionOrders,cardSelectionFilters,autoCardTargets,autoCardCosts,cardTagRules,parseCardTags} from './rules.js';
+import {mindDiscountModes,mindDiscountScopes} from './rules.js';
 import {battleVisualLimits,displacementOrigins,stackClassification} from './rules.js';
 import {gridCanAimTile,gridSize,gridValid,gridTileGroups,gridPoint,gridPaths,gridTravelCost,gridLineOfSight,gridCardInRange,gridCardHasReach,gridCardRangeLabel,gridTargetLimit,gridSplashTargets,gridShapeAt,rangeShapes,maxRangeX,maxRangeY,customRangeRadius,maxRangeRadius,gridRangeAt,collapseTargets} from './grid.js';
 import {statNames,statCheckValue,stackClasses,combatScanConditions,damageMemoryModes,maxDamageMemoryName,instantMoveModes,instantMoveDirections,instantMoveOffsets,instantMoveAnchors,instantMoveOrders,instantMoveStackTests,instantMoveStackMetrics,maxPortraitDataLength,maxPortraitSide,keywordOwnedZones,keywordScanModes,stackScanScopes,maxConceptTools,stackGainLimits,stackGainLimitMax,durationPolicies,durationPolicyKinds,maxDurationCap,shieldGrantEffects,shieldStackModes,locationTagGroups,characterCombatStats,lifeStealDamageTypes,lifeStealVictims,lifeStealHealers,lifeStealDamageResources,lifeStealBases,lifeStealShieldModes,lifeStealRecoveryResources,shieldConversionOutputs,damageConversionFormulaModes,damageConversionUnits,stackRatioBases,stackRatioEffects,conceptStacks,basicStacks,planningTimings,cardZoneTimings,zoneCardFilters,zoneOwnerFilters,legacyCriticalStackEffects,heldStackEffectKinds,hitTargetModes,legacyHitEvents,maxStackNameLength,effectStackNames,effectCardReferences,replacementConditions,maxPassives,maxPassiveEffects,passiveRoundTimings,passiveEffectKinds,passiveTimingsFor,baseActions,maxActions,statuses,effects,newEffects,effectSettings,temptationLimit,temptationStrain,mentalCrisisThreshold,awakeningPower,crisisRecovery,signedEffects,percentageDefaults,ratioEffects,effectRatioBases,configurableRatioEffects,ratioBasisAvailable,maxStatusRounds,healthBases,healthRatioEffects,maxDeferralRounds,applyPowerRatio,effectRecipients,diceConditions,diceConditionTimings,maxDiceTotal,effectConditions,flagConditions,maxStatusStacks,maxStackPotency,stackPotency,maxCollectiveStackConsume,stackGrantEffects,stackConsumeAmounts,stackConsumeScopes,stackConsumePriorities,taggedEffects,unnumberedEffects,discardCosts,resourceCosts,resourceScales,teamEffects,copyEffects,stagedPowerEffects,stagedPowerTimings,amplifyHitTargets,effectLimitPeriods,maxEffectActivations,timings,maxCardHits,hitEffectTimings,cardHitPowers,maxOverloadCost,defaultOverloadCost,roles,cardStates,crisisRounds,crisisVows,crisisVowRules,artForms,artPoses,artPoseLabel,cardUsable,deckSize,deckCopyLimit,cardFileFormat,passiveFileFormat,stackFileFormat,characterFileFormat,maxCardFileBytes,mentalPower,parsePower} from './rules.js';
@@ -520,15 +522,16 @@ const effectFamilies = {
   '타격':['amplifyHit','replayHit','trueStrike','rerollLow'],
   '심마와 탈피':['hearDemon','refuseDemon','shedShell','awakenBody','inscribeMeaning'],
   '치명타':['critChance','critCharges','critMultiplier'],
-  '체력과 정신력 대가':['healthCost','mindCost','mind','power','allyHeal','rallyHeal','rallyShield','focusClash'],
+  '체력과 정신력 대가':['healthCost','mindCost','mindCostDiscount','mind','power','allyHeal','rallyHeal','rallyShield','focusClash'],
+  '행동력':['spendActions','extraAction','reduceActions','blockAction','unblockAction'],
   '특수 기믹':['delayedStrike','positionAnchor','debtShield','clashMemory','afterimage','overloadEcho','emptyHandReload','clashStreak','shareCopy','hastenStrike','preserveMove','spareShield','revealDistance','lastStand'],
   '피해 증감과 조건부 효과':['outgoingDamage','incomingDamage','doubleEdge','damageDebt','eraseDebt','barrierBurst','shieldBreakDraw'],
-  '공격과 합':['basePower','finalPower','damage','percent','fixedDamage','pierce','piercingFixedDamage','stripShield','drainLife','lifeSteal','shieldConversion','recoil','power','focus','weaken','expose','thorns','guardBreak','riposte','shieldPower','gravePower'],
+  '공격과 합':['basePower','finalPower','damage','percent','fixedDamage','pierce','piercingFixedDamage','focusedAreaDamage','stripShield','drainLife','lifeSteal','shieldConversion','recoil','power','focus','weaken','expose','thorns','guardBreak','riposte','shieldPower','gravePower'],
   '방어와 회복':['dodge','stackWard','healCut','hitLeech','shield','reduce','fortify','heal','healPercent','healMissing','regen','clearStatus','temporaryShield','stealShield','shieldGift','allyHeal','lethalGuard','graveToShield'],
   '이동과 위치':['push','pull','move','movement','nextMove','nextSlow','retreat','swapPosition','rootNext','provoke','evadeStep'],
   '중첩과 정신력':['transferApplierStack','stack','consume','remove','perStack','doubleStack','stealStack','consumeHeal','stackDamage','poison','mind','drain','mindTransfer','cleanseStacks','shieldPerStack','recoverMindFloor','purgePoison','detonatePoison'],
   '손패 대가와 복제':['giveCard','replaceCard','discardAllCost','discardExactCost','copySelf','copyFixed','copyChosen'],
-  '카드와 덱':['draw','discard','recover','return','exile','replay','cycle','mill','recoverDeck','reclaim','topdeck','bottomdeck','shuffleDeck','buryHand','exileGrave','drawTo','lateDraw','recycleExile']
+  '카드와 덱':['autoPlayCard','changeCardTags','draw','discard','recover','return','exile','replay','cycle','mill','recoverDeck','reclaim','topdeck','bottomdeck','shuffleDeck','buryHand','exileGrave','drawTo','lateDraw','recycleExile']
 };
 const suggestedTiming={draw:'use',discard:'use',recover:'use',power:'clash',percent:'wall',perStack:'consume',exile:'end',return:'end'};
 const selfEffects=new Set(['draw','discard','recover','return','exile','replay','power','move','movement','nextMove','mind','lifeSteal','shieldConversion']);
@@ -600,6 +603,24 @@ function effectSentence(e,extra=[]){
     return (effectRecipients[e.to]||'자신')+'에게 「'+(card?.name||'지정 카드')+'」 '+(expression||e.amount)+'장 지급'+(e.limit?' · '+effectLimitPeriods[e.limit.period]+' '+e.limit.count+'회':'');
   }
   const target=e.recipientScan?describeCombatScan(e.recipientScan,false):e.to==='keywordHolders'?(e.recipientKeyword?.scope==='named'?e.recipientKeyword.names:stackScanScopes[e.recipientKeyword?.scope||'allies'])+' 중 '+(e.recipientKeyword?.tag||'키워드')+' 카드 보유자':e.to==='target'?(cardZoneTimings.includes(e.when)?'이동한 카드의 주인':'대상'):effectRecipients[e.to];
+  if(e.kind==='mindCostDiscount'){
+    const value=expression||String(e.amount);
+    const discount=e.mindDiscountMode==='percent'&&!value.endsWith('%')?value+'%':value;
+    const tuning=(key,unit,zero)=>{
+      const value=e.numberExprs?.[key]?describeValue(e.numberExprs[key]):e[key]??effectSettings[e.kind][key][1];
+      return value?value+unit:zero;
+    };
+    return target+' · '+mindDiscountScopes[e.mindDiscountScope||'both']+' '+discount+' 감소 · '+tuning('discountRounds','라운드 유지','전투 종료까지')+' · '+tuning('discountUses','회 적용','횟수 무제한');
+  }
+  if(['autoPlayCard','changeCardTags'].includes(e.kind)){
+    const index=e.numberExprs?.cardIndex?describeValue(e.numberExprs.cardIndex):e.cardIndex??1;
+    const order=e.cardOrder==='random'?'무작위 1장':(cardSelectionOrders[e.cardOrder]||cardSelectionOrders.front)+' '+index+'번째';
+    const named=e.cardFilter==='specific'?effectCards(extra).find(card=>card.id===e.selectedCardId)?.name||'지정 카드':e.selectedCardName;
+    const selected=[target+'의 '+(cardSelectionZones[e.cardZone]||'손패'),named,e.selectedCardTag&&'태그 '+e.selectedCardTag,order].filter(Boolean).join(' · ');
+    if(e.kind==='changeCardTags')return selected+' · '+(e.changedCardTags||[]).join(', ')+' '+(e.cardTagMode==='remove'?'제거':'부여');
+    const cost=e.numberExprs?.autoActionCost?describeValue(e.numberExprs.autoActionCost):e.autoActionCost??1;
+    return selected+' · '+(e.autoSource==='copy'?'사본 ':'')+'자동 발동 · '+(e.autoCost==='custom'?'행동력 '+cost+' 소모':autoCardCosts[e.autoCost||'free']);
+  }
   if(e.kind==='saveDamageRecord'&&e.damageRead){
     const from={self:'자신',target:'현재 카드 대상',recipient:'효과를 받을 유닛'}[e.damageFrom]||'자신';
     return from+'의 '+describeDamageRecord(e.damageRead)+' → '+target+'의 「'+e.damageName+'」 · '+damageMemoryModes[e.damageMode||'replace'];
@@ -788,6 +809,9 @@ function authoredEffects(item,cards=[]){
 function readEffect(row){
   const controls=[...row.querySelectorAll('[name]'),...(row.amountPart?.querySelectorAll('[name]')||[])];
   const {scaleBy,scaleCostMode,scaleCostAmount,scaleHealthBasis,limitPeriod,limitCount,...effect}=Object.fromEntries(controls.map(x=>[x.name,x.type==='number'?Number(x.value):x.value]));
+  if(effect.kind==='changeCardTags')effect.changedCardTags=parseCardTags(effect.changedCardTags);
+  if(effect.cardFilter!=='specific')delete effect.selectedCardId;
+  if(effect.cardFilter!=='named')delete effect.selectedCardName;
   if(row.conditionScans?.[effect.condition]){
     effect.conditionScan=row.conditionScans[effect.condition].value();
     effect.condition='';
@@ -930,6 +954,11 @@ function effectRow(row,refresh,scoped,passive,stack,mindKind){
     :[];
   const settings=Object.entries(effectSettings[row.kind]||{}).map(([key,[label,defaultValue,min,max]])=>
     field(label,input(key,row[key]??defaultValue,'number',{min,max,required:true})));
+  const mindDiscountFields=row.kind==='mindCostDiscount'?[
+    field('감소 방식',select('mindDiscountMode',Object.entries(mindDiscountModes),row.mindDiscountMode||'fixed')),
+    field('감소시킬 비용',select('mindDiscountScope',Object.entries(mindDiscountScopes),row.mindDiscountScope||'both')),
+    note('실제로 줄인 결제마다 적용 횟수 1을 소모해요. 같은 블록의 재부여는 기간과 횟수를 갱신해요.')
+  ]:[];
   const adjustmentFields=row.kind==='adjustStackGrant'?group(...[
     ['powerAdjustMode','위력 보정 방식'],['countAdjustMode','횟수 보정 방식']
   ].map(([key,label],index)=>{
@@ -1093,16 +1122,16 @@ function effectRow(row,refresh,scoped,passive,stack,mindKind){
   const conditionStack=searchableSelect('조건에서 확인할 중첩',conditionStackControl);
   const tagHelp=el('small','',{class:'minor'});
   tag.append(tagHelp);
-  const toOptions=mindKind||['damageFloor','mindDamageFloor','damageStasis','adjustStackGrant'].includes(row.kind)?[['self','자신']]:replace?[['self','자신'],['target','원래 대상']]:
+  const toOptions=mindKind||['damageFloor','mindDamageFloor','damageStasis','adjustStackGrant','focusedAreaDamage'].includes(row.kind)?[['self','자신']]:replace?[['self','자신'],['target','원래 대상']]:
     Object.entries(effectRecipients).map(([id,label])=>[id,(passive||['struck','hurt','clash'].includes(row.when))&&id==='target'?'전투 상대':label]);
   const to=select('to',toOptions,transferring?'self':row.to||'target');
   const recipient=row.recipientKeyword||{};
-  const recipientTag=stackSelect(recipient.tag||'',undefined,'recipientKeywordTag');
+  const recipientTag=input('recipientKeywordTag',recipient.tag||'','text',{maxlength:24,placeholder:'예: 출혈, 하루살이'});
   const recipientScope=select('recipientKeywordScope',Object.entries(stackScanScopes),recipient.scope||'allies');
   const recipientNames=input('recipientKeywordNames',recipient.names||'','text',{placeholder:'이름을 쉼표로 구분'});
   const recipientNamesField=field('감지할 유닛 이름',recipientNames);
   const recipientFields=el('div',undefined,{class:'stack'});
-  recipientFields.append(searchableSelect('카드 키워드',recipientTag),field('감지 범위',recipientScope),recipientNamesField,
+  recipientFields.append(field('키워드 또는 카드 태그 이름',recipientTag),field('감지 범위',recipientScope),recipientNamesField,
     field('카드 위치',select('recipientKeywordZone',Object.entries(keywordOwnedZones),recipient.zone||'active')),
     field('키워드 처리 방식',select('recipientKeywordMode',Object.entries(keywordScanModes),recipient.mode||'any')),
     field('유닛당 최소 보유 카드 수',input('recipientKeywordMinimum',recipient.minimum??1,'number',{min:1,max:9999})));
@@ -1134,6 +1163,34 @@ function effectRow(row,refresh,scoped,passive,stack,mindKind){
     ...availableCards.filter(card=>passive||card.id!==edit).map(card=>[card.id,card.name])
   ],row.replacementId||'');
   const cardOptions=[['','카드를 골라 주세요'],...availableCards.map(card=>[card.id,card.name])];
+  const cardSelectionFields=[];
+  if(['autoPlayCard','changeCardTags'].includes(row.kind)){
+    const filter=select('cardFilter',Object.entries(cardSelectionFilters),row.cardFilter||'any');
+    const fixedCard=select('selectedCardId',cardOptions,row.selectedCardId||'');
+    const namedCard=input('selectedCardName',row.selectedCardName||'','text',{maxlength:80});
+    const fixedLabel=searchableSelect('선택할 카드',fixedCard);
+    const nameLabel=field('선택할 정확한 카드명',namedCard);
+    const syncFilter=()=>{
+      fixedLabel.hidden=!(fixedCard.required=filter.value==='specific');
+      nameLabel.hidden=!(namedCard.required=filter.value==='named');
+    };
+    filter.addEventListener('change',syncFilter);
+    syncFilter();
+    cardSelectionFields.push(
+      field('카드 구역',select('cardZone',Object.entries(cardSelectionZones),row.cardZone||'hand')),
+      field('카드 조건',filter),fixedLabel,nameLabel,
+      field('필수 태그',input('selectedCardTag',row.selectedCardTag||'','text',{maxlength:24,placeholder:'비우면 태그 제한 없음'})),
+      field('순번 방향',select('cardOrder',Object.entries(cardSelectionOrders),row.cardOrder||'front')));
+    if(row.kind==='autoPlayCard')cardSelectionFields.push(
+      field('원본 처리',select('autoSource',[['move','원본 카드 사용'],['copy','사본 사용 · 원본 유지']],row.autoSource||'move')),
+      field('자동 전투 대상',select('autoTarget',Object.entries(autoCardTargets),row.autoTarget||'event')),
+      field('행동력 대가',select('autoCost',Object.entries(autoCardCosts),row.autoCost||'free')),
+      field('행동력을 낼 유닛',select('autoPayer',[['owner','발동할 카드의 주인'],['self','이 효과의 시전자']],row.autoPayer||'owner')),
+      note('보관함과 발동 중인 카드는 사본으로 사용해요. 행동력이 부족하거나 유효한 대상이 없으면 건너뛰어요.'));
+    else cardSelectionFields.push(
+      field('태그 처리',select('cardTagMode',[['add','태그 부여'],['remove','태그 제거']],row.cardTagMode||'add')),
+      field('태그 이름',input('changedCardTags',(row.changedCardTags||[]).join(', '),'text',{required:true,maxlength:300,placeholder:'소멸, 하루살이, 사용자 태그'})));
+  }
   const zoneCard=select('zoneCard',Object.entries(zoneCardFilters).filter(([key])=>!passive||!['same','other'].includes(key)),row.zoneCard||(passive?'any':'same'));
   const zoneOwner=select('zoneOwner',Object.entries(zoneOwnerFilters),row.zoneOwner||'self');
   const zoneId=select('zoneCardId',cardOptions,row.zoneCardId||'');
@@ -1324,8 +1381,8 @@ function effectRow(row,refresh,scoped,passive,stack,mindKind){
   fields.append(input('kind',row.kind,'hidden'),when,...(x.amountPart?[]:[amount]),
     zoneFields,damageFilters,grantFilters,part('대상','target',field(leech?'누가 피해를 줄 때?':replace?'조건을 확인할 대상':'누구에게?',to),recipientFields,...Object.values(recipientScans)),
     ...(row.kind==='stack'?[part('중첩 부여','effect',tag)]:[]),
-    part('효과 옵션','effect',...replacementFields,...actionValueFields,...replayHitFields,...consumeFields,...(row.kind==='giveCard'?[giveField]:[]),
-      ...(dualAxes&&stackGrantEffects.includes(row.kind)?[input('stackPower',row.stackPower??'','hidden')]:[]),...capFields,...ampFields,...shieldFields,...leechFields,...duration,...keywordTriggerFields,...(adjustmentFields?[adjustmentFields]:settings),...moveFields,...saveDamageFields,durationPolicyField,durationCapField,...stackScale,reactionField,...(row.kind==='stack'?[]:[tag]),fixedField),
+    part('효과 옵션','effect',...cardSelectionFields,...replacementFields,...actionValueFields,...replayHitFields,...consumeFields,...(row.kind==='giveCard'?[giveField]:[]),
+      ...(dualAxes&&stackGrantEffects.includes(row.kind)?[input('stackPower',row.stackPower??'','hidden')]:[]),...capFields,...ampFields,...shieldFields,...leechFields,...duration,...keywordTriggerFields,...mindDiscountFields,...(adjustmentFields?[adjustmentFields]:settings),...moveFields,...saveDamageFields,durationPolicyField,durationCapField,...stackScale,reactionField,...(row.kind==='stack'?[]:[tag]),fixedField),
     field('효과 플레이버 텍스트',area('flavor',row.flavor||'',180),'full'),
     part('대가와 발동 제한','limit',field('발동 제한',limit),limitCountField,limitGroupField,scaleField,scaleModeField,scaleAmountField,scaleBasisField));
   if(state.manager){
@@ -1549,6 +1606,11 @@ function renderCardFace(preview,card,ownerStacks){
   if(role==='evade')body.append(note(evadeHelp));
   if(!(card.revealHidden||[]).includes('cost')&&(role==='overload'||cost&&card.concept))body.append(note('정신력 −'+cost+(card.concept?' · 부족하면 사용 불가':'')));
   const {popup,keyword}=cardKeywordHelp();
+  if(card.cardTags?.length){
+    const tags=el('div',undefined,{class:'row','aria-label':'카드 태그'});
+    for(const tag of card.cardTags)tags.append(Object.hasOwn(cardTagRules,tag)?keyword(tag,()=>[cardTagRules[tag]]):el('span',tag,{class:'badge'}));
+    body.append(tags);
+  }
   const description=el('div',undefined,{class:'forge-description',tabindex:0,role:'region','aria-label':'카드 설명'});
   const custom=ownerStacks??Object.fromEntries((state.profile?.stackTraits||[]).map(trait=>[trait.name,trait]));
   const definitions=new Map(Object.entries({...encounterKeywordTraits,...basicStacks,...conceptStacks,...blockStackDefaults,...cardBodyKeywordTraits(card.id),...custom,...card.keywordDefinitions,
@@ -1831,7 +1893,7 @@ function cardLibraryFilter(entries){
     const stacks=new Set(rows.flatMap(effectStackNames));
     const kinds=new Set(rows.map(effect=>effect.kind));
     return {line,card,powers,range:powers.every(Boolean)?powerBounds(card):null,stacks,kinds,
-      text:[card.name,card.notes,card.flavor,...(card.hitFlavors||[]),...rows.map(effect=>effect.flavor),card.concept?'개념물 개념구':'',...stacks,...[...kinds].map(kind=>effects[kind])].join(' ').normalize('NFKC').toLocaleLowerCase()};
+      text:[card.name,card.notes,card.flavor,...(card.cardTags||[]),...(card.hitFlavors||[]),...rows.map(effect=>effect.flavor),card.concept?'개념물 개념구':'',...stacks,...[...kinds].map(kind=>effects[kind])].join(' ').normalize('NFKC').toLocaleLowerCase()};
   });
   const controls=[];
   const search=input(undefined,values.search||'','search',{placeholder:'카드 이름, 설명, 중첩, 효과 검색'});
@@ -2042,7 +2104,7 @@ function cards(){
     }
     const image=await imageData(data.get('image'));
     const splash=isSplashTarget(chosen)?{range:splashForm.range.value,rangeShape:splashForm.value()}:undefined;
-    return {card:{id:c.id,name:data.get('name'),gmOnly:data.has('gmOnly'),publicName:data.get('publicName'),publicHint:data.get('publicHint'),hitPowers,hitTargets,hitFlavors:hits.map(hit=>hit.flavor.value),flavor:data.get('flavor'),target:['guard','counter','evade'].includes(role.value)?'self':/^\d$/.test(chosen)?Number(chosen):chosen,range:rangeForm.range.value,rangeShape:rangeForm.value(),splash,clash:data.has('clash'),unstoppable:data.has('unstoppable'),unredirectable:data.has('unredirectable'),role:data.get('role'),requiredState:data.get('requiredState'),cost:Number(data.get('cost')),notes:data.get('notes'),effects,image:image||(!data.has('clearImage')?c.image:'')}};
+    return {card:{id:c.id,name:data.get('name'),cardTags:parseCardTags(data.get('cardTags')),gmOnly:data.has('gmOnly'),publicName:data.get('publicName'),publicHint:data.get('publicHint'),hitPowers,hitTargets,hitFlavors:hits.map(hit=>hit.flavor.value),flavor:data.get('flavor'),target:['guard','counter','evade'].includes(role.value)?'self':/^\d$/.test(chosen)?Number(chosen):chosen,range:rangeForm.range.value,rangeShape:rangeForm.value(),splash,clash:data.has('clash'),unstoppable:data.has('unstoppable'),unredirectable:data.has('unredirectable'),role:data.get('role'),requiredState:data.get('requiredState'),cost:Number(data.get('cost')),notes:data.get('notes'),effects,image:image||(!data.has('clearImage')?c.image:'')}};
   });
   const costInput=input('cost',c.role==='overload'?(c.cost??defaultOverloadCost):defaultOverloadCost,'number',{min:0,max:maxOverloadCost,step:1,required:true});
   const cost=field('혹사 정신력 소모',costInput);
@@ -2074,6 +2136,7 @@ function cards(){
     sync();
   };
   makeCard.append(field('카드명',input('name',c.name,'text',{required:true,maxlength:36})),
+    field('카드 태그',input('cardTags',(c.cardTags||[]).join(', '),'text',{maxlength:300,placeholder:'쉼표로 구분 · 소멸, 하루살이, 사용자 태그'})),
     field('대상',select('target',[[1,'1명'],[2,'최대 2명'],[3,'최대 3명'],[4,'최대 4명'],['area','시전자 기준 광역'],['splash','대상 또는 타일 지정 광역'],['tile','타일 지정 광역'],['self','자신']],c.target||1)),
     ranges,
     field('카드 유형',role),field('사용 가능 상태',select('requiredState',Object.entries(cardStates),c.requiredState||'any')),cost,field('합 가능',input('clash','1','checkbox',{checked:c.clash??true}),'inline'),
@@ -2105,6 +2168,7 @@ function cards(){
     const modes=hits.map(hit=>hit.targetModeControl.disabled?'':hit.targetModeControl.value);
     renderCardFace(live,{
       name:form.name.value,role:form.role.value,target:form.target.value,
+      cardTags:parseCardTags(form.cardTags.value),
       range:range.value,rangeShape,hitPowers:powers(),hitTargets:modes,hitFlavors:hits.map(hit=>hit.flavor.value),flavor:form.flavor.value,
       splash:splashSettings.disabled?undefined:{range:splashForm.range.value,rangeShape:splashForm.value()},
       clash:!form.clash.disabled&&form.clash.checked,unstoppable:!form.unstoppable.disabled&&form.unstoppable.checked,unredirectable:form.unredirectable.checked,

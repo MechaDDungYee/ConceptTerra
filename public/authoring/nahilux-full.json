@@ -1,0 +1,317 @@
+{
+  "format": "conceptterra-character",
+  "version": 1,
+  "character": {
+    "name": "나힐럭스",
+    "country": "제7국",
+    "status": "하위층 시민",
+    "wall": "",
+    "activityLocations": [],
+    "job": "",
+    "goal": "",
+    "concept": "",
+    "stats": [
+      50,
+      50,
+      50,
+      50,
+      50,
+      50
+    ],
+    "mind": 50,
+    "art": {}
+  },
+  "passives": [
+    {
+      "name": "환락 타임",
+      "enabled": true,
+      "notes": "2라운드마다 환락을 전부 소모해 적 전원에게 중첩당 관통 고정 피해 10을 준다. 발동 직전 현재 체력이 가장 많은 적에게 실제 피해 합계만큼 추가 피해를 준다. 강제 발동 한도는 라운드당 3회다. 발동 횟수에 따라 합 위력, 라운드 전투 시작 보호막, 정신력 비용 감소를 얻는다.",
+      "effects": [
+        {
+          "kind": "remove",
+          "when": "turnStart",
+          "to": "self",
+          "amount": 3,
+          "tag": "환락 강제 발동 횟수"
+        },
+        {
+          "kind": "stack",
+          "when": "turnEnd",
+          "to": "self",
+          "amount": 1,
+          "tag": "환락 타이머",
+          "stackAxes": true,
+          "axisCount": 1
+        },
+        {
+          "kind": "stack",
+          "when": "turnEnd",
+          "to": "self",
+          "amount": 1,
+          "tag": "환락 연출",
+          "stackAxes": true,
+          "axisCount": 1,
+          "flow": [
+            {
+              "kind": "if",
+              "id": 1,
+              "branch": "then",
+              "test": {
+                "type": "compare",
+                "op": "gte",
+                "left": {
+                  "type": "stackValue",
+                  "subject": "self",
+                  "metric": "count",
+                  "tag": "환락 타이머"
+                },
+                "right": {
+                  "type": "number",
+                  "value": 2
+                }
+              }
+            }
+          ]
+        },
+        {
+          "kind": "triggerKeyword",
+          "when": "turnEnd",
+          "to": "self",
+          "amount": 1,
+          "tag": "환락 연출",
+          "keywordTriggerWhen": "use",
+          "keywordTriggerTarget": "none",
+          "flow": [
+            {
+              "kind": "if",
+              "id": 1,
+              "branch": "then",
+              "test": {
+                "type": "compare",
+                "op": "gte",
+                "left": {
+                  "type": "stackValue",
+                  "subject": "self",
+                  "metric": "count",
+                  "tag": "환락 타이머"
+                },
+                "right": {
+                  "type": "number",
+                  "value": 2
+                }
+              }
+            }
+          ]
+        },
+        {
+          "kind": "remove",
+          "when": "turnEnd",
+          "to": "self",
+          "amount": 2,
+          "tag": "환락 타이머",
+          "flow": [
+            {
+              "kind": "if",
+              "id": 1,
+              "branch": "then",
+              "test": {
+                "type": "compare",
+                "op": "gte",
+                "left": {
+                  "type": "stackValue",
+                  "subject": "self",
+                  "metric": "count",
+                  "tag": "환락 타이머"
+                },
+                "right": {
+                  "type": "number",
+                  "value": 2
+                }
+              }
+            }
+          ]
+        },
+        {
+          "kind": "focusClash",
+          "when": "clash",
+          "to": "self",
+          "amount": 1,
+          "amountExpr": {
+            "type": "stackValue",
+            "subject": "self",
+            "metric": "count",
+            "tag": "환락 발동"
+          }
+        },
+        {
+          "kind": "shield",
+          "when": "battleStart",
+          "to": "self",
+          "amount": 1,
+          "amountExpr": {
+            "type": "math",
+            "op": "multiply",
+            "terms": [
+              {
+                "type": "stackValue",
+                "subject": "self",
+                "metric": "count",
+                "tag": "환락 발동"
+              },
+              {
+                "type": "number",
+                "value": 4
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "conceptTools": [],
+  "cards": [],
+  "stacks": [
+    {
+      "name": "환락",
+      "stackAxesMode": "count",
+      "classification": "positive",
+      "holdCount": 10,
+      "description": "스킬별 지정량만큼 얻는다. 보유 중 중첩당 치명타 확률 +5%p, 치명타 피해 배율 +10%p. 환락 타임 발동 시 전부 소모한다.",
+      "effects": [
+        {
+          "kind": "critChance",
+          "when": "held",
+          "to": "self",
+          "amount": 5,
+          "scaleStack": "count"
+        },
+        {
+          "kind": "critMultiplier",
+          "when": "held",
+          "to": "self",
+          "amount": 10,
+          "scaleStack": "count"
+        }
+      ]
+    },
+    {
+      "name": "환락 타이머",
+      "stackAxesMode": "count",
+      "classification": "neutral",
+      "holdCount": 2,
+      "description": "라운드 종료마다 1 증가한다. 2에 도달하면 환락 타임이 자동 발동하고 초기화된다.",
+      "effects": []
+    },
+    {
+      "name": "환락 발동",
+      "stackAxesMode": "count",
+      "classification": "positive",
+      "holdCount": 10,
+      "description": "이번 전투의 환락 타임 발동 횟수. 중첩당 합 위력 +1, 라운드 전투 시작 보호막 +4, 정신력 비용 5% 감소.",
+      "effects": []
+    },
+    {
+      "name": "환락 연출",
+      "stackAxesMode": "count",
+      "classification": "neutral",
+      "holdCount": 1,
+      "description": "자동·강제 발동이 공통으로 실행하는 환락 타임. 처리가 끝나면 즉시 제거된다.",
+      "effects": [
+        {
+          "kind": "focusedAreaDamage",
+          "when": "use",
+          "to": "self",
+          "amount": 1,
+          "amountExpr": {
+            "type": "math",
+            "op": "multiply",
+            "terms": [
+              {
+                "type": "stackValue",
+                "subject": "self",
+                "metric": "count",
+                "tag": "환락"
+              },
+              {
+                "type": "number",
+                "value": 10
+              }
+            ]
+          }
+        },
+        {
+          "kind": "consume",
+          "when": "use",
+          "to": "self",
+          "amount": 1,
+          "tag": "환락",
+          "consumeAmount": "all"
+        },
+        {
+          "kind": "stack",
+          "when": "use",
+          "to": "self",
+          "amount": 1,
+          "tag": "환락 발동",
+          "stackAxes": true,
+          "axisCount": 1
+        },
+        {
+          "kind": "mindCostDiscount",
+          "when": "use",
+          "to": "self",
+          "amount": 1,
+          "amountExpr": {
+            "type": "math",
+            "op": "multiply",
+            "terms": [
+              {
+                "type": "stackValue",
+                "subject": "self",
+                "metric": "count",
+                "tag": "환락 발동"
+              },
+              {
+                "type": "number",
+                "value": 5
+              }
+            ]
+          },
+          "mindDiscountMode": "percent",
+          "mindDiscountScope": "both",
+          "discountRounds": 0,
+          "discountUses": 0
+        },
+        {
+          "kind": "remove",
+          "when": "use",
+          "to": "self",
+          "amount": 1,
+          "tag": "환락 연출"
+        }
+      ]
+    },
+    {
+      "name": "환락 강제 발동 횟수",
+      "stackAxesMode": "count",
+      "classification": "neutral",
+      "holdCount": 3,
+      "description": "이번 라운드에 사용한 강제 발동 횟수. 라운드가 시작되면 초기화된다.",
+      "effects": []
+    }
+  ],
+  "collectionCardIds": [],
+  "deck": [
+    "strike",
+    "strike",
+    "guard",
+    "guard",
+    "hold",
+    "hold",
+    "shot",
+    "rush",
+    "strike",
+    "guard"
+  ],
+  "mindRules": []
+}

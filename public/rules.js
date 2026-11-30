@@ -32,8 +32,23 @@ export const statuses = ['비시민권자','월정커','하위층 시민','중�
 export const baseActions = 1;
 export const maxActions = 10;
 export const hitTargetModes={all:'전부',primary:'주 대상',secondary:'부 대상',random:'무작위 1명',randomDistinct:'무작위 1명 · 연속 중복 금지'};
-export const cardReferenceFields=['copyId','replacementId','givenCardId','conditionCardId','zoneCardId'];
+export const cardReferenceFields=['copyId','replacementId','givenCardId','conditionCardId','zoneCardId','selectedCardId'];
+export const cardSelectionZones={hand:'손패',auxHand:'보조 손패',deck:'덱',grave:'묘지',exile:'제외',paperExiled:'찢긴 카드',field:'발동 중인 카드',library:'카드 보관함',any:'전투 내 모든 구역'};
+export const cardSelectionOrders={front:'앞 / 위에서',back:'뒤 / 아래에서',random:'무작위'};
+export const cardSelectionFilters={any:'모든 카드',specific:'지정 카드',named:'정확한 카드명'};
+export const autoCardTargets={event:'이벤트 상대 우선',nearest:'가까운 대상부터',farthest:'먼 대상부터',lowestHp:'체력이 낮은 대상부터',highestHp:'체력이 높은 대상부터',random:'무작위'};
+export const autoCardCosts={free:'행동력 소모 없음',normal:'카드의 일반 행동력 대가',custom:'지정한 행동력 소모'};
+export const cardTagRules={소멸:'사용이 끝나면 제외됩니다.',하루살이:'사용이 끝나거나 라운드 종료까지 손패에 남으면 묘지로 갑니다.'};
+export const maxCardTags=12;
+export const mindDiscountModes={fixed:'고정값',percent:'비율 (%)'};
+export const mindDiscountScopes={both:'기본 비용과 정신력 지불',card:'카드의 기본 비용',effect:'정신력 지불 효과'};
+export const parseCardTags=value=>[...new Set((Array.isArray(value)?value:String(value??'').split(/[,，\n]/)).map(tag=>String(tag).trim()).filter(Boolean))];
 export const newEffects = {
+  focusedAreaDamage:['광역 피해 합산 집중','use','self','적 전원에게 관통 고정 피해 {n} · 현재 체력이 가장 많은 적에게 실제 피해 합계만큼 추가 피해'],
+  mindCostDiscount:['정신력 비용 감소','use','self','정신력 비용 할인 부여'],
+  autoPlayCard:['카드 자동 발동','use','self','선택한 카드를 자동으로 사용'],
+  changeCardTags:['카드 태그 변경','use','self','선택한 카드에 태그를 부여하거나 제거'],
+  spendActions:['행동력 소모','use','self','이번 라운드의 남은 행동력을 {n} 소모'],
   hitUnstoppable:['타수 저지불가 지정','battleStart','self','지정한 타수에 저지불가를 적용'],
   breakHit:['타수 파괴','lose','self','지정한 타수를 파괴'],
   hitDiceBonus:['타수 주사위 눈 보정','battleStart','self','각 주사위 눈 +{n}'],
@@ -250,6 +265,12 @@ export const instantMoveStackTests={any:'중첩 필터 없음',present:'보유 �
 export const instantMoveStackMetrics={count:'횟수',power:'위력 합계'};
 export const maxInstantMove=12;
 export const effectSettings = {
+  mindCostDiscount:{
+    discountRounds:['유지 라운드 (0은 전투 종료까지)',2,0,maxStatusRounds],
+    discountUses:['적용 횟수 (0은 횟수 제한 없음)',1,0,99]
+  },
+  autoPlayCard:{cardIndex:['몇 번째 카드 (0이면 건너뜀)',1,0,999],autoActionCost:['소모할 행동력',1,0,maxActions]},
+  changeCardTags:{cardIndex:['몇 번째 카드 (0이면 건너뜀)',1,0,999]},
   hitUnstoppable:{selectedHit:['적용할 타수 (0이면 전체)',0,0,8]},
   breakHit:{selectedHit:['파괴할 타수 (0이면 첫 번째 남은 타수)',0,0,8]},
   triggerKeyword:{keywordTriggerDamagePercent:['강제 발동 피해 배율 (%)',100,0,300],keywordTriggerSpend:['발동 1회당 차감할 중첩 횟수',0,0,999]},
@@ -350,6 +371,8 @@ export const replacementConditions = [
   'collapseCrisis','poisoned','shielded','unshielded'
 ];
 export const effectConditions = {
+  actionsAtLeast:'남은 행동력 이상',actionsSpent:'이번 라운드에 소모한 행동력 이상',
+  payActions:'행동력을 소모할 수 있으면 지불하고 발동',
   replayedHit:'재사용한 타격',
   evadeAttempt:'회피 판정 중',evadeSuccess:'회피 성공',evadeFailure:'회피 실패',
   diceEqual:'주사위 눈의 합 · 같음',diceAtLeast:'주사위 눈의 합 · 이상',diceAtMost:'주사위 눈의 합 · 이하',
@@ -477,7 +500,7 @@ export const copyEffects = ['copySelf','copyFixed','copyChosen'];
 export const stagedPowerEffects = ['basePower','finalPower'];
 export const stagedPowerTimings = ['base','battleStart','turnStart','turnEnd','use','clash','unopposed','counter','roll'];
 export const amplifyHitTargets = {next:'다음 타격',last:'마지막 타격',number:'지정 타격',remaining:'이후 모든 타격'};
-export const unnumberedEffects = ['hitUnstoppable','breakHit','replaceGrantedCard','adjustStackGrant','saveDamageRecord','replaceCard','discardAllCost','return','exile','replay','replayHit','unblockAction','clearStatus','topdeck','bottomdeck','rootNext','provoke','cleanseStacks','shuffleDeck','positionAnchor',
+export const unnumberedEffects = ['autoPlayCard','changeCardTags','hitUnstoppable','breakHit','replaceGrantedCard','adjustStackGrant','saveDamageRecord','replaceCard','discardAllCost','return','exile','replay','replayHit','unblockAction','clearStatus','topdeck','bottomdeck','rootNext','provoke','cleanseStacks','shuffleDeck','positionAnchor',
   'clearActionPenalty','clearActionBonus','clearRoot','collapseImmune','clearAwakening','clearMindBuffs','clearMindDebuffs','purgeDefense','purgeOffense','purgeRegen','clearCardMark'];
 export const effects = {
   saveDamageRecord:'피해 수치 저장',
@@ -653,6 +676,9 @@ export function normalizeDamageTiming(effect){
 }
 export const passiveTimings = [...Object.keys(passiveCombatEvents),...passiveRoundTimings,...planningTimings,...cardZoneTimings,'replace','use','unopposed','counter','end','clash','win','lose','tie','hit','damage','critical','noncritical','attackEnd','struck','hurt'];
 export const passiveEffectKinds = [
+  'focusedAreaDamage',
+  'mindCostDiscount',
+  'autoPlayCard','changeCardTags','spendActions',
   'transferApplierStack','triggerKeyword',
   'allDamageBonus',
   'damageFloor','mindDamageFloor','damageStasis','adjustStackGrant',
@@ -668,6 +694,7 @@ export const passiveEffectKinds = [
   'critChance','critCharges','critStacks','critRemove','critMultiplier','draw','recover','lateDraw','extraAction','blockAction','unblockAction','reduceActions','move','nextMove','nextSlow'
 ];
 export function passiveTimingsFor(kind){
+  if(kind==='autoPlayCard')return passiveTimings.filter(when=>!['beforeStackGrant','beforeDamage','lethalHealthDamage'].includes(when));
   if(kind==='allDamageBonus')return [];
   if(kind==='damageFloor'||kind==='mindDamageFloor')return ['beforeDamage'];
   if(kind==='damageStasis')return ['lethalHealthDamage'];
@@ -714,11 +741,25 @@ export const artPoseLabel=(form,pose)=>pose==='shift'?
   ({concept:'기본 → 붕괴 변화 연출',awakened:'기본 → 각성 변화 연출',normal:'기본 형태로 복귀 연출',crisis:'붕괴 직전 변화 연출'}[form]||artPoses.shift):
   artPoses[pose];
 export const applauseAttack=card=>!!card&&card.target!=='self'&&card.role==='normal'&&parsePower(card.power).count+parsePower(card.power).bonus>0;
-export function effectiveCardCost(unit,card,round=unit.combatRound??Infinity){
+export function baseCardMindCost(unit,card,round){
   if(unit.applauseRelease?.round===round&&applauseAttack(card))return 0;
   const reduced=(card?.cost||0)-(unit.scribeDiscount>=round?3:0);
   const half=unit.ruleHalfCost>=round?Math.floor(reduced/2):reduced;
   return Math.max(0,unit.inkBuff?.includes('black')?Math.floor(half*0.7):half);
+}
+export function discountMindCost(unit,amount,scope,round){
+  let cost=amount;
+  const applied=[];
+  for(const rule of unit.mindCostDiscounts||[]){
+    if(cost<=0)break;
+    if(rule.through!=null&&rule.through<round||rule.scope!=='both'&&rule.scope!==scope)continue;
+    const next=rule.mode==='percent'?Math.floor(cost*(100-rule.amount)/100):Math.max(0,cost-rule.amount);
+    if(next<cost){cost=next;applied.push(rule);}
+  }
+  return {cost,applied};
+}
+export function effectiveCardCost(unit,card,round=unit.combatRound??Infinity){
+  return discountMindCost(unit,baseCardMindCost(unit,card,round),'card',round).cost;
 }
 export function cardUsable(unit,card,round){
   if(!card)return false;
@@ -968,6 +1009,9 @@ export const flowStats={
   pendingStackPower:'이번에 부여할 위력',pendingStackCount:'이번에 부여할 횟수',
   selfHp:'자신의 현재 체력',selfMaxHp:'자신의 최대 체력',selfLostHp:'자신의 잃은 체력',
   selfMind:'자신의 정신력',selfShield:'자신의 보호막',selfHand:'자신의 손패 수',
+  selfActions:'자신의 남은 행동력',targetActions:'대상의 남은 행동력',selfActionsSpent:'자신의 이번 라운드 행동력 소모량',targetActionsSpent:'대상의 이번 라운드 행동력 소모량',
+  selfDeck:'자신의 덱 장수',selfGrave:'자신의 묘지 장수',selfExile:'자신의 제외 장수',selfAuxHand:'자신의 보조 손패 장수',
+  targetDeck:'대상의 덱 장수',targetGrave:'대상의 묘지 장수',targetExile:'대상의 제외 장수',targetAuxHand:'대상의 보조 손패 장수',
   targetHp:'대상의 현재 체력',targetMaxHp:'대상의 최대 체력',targetLostHp:'대상의 잃은 체력',
   targetMind:'대상의 정신력',targetShield:'대상의 보호막',targetHand:'대상의 손패 수',
   round:'현재 라운드',moved:'이동한 칸 수',rank:'현재 타격 번호',

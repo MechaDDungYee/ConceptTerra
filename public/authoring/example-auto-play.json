@@ -1,0 +1,73 @@
+{
+  "format": "conceptterra-card-library",
+  "version": 1,
+  "cards": [
+    {
+      "id": "guide-chain-order",
+      "name": "연쇄 지령",
+      "role": "normal",
+      "target": "self",
+      "range": "0",
+      "power": "0",
+      "effects": [
+        {
+          "kind": "changeCardTags",
+          "when": "use",
+          "to": "self",
+          "amount": 1,
+          "cardZone": "deck",
+          "cardOrder": "back",
+          "cardIndex": 2,
+          "numberExprs": {
+            "cardIndex": {
+              "type": "math",
+              "op": "min",
+              "terms": [
+                {"type": "number", "value": 2},
+                {"type": "stat", "stat": "selfDeck"}
+              ]
+            }
+          },
+          "cardTagMode": "add",
+          "changedCardTags": ["소멸", "연쇄"]
+        },
+        {
+          "kind": "autoPlayCard",
+          "when": "use",
+          "to": "self",
+          "amount": 1,
+          "cardZone": "deck",
+          "cardOrder": "back",
+          "cardIndex": 1,
+          "cardFilter": "specific",
+          "selectedCardId": "guide-temporary-wall",
+          "selectedCardTag": "연쇄",
+          "autoSource": "move",
+          "autoCost": "free",
+          "condition": "payActions",
+          "threshold": 1
+        },
+        {
+          "kind": "spendActions",
+          "when": "use",
+          "to": "self",
+          "amount": 1,
+          "condition": "actionsAtLeast",
+          "threshold": 1
+        }
+      ]
+    },
+    {
+      "id": "guide-temporary-wall",
+      "name": "임시 방벽",
+      "role": "normal",
+      "target": "self",
+      "range": "0",
+      "power": "0",
+      "cardTags": ["하루살이"],
+      "effects": [
+        {"kind": "shield", "when": "use", "to": "self", "amount": 3}
+      ]
+    }
+  ]
+}

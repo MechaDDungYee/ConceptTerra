@@ -8,7 +8,7 @@ for(const name of ['guide.md','character-guide.md','example-cards.json','example
   assets['/'+path]={type:(name.endsWith('.md')?'text/markdown':'application/json')+'; charset=utf-8',
     body:await readFile('public/'+path,'utf8')};
 }
-for (const [name, type] of [['index.html','text/html'],['style.css','text/css'],['app.js','text/javascript'],['account.js','text/javascript'],['game.html','text/html'],['game.js','text/javascript'],['effect-help.js','text/javascript'],['blocks.js','text/javascript'],['game.css','text/css'],['rules.js','text/javascript'],['grid.js','text/javascript'],['battle-camera.js','text/javascript'],['dialogue-text.js','text/javascript'],['battle-music.js','text/javascript']]) {
+for (const [name, type] of [['index.html','text/html'],['style.css','text/css'],['app.js','text/javascript'],['account.js','text/javascript'],['game.html','text/html'],['game.js','text/javascript'],['file-drop.js','text/javascript'],['effect-help.js','text/javascript'],['blocks.js','text/javascript'],['game.css','text/css'],['rules.js','text/javascript'],['grid.js','text/javascript'],['battle-camera.js','text/javascript'],['dialogue-text.js','text/javascript'],['battle-music.js','text/javascript']]) {
   if(type==='text/javascript')execFileSync(process.execPath,['--check','public/'+name],{stdio:'inherit'});
   assets['/'+name] = {type: type+'; charset=utf-8', body: await readFile('public/'+name,'utf8')};
 }

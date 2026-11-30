@@ -4,6 +4,7 @@ import {bindBattleBoardControls} from './battle-camera.js';
 import {dialoguePages} from './dialogue-text.js';
 import {accountPanel} from './account.js';
 import {jsonSyntaxMessage,jsonDiagnosticLines} from './authoring-json.js';
+import {bindFileDrop} from './file-drop.js';
 import {conceptToolFileFormat,effectiveCardCost} from './rules.js';
 import {blockStackDefaults,passiveCombatEvents,evadeTimings,normalizeDamageTiming,pendingDamageResources,pendingDamageTypes,damageFilterTimings,normalizeStackGrantAdjustment,normalizeStackTransfer,stackGrantAdjustModes,stackGrantSources,stackGrantRecipients,keywordTriggerTimings,keywordTriggerTargets,maxKeywordTriggers,actionPreparationEffects} from './rules.js';
 import {cardBodyKeywordTraits,cardKeywordPattern,encounterKeywordTraits,explainCardEffect} from './effect-help.js';
@@ -45,7 +46,17 @@ const button=(text,action,primary=false)=>{const x=el('button',text,{type:'butto
 function input(name,value='',type='text',attrs={}){return el('input',undefined,{name,value,type,...attrs});}
 function select(name,options,value){const x=el('select',undefined,{name});for(const [id,label] of options)x.append(el('option',label,{value:id}));x.value=String(value??'');return x;}
 const opts=items=>items.map(x=>[x,x]);
-function field(label,control,cls){const x=el('label',label,{class:cls});x.append(control);return x;}
+function fileDropField(target,file){
+  target.classList.add('file-drop-field');
+  target.append(el('span','또는 파일을 여기에 끌어놓기',{class:'file-drop-hint','aria-hidden':'true'}));
+  bindFileDrop(target,file,message=>{errors.textContent=message;});
+  return target;
+}
+function field(label,control,cls){
+  const x=el('label',label,{class:cls});
+  x.append(control);
+  return control.type==='file'?fileDropField(x,control):x;
+}
 function area(name,value,max){const x=el('textarea',value,{name,rows:2,maxlength:max});return x;}
 function formFor(action,read){
   const form=el('form',undefined,{class:'game-form'});
@@ -1842,7 +1853,7 @@ function characterFileControls(kind,locked,empty=false){
   if(kind==='stack')download.dataset.downloadStacks='';
   const file=input(undefined,'','file',{accept:'.json,application/json',hidden:true});
   const upload=button(label+' 업로드',()=>file.click());
-  upload.disabled=locked;
+  file.disabled=upload.disabled=locked;
   const refresh=()=>panel.querySelector('[data-authoring-editor="'+kind+'"]')?.dispatchEvent(new Event('authoring-refresh'));
   const importJson=async(text,size)=>{
     if(busy)return;
@@ -1878,7 +1889,7 @@ function characterFileControls(kind,locked,empty=false){
       await importJson(await selected.text(),selected.size);
     }catch(err){errors.textContent=err.message;}
   };
-  actions.append(file,download,upload);
+  actions.append(file,download,fileDropField(upload,file));
   const {paste,report}=authoringJsonEditor(kind,label,format,locked,importJson);
   const root=el('div',undefined,{class:'stack'});
   root.append(actions,paste,report);
@@ -2366,7 +2377,7 @@ function saveSlotsPanel(){
     finally{inputFile.value='';}
   };
   panel.append(note('JSON 파일은 이 세션의 GM 또는 방장이 같은 방에서 다시 열 수 있어요.'),
-    button('JSON 불러오기',()=>inputFile.click()),inputFile);
+    fileDropField(button('JSON 불러오기',()=>inputFile.click()),inputFile),inputFile);
   return panel;
 }
 function trainVendingMachine(){

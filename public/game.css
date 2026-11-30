@@ -209,6 +209,11 @@ body:has(.battle-dummy,.dialogue-screen) > main > :is(#error,#feedback):not(:emp
 .card-keyword-description p{margin:4px 0;white-space:pre-wrap;overflow-wrap:anywhere}
 .library-preview-close{display:block;margin:0 0 6px auto;padding:4px 8px;font-size:.8rem}
 .forge .deck-card-controls,.library-file-actions{flex-wrap:wrap}
+.file-drop-field{display:grid;gap:4px;min-width:0;border:1px dashed #647467;border-radius:6px;padding:8px 10px}
+.file-drop-field input[type=file]{max-width:100%;min-width:0}
+.file-drop-hint{display:block;font-size:.8125rem;font-weight:normal;color:#c6d0c7}
+.file-drop-field[data-file-drag-active]{border-color:#a8d9a8;background:#293e2d;outline:2px solid #a8d9a8;outline-offset:1px}
+.file-drop-field:disabled .file-drop-hint,.file-drop-field:has(input:disabled) .file-drop-hint{opacity:.55}
 .character-json-import{min-width:0}
 .character-json-import summary{cursor:pointer;width:fit-content;padding:6px 0}
 .authoring-json-editor{display:grid;grid-template-columns:auto minmax(0,1fr);margin:6px 0 8px;font:1rem/1.45 monospace}

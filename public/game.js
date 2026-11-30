@@ -225,7 +225,7 @@ function stackGainFields(values={}){
 }
 function stackManager(){
   const root=el('details',undefined,{class:'stack-manager'});
-  const form=el('form',undefined,{class:'stack'});
+  const form=el('form',undefined,{class:'stack stack-create-form'});
   const name=input('stackName','','text',{required:true,maxlength:maxStackNameLength,placeholder:'예: 균열'});
   const list=el('div',undefined,{class:'chips','data-custom-stack-list':true});
   const names=state.profile.customStacks||[];
@@ -245,7 +245,7 @@ function stackManager(){
     if(!chosen)return;
     const trait=state.profile.stackTraits?.find(item=>item.name===chosen)||blockStackDefaults[chosen];
     const workspace=effectWorkspace(trait?.effects||[],{passive:true,stack:true,onChange:()=>{draftDirty=true;}});
-    const traitForm=el('form',undefined,{class:'stack'});
+    const traitForm=el('form',undefined,{class:'stack stack-trait-form'});
     const limits=stackGainFields(trait?.gainLimits);
     const axesMode=select('stackAxesMode',[['both','위력과 횟수'],['power','위력만'],['count','횟수만']],trait?.stackAxesMode||'both');
     const classification=select('stackClassification',Object.entries(stackClasses),trait?.classification||'neutral');

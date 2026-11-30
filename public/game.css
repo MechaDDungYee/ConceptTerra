@@ -329,11 +329,19 @@ body:has(.battle-dummy,.dialogue-screen) > main > :is(#error,#feedback):not(:emp
 .effect-amount-part[data-unit=percent]{--block-color:#e5bd75;border-color:#b58949;background:#45351e}
 .effect-amount-part .block-value-socket{grid-column:1/-1}
 .effect-amount-part.has-block-value label:has(input[name=amount]),.effect-amount-part[hidden],.effect-amount-part [hidden]{display:none}
-.stack-manager{border:1px solid var(--line);border-radius:8px;padding:8px 10px}
+.stack-manager{min-width:0;border:1px solid var(--line);border-radius:8px;padding:8px 10px}
 .stack-manager summary{cursor:pointer;color:var(--acid)}
-.stack-manager form{padding-block:10px;grid-template-columns:minmax(0,1fr) auto;align-items:end}
+.stack-manager form{padding-block:10px}
+.stack-create-form{grid-template-columns:minmax(0,1fr) auto;align-items:end}
+.stack-trait-form{min-width:0;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}
+.stack-trait-form > :is(p,details,.block-workspace,button){grid-column:1/-1}
+.stack-manager select{min-width:0;max-width:100%}
 .stack-manager input{width:100%;min-width:0}
 .stack-manager .chips{padding-bottom:5px}
+@media(max-width:690px){
+  .stack-create-form,.stack-trait-form,.stack-trait-form .block-piece .effect-block{grid-template-columns:minmax(0,1fr)}
+  .stack-create-form button{justify-self:start}
+}
 
 .flavor-text{white-space:pre-wrap;overflow-wrap:anywhere;color:#d5c5a1;font-style:italic;border-inline-start:2px solid #9b8252;padding-inline-start:8px;font-size:.84rem}
 

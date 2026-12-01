@@ -93,6 +93,7 @@
 - `incomingMode:"round"`는 기존처럼 이번 라운드 동안 적용합니다. `"limited"`는 `incomingTrigger`로 기본 타격(`strike`), 카드 피해(`card`), 체력 피해 전체(`any`), 중첩 피해(`stack`)를 고릅니다. `incomingUses:0`은 횟수 무제한, `incomingRounds:0`은 전투 종료까지입니다. 횟수와 기간에 연산 블록을 연결할 수 있습니다.
 - `attackAllies`는 `attackOption:"any"`로 다른 아군과 적군, `"ally"`로 다른 아군만 선택합니다. `attackDefense`의 `"on"`은 자동 엄호·회피·반격·피격 반응 카드를 억제합니다. `attackDamage`의 `"strike"`는 기본 타격을, `"all"`은 이 카드 자체의 즉시 체력·정신 피해까지 끕니다. 적중 효과는 실행되며, 피해를 조건으로 하는 효과는 실제 피해가 필요합니다. `"off"`는 각 설정을 끕니다.
 - 위 세 공격 설정은 카드 전체에 적용됩니다. `when:"use", to:"self", amount:1`로 사용 시 이벤트 바로 아래에 종류별 하나씩 놓습니다.
+- 카드 제작의 **보조 사거리 → 대상 진영**에는 적군만(`targetFaction:"enemy"`), 아군만(`"ally"`), 적군과 아군 모두(`"any"`)가 있습니다. 직접 정한 진영은 주 대상과 광역 대상에 적용되고 `attackAllies`보다 우선합니다. 드롭다운에서 **효과 블록 설정 따르기**를 선택하거나 JSON에서 `targetFaction`을 생략하면 기존 블록 설정을 씁니다.
 
 #### 행동력 쓰기
 

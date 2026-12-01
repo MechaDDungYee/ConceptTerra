@@ -3,7 +3,7 @@ import {criticalDamagePercent,displacementOrigins} from '../public/rules.js';
 import {cardSelectionZones,cardSelectionOrders,cardSelectionFilters,autoCardTargets,autoCardCosts,maxCardTags,parseCardTags} from '../public/rules.js';
 import {mindDiscountModes,mindDiscountScopes,baseCardMindCost,discountMindCost} from '../public/rules.js';
 import {autoCardTargetSides,autoCardTargetFallbacks} from '../public/rules.js';
-import {attackRuleOptions,incomingDamageTriggers,normalizeIncomingDamage} from '../public/rules.js';
+import {attackRuleOptions,cardTargetFactions,incomingDamageTriggers,normalizeIncomingDamage} from '../public/rules.js';
 import {battleVisualLimits} from '../public/rules.js';
 import {conceptToolFileFormat} from '../public/rules.js';
 import {canonicalActivityLocation,stackFileFormat} from '../public/rules.js';
@@ -599,9 +599,12 @@ function gameCard(input,id=gameId(),owned=[],passive=false,stack=false) {
   const hitFlavors=Array.isArray(input.hitFlavors)?hitPowers.map((_,index)=>gameText(input.hitFlavors[index],180)):[];
   const flavor=gameText(input.flavor,300);
   const attackOptions=Object.fromEntries(entries.filter(effect=>effect.attackOption&&effect.attackOption!=='off').map(effect=>[effect.kind,effect.attackOption]));
-  const allyAttack=target!=='self'&&input.role!=='guard'&&attackOptions.attackAllies;
+  const targetFaction=input.targetFaction??'';
+  if(typeof targetFaction!=='string'||targetFaction!==''&&!Object.hasOwn(cardTargetFactions,targetFaction))gameFail('카드의 대상 진영을 확인하세요.');
+  const faction=target!=='self'&&input.role!=='guard'&&(targetFaction||attackOptions.attackAllies);
+  const allyAttack=faction==='ally'||faction==='any'?faction:null;
   return {id,name,...(cardTags.length?{cardTags}:{}),...gameVisibility(input,true),unredirectable:input.unredirectable===true,
-    ...(allyAttack?{allyAttack,targetSide:allyAttack}:{}),...(attackOptions.attackDefense?{suppressDefense:true}:{}),
+    ...(targetFaction&&faction?{targetFaction}:{}),...(allyAttack?{allyAttack,targetSide:allyAttack}:{}),...(attackOptions.attackDefense?{suppressDefense:true}:{}),
     ...(attackOptions.attackDamage?{noAttackDamage:attackOptions.attackDamage}:{}),power:hitPowers[0],...(flavor?{flavor}:{}),...(hitFlavors.some(Boolean)?{hitFlavors}:{}),...(hitPowers.length>1?{hitPowers}:{}),...(hitTargets?{hitTargets}:{}),range,...(rangeShape?{rangeShape}:{}),target,...(splash?{splash}:{}),requiredState,clash:!counter&&!evade&&target!=='tile'&&input.clash===true,unstoppable:!counter&&!evade&&target!=='tile'&&input.unstoppable===true&&!['guard','assist'].includes(input.role)&&target!=='self',role:input.role,cost,notes:gameText(input.notes,300),effects:entries,image};
 }
 function gamePassive(input,id=gameId(),owned=[],stack=false){

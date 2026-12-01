@@ -9,7 +9,7 @@ import {conceptToolFileFormat,effectiveCardCost} from './rules.js';
 import {blockStackDefaults,passiveCombatEvents,evadeTimings,normalizeDamageTiming,pendingDamageResources,pendingDamageTypes,damageFilterTimings,normalizeStackGrantAdjustment,normalizeStackTransfer,stackGrantAdjustModes,stackGrantSources,stackGrantRecipients,keywordTriggerTimings,keywordTriggerTargets,maxKeywordTriggers,actionPreparationEffects} from './rules.js';
 import {cardBodyKeywordTraits,cardKeywordPattern,encounterKeywordTraits,explainCardEffect} from './effect-help.js';
 import {cardSelectionZones,cardSelectionOrders,cardSelectionFilters,autoCardTargets,autoCardCosts,cardTagRules,criticalDamagePercent,parseCardTags} from './rules.js';
-import {attackRuleOptions,incomingDamageTriggers,normalizeIncomingDamage} from './rules.js';
+import {attackRuleOptions,cardTargetFactions,incomingDamageTriggers,normalizeIncomingDamage} from './rules.js';
 import {autoCardTargetSides,autoCardTargetFallbacks} from './rules.js';
 import {mindDiscountModes,mindDiscountScopes} from './rules.js';
 import {battleVisualLimits,displacementOrigins,stackClassification} from './rules.js';
@@ -1729,6 +1729,9 @@ function renderCardFace(preview,card,ownerStacks){
   const rangeLabel=role==='guard'?'원호 범위':role==='counter'?'반격 범위':target==='area'?'시전자 기준 광역':
     target==='tile'||target==='splash'?'주 사거리':target==='self'?'자신':target+'명';
   body.append(strip,el('h3',card.name||'이름 없는 카드'),note(rangeLabel+' · '+gridCardRangeLabel(card)));
+  const faction=card.targetFaction||card.targetSide||rows.find(effect=>effect.kind==='attackAllies')?.attackOption;
+  if(target!=='self'&&!['guard','counter','evade'].includes(role)&&Object.hasOwn(cardTargetFactions,faction))
+    body.append(note('대상 진영 · '+cardTargetFactions[faction]));
   if(requiredState&&requiredState!=='any')body.append(note(cardStates[requiredState]));
   if(splash)body.append(note('보조 사거리 · '+gridCardRangeLabel(splash)));
   if(card.hitTargets?.some(Boolean)){
@@ -2219,11 +2222,13 @@ function cards(){
     origin:'지정한 광역 중심',prefix:'splashRange',label:'보조 사거리 · 지정 위치 기준',shapeLabel:'보조 사거리 모양'
   });
   const splashEnabled=input('splashEnabled','1','checkbox');
+  const targetFaction=select('targetFaction',[['','효과 블록 설정 따르기'],...Object.entries(cardTargetFactions)],c.targetFaction||'');
   const splashSettings=el('fieldset',undefined,{class:'stack'});
   splashSettings.append(splashForm.node);
   const splashGuide=note('');
   const ranges=el('section',undefined,{class:'stack full'});
-  ranges.append(rangeForm.node,el('h3','보조 사거리'),field('보조 사거리 사용',splashEnabled,'inline'),splashGuide,splashSettings);
+  ranges.append(rangeForm.node,el('h3','보조 사거리'),field('보조 사거리 사용',splashEnabled,'inline'),
+    field('대상 진영',targetFaction),note('직접 고른 진영은 카드와 광역 범위에 적용되며, 아군 공격 대상 설정 블록보다 우선해요.'),splashGuide,splashSettings);
   const isSplashTarget=value=>['splash','tile'].includes(value);
   let previousTarget='1';
   const makeCard=formFor('card',async(form,data)=>{
@@ -2241,7 +2246,7 @@ function cards(){
     }
     const image=await imageData(data.get('image'));
     const splash=isSplashTarget(chosen)?{range:splashForm.range.value,rangeShape:splashForm.value()}:undefined;
-    return {card:{id:c.id,name:data.get('name'),cardTags:parseCardTags(data.get('cardTags')),gmOnly:data.has('gmOnly'),publicName:data.get('publicName'),publicHint:data.get('publicHint'),hitPowers,hitTargets,hitFlavors:hits.map(hit=>hit.flavor.value),flavor:data.get('flavor'),target:['guard','counter','evade'].includes(role.value)?'self':/^\d$/.test(chosen)?Number(chosen):chosen,range:rangeForm.range.value,rangeShape:rangeForm.value(),splash,clash:data.has('clash'),unstoppable:data.has('unstoppable'),unredirectable:data.has('unredirectable'),role:data.get('role'),requiredState:data.get('requiredState'),cost:Number(data.get('cost')),notes:data.get('notes'),effects,image:image||(!data.has('clearImage')?c.image:'')}};
+    return {card:{id:c.id,name:data.get('name'),cardTags:parseCardTags(data.get('cardTags')),gmOnly:data.has('gmOnly'),publicName:data.get('publicName'),publicHint:data.get('publicHint'),hitPowers,hitTargets,hitFlavors:hits.map(hit=>hit.flavor.value),flavor:data.get('flavor'),target:['guard','counter','evade'].includes(role.value)?'self':/^\d$/.test(chosen)?Number(chosen):chosen,targetFaction:data.get('targetFaction'),range:rangeForm.range.value,rangeShape:rangeForm.value(),splash,clash:data.has('clash'),unstoppable:data.has('unstoppable'),unredirectable:data.has('unredirectable'),role:data.get('role'),requiredState:data.get('requiredState'),cost:Number(data.get('cost')),notes:data.get('notes'),effects,image:image||(!data.has('clearImage')?c.image:'')}};
   });
   const costInput=input('cost',c.role==='overload'?(c.cost??defaultOverloadCost):defaultOverloadCost,'number',{min:0,max:maxOverloadCost,step:1,required:true});
   const cost=field('혹사 정신력 소모',costInput);
@@ -2249,6 +2254,7 @@ function cards(){
     cost.hidden=costInput.disabled=role.value!=='overload';
     const form=makeCard.elements;
     form.target.disabled=['guard','counter','evade'].includes(role.value);
+    targetFaction.disabled=form.target.disabled||form.target.value==='self';
     form.clash.disabled=['counter','evade'].includes(role.value)||!form.target.disabled&&form.target.value==='tile';
     splashEnabled.disabled=form.target.disabled;
     splashEnabled.checked=!form.target.disabled&&isSplashTarget(form.target.value);
@@ -2304,7 +2310,7 @@ function cards(){
     const rangeShape=shape();
     const modes=hits.map(hit=>hit.targetModeControl.disabled?'':hit.targetModeControl.value);
     renderCardFace(live,{
-      name:form.name.value,role:form.role.value,target:form.target.value,
+      name:form.name.value,role:form.role.value,target:form.target.value,targetFaction:targetFaction.disabled?'':targetFaction.value,
       cardTags:parseCardTags(form.cardTags.value),
       range:range.value,rangeShape,hitPowers:powers(),hitTargets:modes,hitFlavors:hits.map(hit=>hit.flavor.value),flavor:form.flavor.value,
       splash:splashSettings.disabled?undefined:{range:splashForm.range.value,rangeShape:splashForm.value()},

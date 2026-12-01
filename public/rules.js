@@ -520,6 +520,7 @@ export const copyEffects = ['copySelf','copyFixed','copyChosen'];
 export const stagedPowerEffects = ['basePower','finalPower'];
 export const stagedPowerTimings = ['base','battleStart','turnStart','turnEnd','use','clash','unopposed','counter','roll'];
 export const amplifyHitTargets = {next:'다음 타격',last:'마지막 타격',number:'지정 타격',remaining:'이후 모든 타격'};
+export const cardTargetFactions={enemy:'적군만',ally:'아군만',any:'적군과 아군 모두'};
 export const attackRuleOptions={
   attackAllies:{any:'아군과 적군',ally:'아군만',off:'기본 대상 규칙'},
   attackDefense:{on:'자동 엄호·회피·반격·피격 반응 카드 억제',off:'수비 스킬 발동 허용'},

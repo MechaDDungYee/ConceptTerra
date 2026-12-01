@@ -173,6 +173,9 @@ export const newEffects = {
   graveToShield:['묘지 카드로 보호막','use','self','묘지의 최근 카드 최대 {n}장을 제외하고 장당 설정한 보호막 획득'],
   outgoingDamage:['입히는 피해 증감','use','self','이번 라운드 적에게 입히는 피해 {n}'],
   incomingDamage:['받는 피해 증감','use','self','이번 라운드 적에게 받는 피해 {n}'],
+  attackAllies:['아군 공격 대상 설정','use','self','카드에서 선택할 수 있는 진영을 설정'],
+  attackDefense:['대상 수비 스킬 발동 설정','use','self','이 카드에 반응하는 수비 스킬의 발동 여부를 설정'],
+  attackDamage:['공격 피해 적용 설정','use','self','이 카드의 피해 적용 여부를 설정'],
   damageDebt:['피해 유예','use','self','다음 적 공격의 체력 피해 일부를 다음 라운드부터 나눠 받음'],
   eraseDebt:['유예 피해 상쇄','use','self','아직 받지 않은 유예 피해를 최대 {n} 상쇄'],
   barrierBurst:['보호막 파열 반격','use','self','이번 라운드 적 공격이 보호막을 모두 없애면 공격자에게 피해 {n} · 1회'],
@@ -275,6 +278,7 @@ export const instantMoveStackTests={any:'중첩 필터 없음',present:'보유 �
 export const instantMoveStackMetrics={count:'횟수',power:'위력 합계'};
 export const maxInstantMove=12;
 export const effectSettings = {
+  incomingDamage:{incomingUses:['적용 횟수 (0이면 무제한)',1,0,999],incomingRounds:['유지 라운드 (0이면 전투 종료까지)',0,0,999]},
   mindCostDiscount:{
     discountRounds:['유지 라운드 (0은 전투 종료까지)',2,0,maxStatusRounds],
     discountUses:['적용 횟수 (0은 횟수 제한 없음)',1,0,99]
@@ -516,7 +520,16 @@ export const copyEffects = ['copySelf','copyFixed','copyChosen'];
 export const stagedPowerEffects = ['basePower','finalPower'];
 export const stagedPowerTimings = ['base','battleStart','turnStart','turnEnd','use','clash','unopposed','counter','roll'];
 export const amplifyHitTargets = {next:'다음 타격',last:'마지막 타격',number:'지정 타격',remaining:'이후 모든 타격'};
-export const unnumberedEffects = ['autoPlayCard','changeCardTags','hitUnstoppable','breakHit','replaceGrantedCard','adjustStackGrant','saveDamageRecord','replaceCard','discardAllCost','return','exile','replay','replayHit','unblockAction','clearStatus','topdeck','bottomdeck','rootNext','provoke','cleanseStacks','shuffleDeck','positionAnchor',
+export const attackRuleOptions={
+  attackAllies:{any:'아군과 적군',ally:'아군만',off:'기본 대상 규칙'},
+  attackDefense:{on:'자동 엄호·회피·반격·피격 반응 카드 억제',off:'수비 스킬 발동 허용'},
+  attackDamage:{all:'기본 타격과 카드의 즉시 피해 끄기',strike:'기본 타격 피해만 끄기',off:'피해 적용'}
+};
+export const incomingDamageTriggers={strike:'기본 타격',card:'기본 타격과 카드 효과 피해',any:'모든 체력 피해',stack:'중첩·키워드 피해'};
+export function normalizeIncomingDamage(effect){
+  return effect?.kind==='expose'?{...effect,kind:'incomingDamage',amountMode:'fixed',incomingMode:'limited',incomingTrigger:'strike',incomingUses:1,incomingRounds:0}:effect;
+}
+export const unnumberedEffects = ['autoPlayCard','changeCardTags',...Object.keys(attackRuleOptions),'hitUnstoppable','breakHit','replaceGrantedCard','adjustStackGrant','saveDamageRecord','replaceCard','discardAllCost','return','exile','replay','replayHit','unblockAction','clearStatus','topdeck','bottomdeck','rootNext','provoke','cleanseStacks','shuffleDeck','positionAnchor',
   'clearActionPenalty','clearActionBonus','clearRoot','collapseImmune','clearAwakening','clearMindBuffs','clearMindDebuffs','purgeDefense','purgeOffense','purgeRegen','clearCardMark'];
 export const effects = {
   saveDamageRecord:'피해 수치 저장',

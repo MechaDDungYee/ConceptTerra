@@ -1043,6 +1043,62 @@ test('crafted guard cards can win a declared clash and cancel the attack without
   }
 });
 
+test('legacy expose becomes a persistent single-hit damage modifier and can combine with a limited percentage',async()=>{
+  const f=await fixture();
+  await f.act('card',{card:{name:'취약 호환',power:'0',range:'1~4',role:'normal',target:1,effects:[
+    {kind:'expose',when:'hit',to:'target',amount:3},
+    {kind:'incomingDamage',when:'hit',to:'target',amount:50,amountMode:'percent',
+      incomingMode:'limited',incomingTrigger:'strike',incomingUses:2,incomingRounds:2}
+  ]}});
+  const mark=f.state.profile.cards[0];
+  assert.deepEqual(mark.effects.map(e=>[e.kind,e.incomingMode,e.incomingUses]),
+    [['incomingDamage','limited',1],['incomingDamage','limited',2]]);
+  await f.act('card',{card:{name:'두 번 타격',hitPowers:['10','10'],range:'1~4',role:'normal',target:1,effects:[]}});
+  const strike=f.state.profile.cards.find(card=>card.name==='두 번 타격');
+  await f.act('start',{solo:true,bots:0});
+  for(const card of [mark,strike]){
+    configureBattle(f,(b,self)=>{
+      Object.assign(self,{hand:[card.id],pos:16});
+      Object.assign(b.units.enemy,{pos:18,blockedRounds:1});
+    });
+    await f.act('plan',{card:card.id,targets:['enemy']});
+    await f.act('round');
+  }
+  assert.equal(livingForm(f,'enemy').hp,20); // 54 − floor((10+3)×1.5) − 15.
+  assert.deepEqual(livingForm(f,'enemy').incomingModifiers,[]);
+});
+
+test('card attack settings allow an ally, suppress a prepared dodge and keep effect-only hits',async()=>{
+  const f=await fixture();
+  const add=async(mode,side)=>{
+    const name=mode+' '+side;
+    await f.act('card',{card:{name,power:'10',range:'1~4',role:'normal',target:1,effects:[
+      {kind:'attackAllies',when:'use',to:'self',amount:1,attackOption:side},
+      {kind:'attackDefense',when:'use',to:'self',amount:1,attackOption:'on'},
+      {kind:'attackDamage',when:'use',to:'self',amount:1,attackOption:mode},
+      {kind:'shield',when:'hit',to:'target',amount:4},
+      {kind:'damage',when:'hit',to:'target',amount:6}
+    ]}});
+    return f.state.profile.cards.find(card=>card.name===name).id;
+  };
+  const friendly=await add('all','ally'),hostile=await add('strike','any');
+  await f.act('start',{solo:true,bots:1});
+  for(const [card,target] of [[friendly,'bot0'],[hostile,'enemy']]){
+    configureBattle(f,(b,self)=>{
+      Object.assign(self,{hand:[card],pos:16});
+      Object.assign(b.units.bot0,{pos:17,blockedRounds:1});
+      Object.assign(b.units.enemy,{pos:18,blockedRounds:1});
+      b.units[target].dodge=1;
+    });
+    await f.act('plan',{card,targets:[target]});
+    await f.act('round');
+    const unit=livingForm(f,target);
+    assert.ok(!f.state.battle.log.some(line=>line.includes(unit.name+' · 타격 회피')));
+    assert.equal(unit.hp,target==='bot0'?100:52);
+    assert.equal(unit.shield,target==='bot0'?4:0);
+  }
+});
+
 test('new card effects save and resolve in sequence with conditions and card destinations',async()=>{
   const f=await fixture();
   const effect=(kind,when,to,amount,extra={})=>({kind,when,to,amount,...extra});

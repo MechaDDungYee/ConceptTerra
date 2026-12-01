@@ -87,6 +87,13 @@
 - `highestValue`와 `lowestValue`는 `numberExprs.autoTargetScore`의 수식을 후보마다 계산합니다. 이 수식의 **대상**은 현재 순위를 계산하는 후보입니다. `autoTargetCount`로 카드가 고를 최대 대상 수를 더 줄일 수 있습니다. 0은 카드 기본값입니다.
 - `named`에는 `autoTargetNames`에 정확한 유닛 이름을 쉼표로 구분해 적습니다. `manual`은 전투에서 **자동 발동 대상 직접 지정**을 열어 유닛을 순서대로 고르거나 광역 중심 칸을 지정한 뒤 행동을 확정합니다. 광역 중심 칸은 칸 지정 카드에 쓰이며, 광역 카드의 부 대상은 카드의 범위 규칙으로 결정됩니다.
 
+#### 받는 피해 증감과 카드 공격 설정
+
+- 기존 **취약 부여**와 같은 효과는 `kind:"incomingDamage", amountMode:"fixed", incomingMode:"limited", incomingTrigger:"strike", incomingUses:1, incomingRounds:0`으로 작성합니다. 공격을 받기 전 라운드가 바뀌어도 남아 있습니다. 옛 `expose` 효과는 편집하거나 가져올 때 이 설정으로 변환됩니다.
+- `incomingMode:"round"`는 기존처럼 이번 라운드 동안 적용합니다. `"limited"`는 `incomingTrigger`로 기본 타격(`strike`), 카드 피해(`card`), 체력 피해 전체(`any`), 중첩 피해(`stack`)를 고릅니다. `incomingUses:0`은 횟수 무제한, `incomingRounds:0`은 전투 종료까지입니다. 횟수와 기간에 연산 블록을 연결할 수 있습니다.
+- `attackAllies`는 `attackOption:"any"`로 다른 아군과 적군, `"ally"`로 다른 아군만 선택합니다. `attackDefense`의 `"on"`은 자동 엄호·회피·반격·피격 반응 카드를 억제합니다. `attackDamage`의 `"strike"`는 기본 타격을, `"all"`은 이 카드 자체의 즉시 체력·정신 피해까지 끕니다. 적중 효과는 실행되며, 피해를 조건으로 하는 효과는 실제 피해가 필요합니다. `"off"`는 각 설정을 끕니다.
+- 위 세 공격 설정은 카드 전체에 적용됩니다. `when:"use", to:"self", amount:1`로 사용 시 이벤트 바로 아래에 종류별 하나씩 놓습니다.
+
 #### 행동력 쓰기
 
 | 의도 | 편집기와 JSON |

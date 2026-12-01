@@ -92,18 +92,19 @@ export function gridCardRangeLabel(card){
   return '직접 지정 · 주변 '+shape.cells.length+'칸';
 }
 
-export const gridCanAimTile=card=>!!card&&(card.target==='tile'||!card.boardReach&&card.targetSide!=='ally'&&card.targetSide!=='any'&&
+export const gridCanAimTile=card=>!!card&&(card.target==='tile'||!card.boardReach&&(card.allyAttack||card.targetSide!=='ally'&&card.targetSide!=='any')&&
   !['guard','counter'].includes(card.role)&&(card.target==='splash'||typeof card.target==='number'));
 export const gridTargetLimit=card=>card?.target==='splash'?1:typeof card?.target==='number'?card.target:0;
 export function gridSplashTargets(card,actor,primary,units){
   if(!card?.splash||!primary)return [];
   return units.filter(unit=>unit.hp>0&&unit.id!==actor.id&&unit.id!==primary.id&&
-    (actor.collapsed||unit.enemy!==actor.enemy)&&gridCardInRange(card.splash,primary.pos,unit.pos));
+    (actor.collapsed||gridAttackSide(card,actor,unit))&&gridCardInRange(card.splash,primary.pos,unit.pos));
 }
+const gridAttackSide=(card,actor,unit)=>card.allyAttack==='any'||(card.allyAttack==='ally'?unit.enemy===actor.enemy:unit.enemy!==actor.enemy);
 export function gridTileGroups(card,actor,tile,units,walls=[]){
   if(!gridValid(tile)||walls.includes(tile)||!gridCardInRange(card,actor.pos,tile))return {primary:null,secondary:[]};
   const primary=units.find(unit=>unit.pos===tile&&unit.id!==actor.id&&unit.hp>0&&
-    (actor.collapsed||unit.enemy!==actor.enemy))||null;
+    (actor.collapsed||gridAttackSide(card,actor,unit)))||null;
   return {primary,secondary:gridSplashTargets(card,actor,{pos:tile,id:primary?.id},units).filter(unit=>unit.pos!==tile)};
 }
 export function collapseTargets(card,actor,units,walls=[]){

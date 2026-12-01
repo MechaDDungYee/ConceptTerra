@@ -9,6 +9,7 @@ import {conceptToolFileFormat,effectiveCardCost} from './rules.js';
 import {blockStackDefaults,passiveCombatEvents,evadeTimings,normalizeDamageTiming,pendingDamageResources,pendingDamageTypes,damageFilterTimings,normalizeStackGrantAdjustment,normalizeStackTransfer,stackGrantAdjustModes,stackGrantSources,stackGrantRecipients,keywordTriggerTimings,keywordTriggerTargets,maxKeywordTriggers,actionPreparationEffects} from './rules.js';
 import {cardBodyKeywordTraits,cardKeywordPattern,encounterKeywordTraits,explainCardEffect} from './effect-help.js';
 import {cardSelectionZones,cardSelectionOrders,cardSelectionFilters,autoCardTargets,autoCardCosts,cardTagRules,criticalDamagePercent,parseCardTags} from './rules.js';
+import {attackRuleOptions,incomingDamageTriggers,normalizeIncomingDamage} from './rules.js';
 import {autoCardTargetSides,autoCardTargetFallbacks} from './rules.js';
 import {mindDiscountModes,mindDiscountScopes} from './rules.js';
 import {battleVisualLimits,displacementOrigins,stackClassification} from './rules.js';
@@ -554,6 +555,10 @@ function stackLabels(unit){
 }
 function combatStatusLabels(unit){
   const labels=[];
+  for(const rule of unit.incomingModifiers||[]){
+    labels.push('받는 피해 '+signed(rule.amount)+(rule.mode==='percent'?'%':'')+' · '+incomingDamageTriggers[rule.trigger]+
+      (rule.remaining==null?'':' '+rule.remaining+'회')+(rule.through==null?' · 전투 종료까지':' · '+rule.through+'라운드까지'));
+  }
   for(const rule of unit.damageConversions||[]){
     labels.push((rule.shield?'방어막 흡수량 변환':'생명력 흡수')+' · '+(rule.through?rule.through+'라운드까지':'전투 종료까지'));
   }
@@ -588,7 +593,7 @@ const effectFamilies = {
   '행동력':['spendActions','extraAction','reduceActions','blockAction','unblockAction'],
   '특수 기믹':['delayedStrike','positionAnchor','debtShield','clashMemory','afterimage','overloadEcho','emptyHandReload','clashStreak','shareCopy','hastenStrike','preserveMove','spareShield','revealDistance','lastStand'],
   '피해 증감과 조건부 효과':['outgoingDamage','incomingDamage','doubleEdge','damageDebt','eraseDebt','barrierBurst','shieldBreakDraw'],
-  '공격과 합':['basePower','finalPower','damage','percent','fixedDamage','pierce','piercingFixedDamage','focusedAreaDamage','stripShield','drainLife','lifeSteal','shieldConversion','recoil','power','focus','weaken','expose','thorns','guardBreak','riposte','shieldPower','gravePower'],
+  '공격과 합':['attackAllies','attackDefense','attackDamage','basePower','finalPower','damage','percent','fixedDamage','pierce','piercingFixedDamage','focusedAreaDamage','stripShield','drainLife','lifeSteal','shieldConversion','recoil','power','focus','weaken','thorns','guardBreak','riposte','shieldPower','gravePower'],
   '방어와 회복':['dodge','stackWard','healCut','hitLeech','shield','reduce','fortify','heal','healPercent','healMissing','regen','clearStatus','temporaryShield','stealShield','shieldGift','allyHeal','lethalGuard','graveToShield'],
   '이동과 위치':['push','pull','move','movement','nextMove','nextSlow','retreat','swapPosition','rootNext','provoke','evadeStep'],
   '중첩과 정신력':['transferApplierStack','stack','consume','remove','perStack','doubleStack','stealStack','consumeHeal','stackDamage','poison','mind','drain','mindTransfer','cleanseStacks','shieldPerStack','recoverMindFloor','purgePoison','detonatePoison'],
@@ -634,6 +639,11 @@ function stackEffectText(effect){
 }
 function effectSentence(e,extra=[]){
   if(e.publicLabel)return e.publicLabel;
+  e=normalizeIncomingDamage(e);
+  if(Object.hasOwn(attackRuleOptions,e.kind)){
+    const options=attackRuleOptions[e.kind];
+    return effects[e.kind]+' · '+(options[e.attackOption]||Object.values(options)[0]);
+  }
   if(e.kind==='replaceCard'){
     const cards=effectCards(extra);
     const replacement=cards.find(card=>card.id===e.replacementId);
@@ -773,9 +783,17 @@ function effectSentence(e,extra=[]){
   const paymentBase=e.scaleDiscard?'현재 손패':e.scaleResource==='mind'?'최대 정신력':healthBases[payment?.healthBasis||'max'];
   const resource=e.scaleDiscard?'손패':e.scaleResource==='mind'?'정신력':'체력';
   const paymentText=payment?' · '+(payment.mode==='percent'?paymentBase+'의 '+payment.amount+'%':resource+' '+payment.amount+(e.scaleDiscard?'장':''))+' 소비':'';
-  const tuning=Object.entries(effectSettings[e.kind]||{})
+  const tuningEntries=e.kind==='incomingDamage'&&e.incomingMode!=='limited'?[]:Object.entries(effectSettings[e.kind]||{});
+  const tuning=tuningEntries
     .map(([key,[label,defaultValue]])=>label+' '+(e.numberExprs?.[key]?describeValue(e.numberExprs[key]):e[key]??defaultValue)).join(' · ');
   let summary=(tuning?text+' · '+tuning:text)+paymentText;
+  if(e.kind==='incomingDamage'&&e.incomingMode==='limited'){
+    const value=e.amountExpr?describeValue(e.amountExpr):signed(e.amount);
+    const uses=e.numberExprs?.incomingUses?describeValue(e.numberExprs.incomingUses):e.incomingUses;
+    const rounds=e.numberExprs?.incomingRounds?describeValue(e.numberExprs.incomingRounds):e.incomingRounds;
+    summary=target+' · 받는 피해 '+value+(e.amountMode==='percent'?'%':'')+' · '+(incomingDamageTriggers[e.incomingTrigger]||incomingDamageTriggers.strike)+
+      ' · '+(uses?uses+'회':'횟수 무제한')+' · '+(rounds?rounds+'라운드':'전투 종료까지')+paymentText;
+  }
   if(stackGrantEffects.includes(e.kind)){
     if(!e.stackAxes&&(e.stackPower||e.kind==='stack'))summary+=' · 1회당 위력 '+(e.stackPower||1);
     if(e.stackPowerCap)summary+=' · 1회당 위력 최대 '+e.stackPowerCap;
@@ -937,6 +955,8 @@ function effectTiming(effect){
     (effect.durationPolicy?' · '+durationPolicies[effect.durationPolicy]:'')+(cap?' · 유지 상한 '+cap+'라운드':'');
 }
 function effectTimingAllowed(kind,when,scoped,passive,role){
+  if(kind==='expose')return false;
+  if(Object.hasOwn(attackRuleOptions,kind))return !passive&&!scoped&&when==='use';
   if(actionPreparationEffects.includes(kind))return !passive&&!scoped&&when==='battleStart';
   if(kind==='breakHit')return !passive&&!scoped&&when==='lose';
   if(kind==='replaceGrantedCard')return !passive&&!scoped&&when==='handEntered';
@@ -965,7 +985,7 @@ function effectWorkspace(initial,{scoped=false,passive=false,stack=false,role,mi
     (!Object.hasOwn(diceConditions,row?.condition)||diceConditionTimings.includes(when))&&
     (row?.condition!=='cardUsed'||when!=='held'&&!passiveRoundTimings.includes(when));
   return blockWorkspace({
-    events,effects,families,initial:initial.map(effect=>normalizeStackTransfer(normalizeStackGrantAdjustment(normalizeDamageTiming(effect)))),available,readEffect,
+    events,effects,families,initial:initial.map(effect=>normalizeIncomingDamage(normalizeStackTransfer(normalizeStackGrantAdjustment(normalizeDamageTiming(effect))))),available,readEffect,
     eventAvailable:when=>passive||!Object.hasOwn(evadeTimings,when)||role?.value==='evade',
     stackSelect:(value,onChange)=>searchableSelect('조건 중첩',stackSelect(value,onChange)),
     cardChoices:Object.fromEntries((passive?effectCards():[...state.defaults,...state.profile.cards]).map(card=>[card.id,card.name])),
@@ -1017,6 +1037,17 @@ function effectRow(row,refresh,scoped,passive,stack,mindKind){
     :[];
   const settings=Object.entries(effectSettings[row.kind]||{}).map(([key,[label,defaultValue,min,max]])=>
     field(label,input(key,row[key]??defaultValue,'number',{min,max,required:true})));
+  const attackRule=Object.hasOwn(attackRuleOptions,row.kind);
+  const attackRuleFields=attackRule?[field('적용 방식',select('attackOption',Object.entries(attackRuleOptions[row.kind]),
+    row.attackOption??Object.keys(attackRuleOptions[row.kind])[0])),note('카드 전체에 적용돼요. 사용 시 이벤트 바로 아래에 같은 종류를 하나씩 놓으세요.')]:[];
+  const incomingMode=select('incomingMode',[['round','이번 라운드 동안'],['limited','적용 횟수와 기간 지정']],row.incomingMode||'round');
+  const incomingTrigger=field('횟수를 소모할 피해',select('incomingTrigger',Object.entries(incomingDamageTriggers),row.incomingTrigger||'strike'));
+  const incomingFields=row.kind==='incomingDamage'?[field('적용 기간',incomingMode),incomingTrigger]:[];
+  const syncIncoming=()=>{
+    const limited=incomingMode.value==='limited'&&when.value!=='held';
+    incomingTrigger.hidden=!limited;
+    for(const label of settings)label.hidden=!limited;
+  };
   const mindDiscountFields=row.kind==='mindCostDiscount'?[
     field('감소 방식',select('mindDiscountMode',Object.entries(mindDiscountModes),row.mindDiscountMode||'fixed')),
     field('감소시킬 비용',select('mindDiscountScope',Object.entries(mindDiscountScopes),row.mindDiscountScope||'both')),
@@ -1185,7 +1216,7 @@ function effectRow(row,refresh,scoped,passive,stack,mindKind){
   const conditionStack=searchableSelect('조건에서 확인할 중첩',conditionStackControl);
   const tagHelp=el('small','',{class:'minor'});
   tag.append(tagHelp);
-  const toOptions=mindKind||['damageFloor','mindDamageFloor','damageStasis','adjustStackGrant','focusedAreaDamage'].includes(row.kind)?[['self','자신']]:replace?[['self','자신'],['target','원래 대상']]:
+  const toOptions=attackRule||mindKind||['damageFloor','mindDamageFloor','damageStasis','adjustStackGrant','focusedAreaDamage'].includes(row.kind)?[['self','자신']]:replace?[['self','자신'],['target','원래 대상']]:
     Object.entries(effectRecipients).map(([id,label])=>[id,(passive||['struck','hurt','clash'].includes(row.when))&&id==='target'?'전투 상대':label]);
   const to=select('to',toOptions,transferring?'self':row.to||'target');
   const recipient=row.recipientKeyword||{};
@@ -1333,6 +1364,11 @@ function effectRow(row,refresh,scoped,passive,stack,mindKind){
   if(isCost){when.disabled=true;condition.disabled=true;}
   if(transferring||staged||amplify||isCost||row.kind==='replayHit'||copyEffects.includes(row.kind)||teamEffects.includes(row.kind))to.disabled=true;
   const show=()=>{
+    if(row.kind==='incomingDamage'){
+      incomingMode.disabled=when.value==='held';
+      if(incomingMode.disabled)incomingMode.value='round';
+      syncIncoming();
+    }
     damageFilters.hidden=!damageFilterTimings.includes(when.value)&&when.value!=='keywordActivated';
     for(const field of [...damageFilters.children].slice(0,2))field.hidden=when.value==='keywordActivated';
     grantFilters.hidden=when.value!=='beforeStackGrant';
@@ -1482,16 +1518,16 @@ function effectRow(row,refresh,scoped,passive,stack,mindKind){
   fields.append(input('kind',row.kind,'hidden'),when,...(x.amountPart?[]:[amount]),
     zoneFields,damageFilters,grantFilters,part('대상','target',field(leech?'누가 피해를 줄 때?':replace?'조건을 확인할 대상':'누구에게?',to),recipientFields,...Object.values(recipientScans)),
     ...(row.kind==='stack'?[part('중첩 부여','effect',tag)]:[]),
-    part('효과 옵션','effect',...cardSelectionFields,...replacementFields,...actionValueFields,...replayHitFields,...consumeFields,...(row.kind==='giveCard'?[giveField]:[]),
+    part('효과 옵션','effect',...attackRuleFields,...incomingFields,...cardSelectionFields,...replacementFields,...actionValueFields,...replayHitFields,...consumeFields,...(row.kind==='giveCard'?[giveField]:[]),
       ...(dualAxes&&stackGrantEffects.includes(row.kind)?[input('stackPower',row.stackPower??'','hidden')]:[]),...capFields,...ampFields,...shieldFields,...leechFields,...duration,...keywordTriggerFields,...mindDiscountFields,...(adjustmentFields?[adjustmentFields]:settings),...moveFields,...saveDamageFields,durationPolicyField,durationCapField,...stackScale,reactionField,...(row.kind==='stack'?[]:[tag]),fixedField),
     field('효과 플레이버 텍스트',area('flavor',row.flavor||'',180),'full'),
-    part('대가와 발동 제한','limit',field('발동 제한',limit),limitCountField,limitGroupField,scaleField,scaleModeField,scaleAmountField,scaleBasisField));
+    ...(attackRule?[]:[part('대가와 발동 제한','limit',field('발동 제한',limit),limitCountField,limitGroupField,scaleField,scaleModeField,scaleAmountField,scaleBasisField)]));
   if(state.manager){
     const secret=input('gmOnly','1','checkbox');
     secret.checked=row.gmOnly===true;
     fields.append(field('GM 전용 효과',secret,'inline'),field('참가자에게 보일 힌트',input('publicHint',row.publicHint||'','text',{maxlength:120})));
   }
-  fields.append(part('효과 자체 조건','condition',field('어떤 조건에서?',condition),conditionCardField,conditionStack,threshold,diceHelp,...Object.values(scanEditors)));
+  if(!attackRule)fields.append(part('효과 자체 조건','condition',field('어떤 조건에서?',condition),conditionCardField,conditionStack,threshold,diceHelp,...Object.values(scanEditors)));
   x.append(title,fields);
   x.addEventListener('input',show);
   x.addEventListener('change',show);
@@ -3959,7 +3995,7 @@ function battlePanel(){
       if(collapsed&&choice.role!=='guard')return collapseTargets(choice,{...self,pos},b.units,b.walls);
       return b.units.filter(u=>u.hp>0&&gridCardHasReach(choice,pos,targetPos(u),b.walls)&&
         (choice.role==='guard'?!u.enemy&&u.id!==self.id:choice.target==='self'?u.id===self.id:
-          choice.targetSide==='any'?true:choice.targetSide==='ally'?u.enemy===self.enemy&&(choice.includeSelf||u.id!==self.id):u.enemy));
+          choice.targetSide==='any'?(!choice.allyAttack||u.id!==self.id):choice.targetSide==='ally'?u.enemy===self.enemy&&(choice.includeSelf||u.id!==self.id):u.enemy));
     };
     const candidates=candidatesFor(card);
     const targetLimit=gridTargetLimit(card);

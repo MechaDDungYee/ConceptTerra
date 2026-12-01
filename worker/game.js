@@ -3,6 +3,7 @@ import {criticalDamagePercent,displacementOrigins} from '../public/rules.js';
 import {cardSelectionZones,cardSelectionOrders,cardSelectionFilters,autoCardTargets,autoCardCosts,maxCardTags,parseCardTags} from '../public/rules.js';
 import {mindDiscountModes,mindDiscountScopes,baseCardMindCost,discountMindCost} from '../public/rules.js';
 import {autoCardTargetSides,autoCardTargetFallbacks} from '../public/rules.js';
+import {attackRuleOptions,incomingDamageTriggers,normalizeIncomingDamage} from '../public/rules.js';
 import {battleVisualLimits} from '../public/rules.js';
 import {conceptToolFileFormat} from '../public/rules.js';
 import {canonicalActivityLocation,stackFileFormat} from '../public/rules.js';
@@ -274,7 +275,7 @@ function gameCard(input,id=gameId(),owned=[],passive=false,stack=false) {
     if(rows.filter(row=>row?.kind===kind).length>1)gameFail('체력과 정신력 지불은 각각 카드당 하나만 넣을 수 있어요.');
   }
   const entries=rows.map(inputEffect=>{
-    const row=normalizeStackTransfer(normalizeStackGrantAdjustment(normalizeDamageTiming(inputEffect)));
+    const row=normalizeIncomingDamage(normalizeStackTransfer(normalizeStackGrantAdjustment(normalizeDamageTiming(inputEffect))));
     if(!row||!Object.hasOwn(effects,row.kind)||!Object.hasOwn(effectRecipients,row.to))gameFail('효과 항목을 확인하세요.');
     if(row.kind==='focusedAreaDamage'&&row.to!=='self')gameFail('광역 피해 합산 집중의 기준은 자신이에요.');
     if(!Object.hasOwn(timings,row.when))gameTimingFail('등록된 발동 시점 키를 입력하세요.');
@@ -471,12 +472,27 @@ function gameCard(input,id=gameId(),owned=[],passive=false,stack=false) {
     const copyId=row.kind==='copyFixed'?row.copyId:undefined;
     if(row.kind==='copyFixed'&&!owned.some(card=>card.id===copyId))gameFail('복제할 카드를 지정하세요.');
     const settings=['autoPlayCard','changeCardTags'].includes(row.kind)?gameCardSelectionSettings(row,id,owned):{};
+    if(Object.hasOwn(attackRuleOptions,row.kind)){
+      const option=row.attackOption??Object.keys(attackRuleOptions[row.kind])[0];
+      if(!Object.hasOwn(attackRuleOptions[row.kind],option)||passive||row.when!=='use'||row.to!=='self'||row.hitIndex||
+        row.condition||row.conditionScan||row.flow?.length||row.limit||row.scaleCost||row.scaleResource||row.scaleDiscard||
+        rows.filter(item=>item?.kind===row.kind).length!==1)
+        gameFail('공격 설정은 카드 전체의 사용 시에 조건 없이 종류마다 하나만 설정하세요.');
+      settings.attackOption=option;
+    }
+    if(row.kind==='incomingDamage'){
+      const mode=row.incomingMode||'round',trigger=row.incomingTrigger||'strike';
+      if(!['round','limited'].includes(mode)||!Object.hasOwn(incomingDamageTriggers,trigger)||mode==='limited'&&row.when==='held')
+        gameFail('받는 피해의 적용 범위와 소모 조건을 확인하세요.');
+      if(mode==='limited')Object.assign(settings,{incomingMode:mode,incomingTrigger:trigger});
+    }
     if(row.kind==='mindCostDiscount'){
       const mode=row.mindDiscountMode??'fixed',scope=row.mindDiscountScope??'both';
       if(!Object.hasOwn(mindDiscountModes,mode)||!Object.hasOwn(mindDiscountScopes,scope))gameFail('정신력 비용 감소 방식을 확인하세요.');
       Object.assign(settings,{mindDiscountMode:mode,mindDiscountScope:scope});
     }
     for(const [key,[label,defaultValue,min,max]] of Object.entries(effectSettings[row.kind]||{})){
+      if(row.kind==='incomingDamage'&&!settings.incomingMode)continue;
       const value=row[key]??defaultValue;
       if(!gameInt(value,min,max))gameFail(label+' 값은 '+min+'~'+max+'로 설정하세요.');
       settings[key]=value;
@@ -582,7 +598,11 @@ function gameCard(input,id=gameId(),owned=[],passive=false,stack=false) {
   gameValidateFlow(entries,passive||stack);
   const hitFlavors=Array.isArray(input.hitFlavors)?hitPowers.map((_,index)=>gameText(input.hitFlavors[index],180)):[];
   const flavor=gameText(input.flavor,300);
-  return {id,name,...(cardTags.length?{cardTags}:{}),...gameVisibility(input,true),unredirectable:input.unredirectable===true,power:hitPowers[0],...(flavor?{flavor}:{}),...(hitFlavors.some(Boolean)?{hitFlavors}:{}),...(hitPowers.length>1?{hitPowers}:{}),...(hitTargets?{hitTargets}:{}),range,...(rangeShape?{rangeShape}:{}),target,...(splash?{splash}:{}),requiredState,clash:!counter&&!evade&&target!=='tile'&&input.clash===true,unstoppable:!counter&&!evade&&target!=='tile'&&input.unstoppable===true&&!['guard','assist'].includes(input.role)&&target!=='self',role:input.role,cost,notes:gameText(input.notes,300),effects:entries,image};
+  const attackOptions=Object.fromEntries(entries.filter(effect=>effect.attackOption&&effect.attackOption!=='off').map(effect=>[effect.kind,effect.attackOption]));
+  const allyAttack=target!=='self'&&input.role!=='guard'&&attackOptions.attackAllies;
+  return {id,name,...(cardTags.length?{cardTags}:{}),...gameVisibility(input,true),unredirectable:input.unredirectable===true,
+    ...(allyAttack?{allyAttack,targetSide:allyAttack}:{}),...(attackOptions.attackDefense?{suppressDefense:true}:{}),
+    ...(attackOptions.attackDamage?{noAttackDamage:attackOptions.attackDamage}:{}),power:hitPowers[0],...(flavor?{flavor}:{}),...(hitFlavors.some(Boolean)?{hitFlavors}:{}),...(hitPowers.length>1?{hitPowers}:{}),...(hitTargets?{hitTargets}:{}),range,...(rangeShape?{rangeShape}:{}),target,...(splash?{splash}:{}),requiredState,clash:!counter&&!evade&&target!=='tile'&&input.clash===true,unstoppable:!counter&&!evade&&target!=='tile'&&input.unstoppable===true&&!['guard','assist'].includes(input.role)&&target!=='self',role:input.role,cost,notes:gameText(input.notes,300),effects:entries,image};
 }
 function gamePassive(input,id=gameId(),owned=[],stack=false){
   const limit=maxPassiveEffects+Number(stack);
@@ -593,7 +613,7 @@ function gamePassive(input,id=gameId(),owned=[],stack=false){
   if(!gameInt(input.effects.length,1,limit)){
     gameFail('패시브에는 효과를 1~'+maxPassiveEffects+'개 넣어 주세요.');
   }
-  const rows=input.effects.map(effect=>normalizeStackTransfer(normalizeDamageTiming(effect)));
+  const rows=input.effects.map(effect=>normalizeIncomingDamage(normalizeStackTransfer(normalizeDamageTiming(effect))));
   for(const effect of rows){
     if(!effect||!passiveEffectKinds.includes(effect.kind)||effect.hitIndex||effect.scaleCost||effect.scaleDiscard||effect.scaleResource){
       gameFail('패시브에서 사용할 수 있는 효과와 발동 시점을 확인하세요.');
@@ -939,7 +959,7 @@ function gameDefenseEffect(b,ctx,unit,kind){
   }
 }
 function gameDefenseRedirect(b,ctx,target){
-  if(ctx.card.unredirectable||ctx.card.splash||ctx.card.target!==1||ctx.card.targetSide==='ally'||ctx.actor.enemy===target.enemy)return target;
+  if(ctx.card.suppressDefense||ctx.card.unredirectable||ctx.card.splash||ctx.card.target!==1||ctx.card.targetSide==='ally'||ctx.actor.enemy===target.enemy)return target;
   const guard=Object.values(b.units).find(unit=>unit!==target&&unit.enemy===target.enemy&&
     gameAlive(unit)&&!unit.blockedRounds&&unit.defenseCover===b.round&&gameDistance(unit,target)<=1);
   if(!guard)return target;
@@ -2514,7 +2534,7 @@ function gameStopIntent(b,foe,party){
   return {card,target:target.id,reachable:false};
 }
 function gameStopCleanup(b,unit){
-  for(const key of ['actionPenalty','nextActionPenalty','blockedRounds','nextBlockedRounds','rooted','rootNext','poison','poisonSources','damageOverTime','healCuts','expose'])delete unit[key];
+  for(const key of ['actionPenalty','nextActionPenalty','blockedRounds','nextBlockedRounds','rooted','rootNext','poison','poisonSources','damageOverTime','healCuts','expose','incomingModifiers'])delete unit[key];
   unit.move=unit.move||0;
   for(const [name,stack] of Object.entries(basicStacks))if(stack.damage)gameWriteStacks(unit,name,[]);
   for(const kind of ['mindBurn','mindRecoveryCut'])if(unit.mindStatuses)delete unit.mindStatuses[kind];
@@ -3080,14 +3100,28 @@ function gameCombatScanPasses(b,ctx,test){
   const threshold=test.thresholdExpr?Math.trunc(gameFlowValue(b,ctx,ctx.actor,test.thresholdExpr)):test.threshold;
   return gameCompare(value,test.op,threshold);
 }
+function gameLimitedIncoming(b,u,amount,attack,fixed,origin){
+  if(!u.incomingModifiers?.length||amount<=0)return {fixed:0,percent:0};
+  const adjustment={fixed:0,percent:0};
+  u.incomingModifiers=u.incomingModifiers.filter(rule=>{
+    if(rule.through!=null&&rule.through<b.round)return false;
+    const matches=rule.trigger==='any'||rule.trigger==='strike'&&attack||
+      rule.trigger==='card'&&(attack||origin.kind==='card')||rule.trigger==='stack'&&origin.kind==='stack';
+    if(!matches)return true;
+    if(!fixed||rule.trigger!=='strike')adjustment[rule.mode]+=rule.amount;
+    return rule.remaining==null||--rule.remaining>0;
+  });
+  return adjustment;
+}
 function gameDamage(b,u,amount,actor,piercing=false,attack=false,fixedDamage=false,origin={kind:'other'}) {
-  if(!gameAlive(u))return 0;
+  if(!gameAlive(u)||origin.kind==='card'&&origin.actionCard?.noAttackDamage==='all')return 0;
   const bonus=attack&&amount>0?u.expose||0:0;
   if(bonus){
     u.expose=0;
     gameLog(b,u.name+' · 취약으로 피해 +'+bonus);
   }
   const hostile=actor.enemy!==u.enemy||actor.collapsed&&actor!==u;
+  const limited=gameLimitedIncoming(b,u,amount,attack,fixedDamage,origin);
   const outgoing=hostile?gameHeldModifiers(b,actor,u):{};
   if(outgoing.allDamageBonus)amount=applyPowerRatio(amount,outgoing.allDamageBonus);
   const vaultReflect=attack&&amount>0&&hostile&&u.stacks['철벽 빗장']>0&&gameDistance(u,actor)<=1;
@@ -3103,9 +3137,9 @@ function gameDamage(b,u,amount,actor,piercing=false,attack=false,fixedDamage=fal
     bossOutgoing?outgoingValue(actor.bossOutgoingDamagePercent):0,bossIncoming?u.bossIncomingDamagePercent:0,actor.conceptEntity?-(incoming.conceptIncomingCut||0):0,
     u.enemy&&gameIsCollector(b)&&b.encounter.breakRound===b.round?25:0]:[];
   const sum=values=>values.reduce((total,value)=>total+(value||0),0);
-  const base=Math.floor(amount)+bonus;
-  let adjusted=fixedDamage?Math.max(0,Math.floor(amount)):
-    applyPowerRatio(Math.max(0,base+sum(bonuses)-u.reduce),sum(ratios));
+  const base=Math.floor(amount)+bonus+limited.fixed;
+  let adjusted=fixedDamage?applyPowerRatio(Math.max(0,Math.floor(amount)+limited.fixed),limited.percent):
+    applyPowerRatio(Math.max(0,base+sum(bonuses)-u.reduce),sum(ratios)+limited.percent);
   if(gameNewConcept(b)){
     const e=b.encounter;
     if(u===b.units.enemy&&hostile){
@@ -3277,7 +3311,7 @@ function gamePendingDamageMatches(effect,event){
   }
 }
 function gameMentalDamage(b,victim,amount,actor,origin){
-  if(victim.enemy||victim.collapsed||!gameAlive(victim)||amount<=0)return 0;
+  if(victim.enemy||victim.collapsed||!gameAlive(victim)||amount<=0||origin.kind==='card'&&origin.actionCard?.noAttackDamage==='all')return 0;
   const actual=Math.max(0,-gameMental(b,victim,-amount,false,{actor,origin}));
   if(actual)gameDamageEvent(b,victim,actor,'afterDamage',actual,'mind',origin);
   gameDamageLedger(b,actor,victim,{mind:actual});
@@ -4647,7 +4681,7 @@ function gameAllowedTargets(b,u,card) {
   return Object.values(b.units).filter(v=>gameAlive(v)&&
     (card.id!=='conceptApproach'||gameBeyondTarget(b,u,v)!==undefined)&&
     (card.id!=='conceptScribeRewind'||v.scribeRecord?.issuer===u.id&&v.scribeRecord.through>=b.round)&&
-    (card.targetSide==='any'||(card.targetSide==='ally'?v.enemy===u.enemy&&(card.includeSelf||v!==u):v.enemy!==u.enemy))&&gameReach(b,card,u,v));
+    (!card.allyAttack||v.id!==u.id)&&(card.targetSide==='any'||(card.targetSide==='ally'?v.enemy===u.enemy&&(card.includeSelf||v!==u):v.enemy!==u.enemy))&&gameReach(b,card,u,v));
 }
 function gameSelect(b,u,input) {
   const cardId=input.card||null;
@@ -5757,7 +5791,8 @@ function gameApplyVisibleEffect(b,ctx,when,target,depth,effect,u,applied,consume
   const stackScale=effect.scaleStack==='count'?(actor.stacks[card.name]||0):1;
   const amount=magnitude*multiplier*stackScale,tag=effect.tag;
   if(!amount&&effect.kind!=='adjustStackGrant')return;
-  const converted=(effect.kind==='amplifyHit'||stagedPowerEffects.includes(effect.kind)&&!effect.ratioBasis)?amount:gameRatioAmount(ctx,effect,u,amount);
+  const limitedIncoming=effect.kind==='incomingDamage'&&effect.incomingMode==='limited';
+  const converted=(effect.kind==='amplifyHit'||(stagedPowerEffects.includes(effect.kind)||limitedIncoming)&&!effect.ratioBasis)?amount:gameRatioAmount(ctx,effect,u,amount);
   const mindDiscount=effect.kind==='mindCost'&&converted>0?discountMindCost(u,converted,'effect',b.round):null;
   const n=mindDiscount?mindDiscount.cost:effect.kind==='healthCost'&&gameHealthBase(u,effect.healthBasis)>0?Math.max(1,converted):converted;
   const ratioModifier=effect.amountMode==='percent'&&!effect.ratioBasis&&['power','focus','weaken','outgoingDamage','incomingDamage'].includes(effect.kind);
@@ -6060,7 +6095,12 @@ function gameApplyVisibleEffect(b,ctx,when,target,depth,effect,u,applied,consume
         break;
       }
       case 'outgoingDamage':
-      case 'incomingDamage': u[effect.kind]=(u[effect.kind]||0)+n;break;
+      case 'incomingDamage':
+        if(limitedIncoming)(u.incomingModifiers??=[]).push({mode:effect.amountMode==='percent'&&!effect.ratioBasis?'percent':'fixed',
+          amount:n,trigger:effect.incomingTrigger,remaining:effect.incomingUses||null,
+          through:effect.incomingRounds?b.round+effect.incomingRounds-1:null});
+        else u[effect.kind]=(u[effect.kind]||0)+n;
+        break;
       case 'doubleEdge': {
         const suffix=effect.amountMode==='fixed'?'':'Percent';
         for(const key of ['outgoingDamage'+suffix,'incomingDamage'+suffix])u[key]=(u[key]||0)+n;
@@ -6618,7 +6658,7 @@ function gameStrike(b,ctx,target,roll){
     return null;
   }
   if(b.encounter&&!gameNewConcept(b)&&b.zones.includes(actor.pos))roll=Math.max(0,roll-3);
-  if(target.dodge>0){
+  if(!ctx.card.suppressDefense&&target.dodge>0){
     target.dodge--;
     const dodged=!actor.trueStrike;
     gameEvasionEvent(b,null,target,actor,'evadeAttempt','attempt',roll);
@@ -6627,7 +6667,7 @@ function gameStrike(b,ctx,target,roll){
     gameEvasionEvent(b,null,target,actor,dodged?'evadeSuccess':'evadeFailure',dodged?'success':'failure',roll);
     if(dodged||!gameAlive(target)||!gameAlive(actor))return null;
   }
-  const evasions=actor.enemy!==target.enemy?b.evasionPlans?.get(target.id):null;
+  const evasions=!ctx.card.suppressDefense&&actor.enemy!==target.enemy?b.evasionPlans?.get(target.id):null;
   const evasion=evasions?.[0];
   if(evasion){
     gameEvasionEvent(b,evasion,target,actor,'evadeAttempt','attempt',roll);
@@ -6644,6 +6684,11 @@ function gameStrike(b,ctx,target,roll){
     if(!dodged)evasions.shift();
     gameEvasionEvent(b,evasion,target,actor,dodged?'evadeSuccess':'evadeFailure',dodged?'success':'failure',roll);
     if(dodged||!gameAlive(target)||!gameAlive(actor))return null;
+  }
+  if(ctx.card.noAttackDamage){
+    ctx.critical=false;
+    gameStrikeHitEvents(b,ctx,target,0,false);
+    return 0;
   }
   const held=gameHeldModifiers(b,actor,target);
   const rawChance=(actor.combat?.critChance||0)+(actor.critChance||0)+(actor.critStacks||0)*5+(held.critChance||0)+Math.min(100,stackPotency(actor,'집중'))+(ctx.applauseCrit||0);
@@ -6725,8 +6770,14 @@ function gameStrike(b,ctx,target,roll){
   if(ctx.card.id==='blissCrush'&&gameAlive(target)){
     dealt+=gameDamage(b,target,Math.floor(target.hp*0.15),actor,false,false,true,{kind:'card'});
   }
+  gameStrikeHitEvents(b,ctx,target,dealt,!!origin.shieldBroken);
+  ctx.brokeShield=!!origin.shieldBroken;
+  return dealt;
+}
+function gameStrikeHitEvents(b,ctx,target,dealt,brokeShield){
+  const {actor}=ctx;
   if(actor.enemy!==target.enemy||actor.collapsed&&actor!==target){
-    const event={...ctx,base:dealt,brokeShield:!!origin.shieldBroken};
+    const event={...ctx,base:dealt,brokeShield};
     if(ctx.card.role==='normal'&&!ctx.card.concept){
       gamePassiveEvent(b,actor,'basicAttackHit',target,{damage:dealt});
     }
@@ -6736,13 +6787,11 @@ function gameStrike(b,ctx,target,roll){
     gamePassives(b,actor,event.critical?'critical':'noncritical',target,event);
     if(dealt){
       gamePassives(b,target,'hurt',actor,event);
-      gameCardReactions(b,target,'hurt',actor,event);
+      if(!ctx.card.suppressDefense)gameCardReactions(b,target,'hurt',actor,event);
     }
     gamePassives(b,target,'struck',actor,event);
-    gameCardReactions(b,target,'struck',actor,event);
+    if(!ctx.card.suppressDefense)gameCardReactions(b,target,'struck',actor,event);
   }
-  ctx.brokeShield=!!origin.shieldBroken;
-  return dealt;
 }
 function gameHitSequence(b,ctx,target,rolls,intercepted,replay,indexOnly=null){
   let base=0,critical=false,brokeShield=false,struck=false;
@@ -6804,7 +6853,7 @@ function gameHitByTargetMode(b,ctx,rolls,intercepted,replay,recordAttack){
   const landed=new Map();
   let previous=new Set();
   ctx.hitAmplifiers=new Map();
-  const eligible=unit=>gameAlive(unit)&&unit!==actor&&(actor.collapsed||unit.enemy!==actor.enemy)&&
+  const eligible=unit=>gameAlive(unit)&&unit!==actor&&(actor.collapsed||card.allyAttack||unit.enemy!==actor.enemy)&&
     (tile||intercepted||card.splash&&unit!==primary||gameReach(b,card,actor,unit));
   for(const [index,mode] of (card.hitTargets||rolls.map(()=> 'all')).entries()){
     if(ctx.allowedHitIndices&&!ctx.allowedHitIndices.has(index+1)||ctx.brokenHits?.has(index+1))continue;
@@ -6851,7 +6900,7 @@ function gameHit(b,ctx,roll,intercepted=false){
   const rolls=ctx.hitRolls??[roll];
   const sequence=rolls.length>1||ctx.card.effects.some(effect=>effect.hitIndex);
   const attacks=(ctx.card.effects.some(effect=>effect.when==='attackEnd')||ctx.actor.passives?.some(passive=>passive.effects.some(effect=>effect.when==='attackEnd')))?new Map():null;
-  const counters=ctx.card.role!=='counter'&&b.counterPlans?.size?new Set():null;
+  const counters=!ctx.card.suppressDefense&&ctx.card.role!=='counter'&&b.counterPlans?.size?new Set():null;
   const recordAttack=target=>{
     if(counters&&target.enemy!==ctx.actor.enemy&&b.counterPlans.has(target.id))counters.add(target);
     if(!attacks)return;
@@ -6869,7 +6918,7 @@ function gameHit(b,ctx,roll,intercepted=false){
     skipReach||=target!==original;
     ctx.brokeShield=false;
     ctx.critical=false;
-    if(target===ctx.actor||(!ctx.actor.collapsed&&target.enemy===ctx.actor.enemy)){
+    if(target===ctx.actor||(!ctx.card.allyAttack&&!ctx.actor.collapsed&&target.enemy===ctx.actor.enemy)){
       if(!replay)gameTriggerHit(b,ctx,target,0,['ally','any'].includes(ctx.card.targetSide));
       return false;
     }
@@ -6901,7 +6950,7 @@ function gameHit(b,ctx,roll,intercepted=false){
     }
     for(const selected of ctx.targets){
       let target=selected;
-      if(gameIsRail(b)&&!replay&&!ctx.actor.enemy&&selected.enemy&&ctx.targets.length===1&&
+      if(gameIsRail(b)&&!ctx.card.suppressDefense&&!replay&&!ctx.actor.enemy&&selected.enemy&&ctx.targets.length===1&&
         ctx.card.target===1&&!ctx.card.unredirectable&&!ctx.clash&&!b.encounter.coverUsed){
         const shield=b.units.railShield;
         if(selected!==shield&&gameAlive(shield)&&gameAlive(selected)&&gameDistance(shield,selected)===1){
@@ -6966,7 +7015,7 @@ function gameUnopposedAttack(b,ctx){
   if(ctx.card.effects.some(effect=>effect.when==='unopposed')){
     const {actor,card}=ctx;
     const targets=ctx.targets.filter(target=>gameAlive(target)&&target!==actor&&
-      (actor.collapsed||target.enemy!==actor.enemy)&&(tile||gameReach(b,card,actor,target)));
+      (actor.collapsed||card.allyAttack||target.enemy!==actor.enemy)&&(tile||gameReach(b,card,actor,target)));
     for(const target of tile&&!targets.length?[null]:targets){
       gameTriggers(b,ctx,'unopposed',target);
       gamePassives(b,ctx.actor,'unopposed',target,ctx);
@@ -6982,7 +7031,7 @@ function gameGuardClashReach(b,card,guard,attacker,attackCard,victim){
     (guard.id===victim.id||!attackCard.unredirectable&&gameReach(b,card,guard,victim));
 }
 function gameCover(b,attacker,target,attackCard=b.intent.card){
-  if(attackCard.unredirectable)return false;
+  if(attackCard.suppressDefense||attackCard.unredirectable)return false;
   const options=[];
   for(const unit of Object.values(b.units)){
     if(unit===target||unit.enemy!==target.enemy||!gameAlive(unit)||unit.blockedRounds||(unit.zero&&unit.zero!=='crisis'))continue;
@@ -7687,6 +7736,7 @@ function gameResolve(b,members) {
     if(!gameAlive(u))continue;
     if(u.lethalGuard)u.lethalGuard=0;
     for(const key of ['outgoingDamage','incomingDamage','outgoingDamagePercent','incomingDamagePercent','barrierBurst','deferrals','afterimage'])delete u[key];
+    if(u.incomingModifiers)u.incomingModifiers=u.incomingModifiers.filter(rule=>rule.through==null||rule.through>b.round);
     for(const kind of bossDamageModifiers){delete u[kind];delete u[kind+'Percent'];}
     if(u.damageDebt?.length){
       const sources=u.damageDebt.filter(entry=>entry.round<=b.round);

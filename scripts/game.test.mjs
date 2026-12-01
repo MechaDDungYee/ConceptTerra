@@ -1099,6 +1099,37 @@ test('card attack settings allow an ally, suppress a prepared dodge and keep eff
   }
 });
 
+test('card faction selection reaches both sides of an area and preserves legacy faction blocks',async()=>{
+  for(const target of ['area','splash','tile']){
+    const f=await fixture();
+    const effects=[{kind:'attackAllies',when:'use',to:'self',amount:1,attackOption:'ally'}];
+    const card={name:'양쪽 진영 광역',power:'10',range:'1~4',role:'normal',target,effects,
+      ...(target==='area'?{}:{splash:{range:'1'}})};
+    await f.act('card',{card});
+    const saved=f.state.profile.cards[0];
+    assert.equal(saved.targetSide,'ally');
+    assert.equal(saved.targetFaction,undefined);
+    await f.act('card',{card:{...card,id:saved.id,targetFaction:'enemy'}});
+    assert.equal(f.state.profile.cards[0].targetSide,undefined);
+    assert.equal(f.state.profile.cards[0].effects[0].attackOption,'ally');
+    await f.act('card',{card:{...card,id:saved.id,targetFaction:'any'}});
+    assert.equal(f.state.profile.cards[0].targetFaction,'any');
+    assert.equal(f.state.profile.cards[0].effects[0].attackOption,'ally');
+    await f.act('start',{solo:true,bots:1});
+    configureBattle(f,(b,self)=>{
+      Object.assign(self,{hand:[saved.id],pos:16});
+      Object.assign(b.units.bot0,{pos:17,blockedRounds:1});
+      Object.assign(b.units.enemy,{pos:19,blockedRounds:1});
+      if(target==='splash')b.units.bot0.pos=18;
+    });
+    await f.act('plan',{card:saved.id,targets:target==='splash'?['enemy']:[],...(target==='tile'?{targetTile:18}:{})});
+    await f.act('round');
+    assert.equal(livingForm(f,'bot0').hp,90,target);
+    assert.equal(livingForm(f,'enemy').hp,44,target);
+    assert.equal(livingForm(f).hp,100,target);
+  }
+});
+
 test('new card effects save and resolve in sequence with conditions and card destinations',async()=>{
   const f=await fixture();
   const effect=(kind,when,to,amount,extra={})=>({kind,when,to,amount,...extra});
@@ -5157,9 +5188,12 @@ test('homepage authoring downloads import each format and execute the character 
   const f=await fixture();
   const get=path=>worker.fetch(new Request('https://game.test'+path),{DB:f.DB});
   const home=await (await get('/')).text();
-  for(const name of ['guide.md','character-guide.md','reference.json','example-cards.json','example-auto-play.json','example-passives.json','example-stacks.json','example-character.json','example-concept-tools.json','nahilux-full.json']){
+  for(const name of ['guide.md','character-guide.md','reference.json','example-cards.json','example-auto-play.json','example-passives.json','example-stacks.json','example-character.json','example-concept-tools.json']){
     assert.match(home,new RegExp('/authoring/'+name.replace('.','\\.')+'" download'));
   }
+  assert.doesNotMatch(home,/nahilux-full\.json/);
+  assert.doesNotMatch(await (await get('/authoring/character-guide.md')).text(),/nahilux-full\.json/);
+  assert.equal((await get('/authoring/nahilux-full.json')).status,200);
   const reference=await (await get('/authoring/reference.json')).json();
   assert.ok(reference.ruleOptions.effects.shield);
   assert.ok(reference.builtInCards.some(card=>card.id==='strike'));

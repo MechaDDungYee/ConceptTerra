@@ -1,5 +1,19 @@
+import {forecastAction,forecastWin,forecastScrollPosition} from './battle-forecast.js';
+import {maxRoomMusicBytes,battleMusicCueModes,battleMusicCueEnds} from './rules.js';
+import {delayedEffectPhases,delayedEffectAnchors,maxEffectDelayRounds} from './rules.js';
+import {bossConditionLabels} from './rules.js';
+import {cardUsesAuxiliaryHand} from './rules.js';
+import {currentUnitStats,unitStatPercentBases} from './rules.js';
+import {vanishCardZones} from './rules.js';
+import {maxBattleNumber,scalableDamageEffects} from './rules.js';
+import {conceptToolSelectors} from './rules.js';
+import {discardOrders,discardPositions,discardCountModes} from './rules.js';
+import {keywordGainConditions,keywordGainModes,keywordGainRecipients,describeKeywordGain} from './rules.js';
+import {openBattleJudgments,queueBattleJudgments} from './battle-judgment.js';
+import {battleCinematic} from './battle-cinematic.js';
+import {attachCardPreviewResize,positionKeywordHelp} from './card-preview-layout.js';
 import {battleMusicSettings,closeBattleMusicSettings,syncBattleMusic} from './battle-music.js';
-import {blockWorkspace,describeFlow,describeValue,damageRecordEditor,combatScanEditor,describeCombatScan,describeDamageRecord} from './blocks.js';
+import {blockWorkspace,describeFlow,describeValue,describeTest,upgradeTest,damageRecordEditor,combatScanEditor,describeCombatScan,describeDamageRecord} from './blocks.js';
 import {bindBattleBoardControls} from './battle-camera.js';
 import {dialoguePages} from './dialogue-text.js';
 import {accountPanel} from './account.js';
@@ -7,14 +21,15 @@ import {jsonSyntaxMessage,jsonDiagnosticLines} from './authoring-json.js';
 import {bindFileDrop} from './file-drop.js';
 import {conceptToolFileFormat,effectiveCardCost} from './rules.js';
 import {blockStackDefaults,passiveCombatEvents,evadeTimings,normalizeDamageTiming,pendingDamageResources,pendingDamageTypes,damageFilterTimings,normalizeStackGrantAdjustment,normalizeStackTransfer,stackGrantAdjustModes,stackGrantSources,stackGrantRecipients,keywordTriggerTimings,keywordTriggerTargets,maxKeywordTriggers,actionPreparationEffects} from './rules.js';
-import {cardBodyKeywordTraits,cardKeywordPattern,encounterKeywordTraits,explainCardEffect} from './effect-help.js';
-import {cardSelectionZones,cardSelectionOrders,cardSelectionFilters,autoCardTargets,autoCardCosts,cardTagRules,criticalDamagePercent,parseCardTags} from './rules.js';
-import {attackRuleOptions,cardTargetFactions,incomingDamageTriggers,normalizeIncomingDamage} from './rules.js';
+import {cardBodyKeywordTraits,cardKeywordPattern,encounterKeywordTraits,explainCardEffect,splitEffectClauses} from './effect-help.js';
+import {cardTransferZones,cardTransferModes,cardTransferPositions,cardTransferRecipients,cardSelectionZones,cardSelectionOrders,cardSelectionFilters,autoCardTargets,autoCardCosts,cardTagRules,criticalDamagePercent,parseCardTags} from './rules.js';
+import {unitEffectKinds,unitStatOptions,unitStatModes,splitHealthModes,unitSummonPatterns,unitSummonSides,unitSummonTargets,unitSuspensionModes,unitDamageDirections,unitDamageFilters,unitOverflowModes,unitHealCeilingModes,powerAbilityStats,cardBaseDamageTypes,effectDistanceOrigins,distanceRecipients,rangeEffectRecipients,randomEffectRecipients,effectRecipientRanges,effectNumberBounds,attackRuleOptions,cardTargetFactions,incomingDamageTriggers,normalizeIncomingDamage} from './rules.js';
 import {autoCardTargetSides,autoCardTargetFallbacks} from './rules.js';
+import {maxMathParts,powerCoefficientStats,cardCoefficientHits,cardCoefficientRateModes,cardChangeTargets,cardChangeScopes,cardChangeFlags,cardChangeRangeModes,powerAdjustmentStages,powerAdjustmentLabels,powerAdjustmentModes,powerAdjustmentChecks,powerAdjustmentStacking} from './rules.js';
 import {mindDiscountModes,mindDiscountScopes} from './rules.js';
 import {battleVisualLimits,displacementOrigins,stackClassification} from './rules.js';
-import {gridCanAimTile,gridSize,gridValid,gridTileGroups,gridPoint,gridPaths,gridTravelCost,gridLineOfSight,gridCardInRange,gridCardHasReach,gridCardRangeLabel,gridTargetLimit,gridSplashTargets,gridShapeAt,rangeShapes,maxRangeX,maxRangeY,customRangeRadius,maxRangeRadius,gridRangeAt,collapseTargets} from './grid.js';
-import {statNames,statCheckValue,stackClasses,combatScanConditions,damageMemoryModes,maxDamageMemoryName,instantMoveModes,instantMoveDirections,instantMoveOffsets,instantMoveAnchors,instantMoveOrders,instantMoveStackTests,instantMoveStackMetrics,maxPortraitDataLength,maxPortraitSide,keywordOwnedZones,keywordScanModes,stackScanScopes,maxConceptTools,stackGainLimits,stackGainLimitMax,durationPolicies,durationPolicyKinds,maxDurationCap,shieldGrantEffects,shieldStackModes,locationTagGroups,characterCombatStats,lifeStealDamageTypes,lifeStealVictims,lifeStealHealers,lifeStealDamageResources,lifeStealBases,lifeStealShieldModes,lifeStealRecoveryResources,shieldConversionOutputs,damageConversionFormulaModes,damageConversionUnits,stackRatioBases,stackRatioEffects,conceptStacks,basicStacks,planningTimings,cardZoneTimings,zoneCardFilters,zoneOwnerFilters,legacyCriticalStackEffects,heldStackEffectKinds,hitTargetModes,legacyHitEvents,maxStackNameLength,effectStackNames,effectCardReferences,replacementConditions,maxPassives,maxPassiveEffects,passiveRoundTimings,passiveEffectKinds,passiveTimingsFor,baseActions,maxActions,statuses,effects,newEffects,effectSettings,temptationLimit,temptationStrain,mentalCrisisThreshold,awakeningPower,crisisRecovery,signedEffects,percentageDefaults,ratioEffects,effectRatioBases,configurableRatioEffects,ratioBasisAvailable,maxStatusRounds,healthBases,healthRatioEffects,maxDeferralRounds,applyPowerRatio,effectRecipients,diceConditions,diceConditionTimings,maxDiceTotal,effectConditions,flagConditions,maxStatusStacks,maxStackPotency,stackPotency,maxCollectiveStackConsume,stackGrantEffects,stackConsumeAmounts,stackConsumeScopes,stackConsumePriorities,taggedEffects,unnumberedEffects,discardCosts,resourceCosts,resourceScales,teamEffects,copyEffects,stagedPowerEffects,stagedPowerTimings,amplifyHitTargets,effectLimitPeriods,maxEffectActivations,timings,maxCardHits,hitEffectTimings,cardHitPowers,maxOverloadCost,defaultOverloadCost,roles,cardStates,crisisRounds,crisisVows,crisisVowRules,artForms,artPoses,artPoseLabel,cardUsable,deckSize,deckCopyLimit,cardFileFormat,passiveFileFormat,stackFileFormat,characterFileFormat,maxCardFileBytes,mentalPower,parsePower} from './rules.js';
+import {projectBattleCard,spendBattleCardChanges,gridCanAimTile,gridSize,gridValid,gridTileGroups,gridPoint,gridPaths,gridTravelCost,gridLineOfSight,gridCardInRange,gridCardHasReach,gridCardRangeLabel,gridTargetLimit,gridSplashTargets,gridShapeAt,rangeShapes,maxRangeX,maxRangeY,customRangeRadius,maxRangeRadius,gridRangeAt,collapseTargets,gridRandomTarget} from './grid.js';
+import {statNames,statCheckValue,stackClasses,combatScanConditions,damageMemoryModes,maxDamageMemoryName,instantMoveModes,instantMoveDirections,instantMoveOffsets,instantMoveAnchors,instantMoveOrders,instantMoveStackTests,instantMoveStackMetrics,maxStandingImageBytes,keywordOwnedZones,keywordScanModes,stackScanScopes,maxConceptTools,stackGainLimits,stackGainLimitMax,durationPolicies,durationPolicyKinds,maxDurationCap,shieldGrantEffects,shieldStackModes,locationTagGroups,characterCombatStats,lifeStealDamageTypes,lifeStealVictims,lifeStealHealers,lifeStealDamageResources,lifeStealBases,lifeStealShieldModes,lifeStealRecoveryResources,shieldConversionOutputs,damageConversionFormulaModes,damageConversionUnits,stackRatioBases,stackRatioEffects,conceptStacks,basicStacks,planningTimings,cardZoneTimings,zoneCardFilters,zoneOwnerFilters,legacyCriticalStackEffects,heldStackEffectKinds,hitTargetModes,legacyHitEvents,maxStackNameLength,effectStackNames,effectCardReferences,replacementConditions,maxPassives,maxPassiveEffects,passiveRoundTimings,baseActions,maxActions,statuses,effects,newEffects,effectSettings,temptationLimit,temptationStrain,mentalCrisisThreshold,awakeningPower,crisisRecovery,signedEffects,percentageDefaults,ratioEffects,effectRatioBases,configurableRatioEffects,maxStatusRounds,healthBases,healthRatioEffects,maxDeferralRounds,applyPowerRatio,effectRecipients,diceConditions,diceConditionTimings,maxDiceTotal,effectConditions,flagConditions,maxStatusStacks,maxStackPotency,stackPotency,maxCollectiveStackConsume,stackGrantEffects,stackConsumeAmounts,stackConsumeScopes,stackConsumePriorities,taggedEffects,unnumberedEffects,discardCosts,resourceCosts,resourceScales,teamEffects,copyEffects,stagedPowerEffects,stagedPowerTimings,amplifyHitTargets,effectLimitPeriods,maxEffectActivations,timings,maxCardHits,hitEffectTimings,cardHitPowers,maxOverloadCost,defaultOverloadCost,roles,cardStates,crisisRounds,crisisVows,crisisVowRules,artForms,artPoses,artPoseLabel,cardUsable,deckSize,deckCopyLimit,cardFileFormat,passiveFileFormat,stackFileFormat,characterFileFormat,maxCardFileBytes,mentalPower,parsePower} from './rules.js';
 const panel=document.querySelector('#panel'), errors=document.querySelector('#error'), feedback=document.querySelector('#feedback');
 const studio=location.pathname==='/studio';
 const code=location.pathname.split('/')[2], endpoint=studio?'/api/studio':'/api/rooms/'+code+'/game';
@@ -33,6 +48,9 @@ const counterHelp='이번 라운드에 적의 공격을 맞고 살아남으면, 
 const coverHelp='사용 시 원호 방어 +1. 맵에서 아군 한 명을 지정하거나, 대상을 비워 자동 엄호로 확정할 수 있어요.';
 let state,tab=studio?'character':'battle', busy=false, edit=null, passiveEdit=null, draftDirty=false, battleDraft=null;
 const libraryFilters={values:{},effects:new Set(),stacks:new Set()};
+const turnActions=new Set(['plan','unplan','instantMove','confirmDiscard','round']);
+const battleTurn=battle=>battle&&[battle.id,battle.round,battle.phase,!!battle.discardPhase,!!battle.postAttackMovement].join(':');
+let displayedBattleTurn;
 
 function el(tag,value,attrs={}){
   const node=document.createElement(tag);
@@ -62,17 +80,48 @@ function field(label,control,cls){
 function area(name,value,max){const x=el('textarea',value,{name,rows:2,maxlength:max});return x;}
 function formFor(action,read){
   const form=el('form',undefined,{class:'game-form'});
-  form.onsubmit=async e=>{if(e.defaultPrevented)return;e.preventDefault();try{await send(action,await read(form,new FormData(form)));}catch(err){errors.textContent=err.message;}};
+  form.onsubmit=async event=>{
+    if(event.defaultPrevented)return;
+    event.preventDefault();
+    if(busy)return;
+    const data=new FormData(form);
+    await send(action,()=>read(form,data));
+  };
+  if(Object.hasOwn(saveMessages,action))form.addEventListener('invalid',event=>{
+    const control=event.target;
+    const label=control.labels?.[0]?.firstChild?.textContent.trim()||control.getAttribute('aria-label');
+    showSaveStatus('error',(label?label+' · ':'')+control.validationMessage);
+  },true);
   form.addEventListener('input',()=>{draftDirty=true;});
   return form;
 }
 function submit(text){return el('button',text,{class:'primary'});}
 async function request(body){
+  if(body?.portraitFile){
+    const {portraitFile,...fields}=body;
+    if(portraitFile.size>maxStandingImageBytes)throw new Error('스탠딩 이미지는 파일당 50MB까지 올릴 수 있어요.');
+    const params=new URLSearchParams({portrait:'1',size:String(portraitFile.size),...fields});
+    const response=await fetch(endpoint+'?'+params,{method:'POST',body:portraitFile});
+    const data=await response.json().catch(()=>null);
+    if(response.ok&&!data)throw new Error('서버에서 저장 결과를 확인할 수 없어요.');
+    if(!response.ok)throw Object.assign(new Error(data?.error||'스탠딩 업로드에 실패했어요.'),{status:response.status});
+    return data;
+  }
+  if(body?.musicFile){
+    const {musicFile,...fields}=body;
+    if(musicFile.size>maxRoomMusicBytes)throw new Error('음악 파일은 15MB 이하로 올려 주세요.');
+    const params=new URLSearchParams({musicUpload:'1',size:String(musicFile.size),...fields});
+    const response=await fetch(endpoint+'?'+params,{method:'POST',body:musicFile});
+    const data=await response.json().catch(()=>null);
+    if(!response.ok||!data)throw Object.assign(new Error(data?.error||'음악 파일을 저장하지 못했어요.'),{status:response.status});
+    return data;
+  }
   const large=['art','dialogueEnemyArt','cardImport','stackImport','passiveImport','conceptToolImport','characterImport','importSave'].includes(body?.action)||
     (body?.action==='start'&&body.mode==='custom'&&body.visuals);
   const r=await fetch(endpoint+(large?'?import=1':''),body===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
-  const data=await r.json().catch(()=>({}));
-  if(!r.ok)throw Object.assign(new Error(data.error||'세션 연결을 확인하세요.'),{status:r.status,importDiagnostics:data.importDiagnostics});
+  const data=await r.json().catch(()=>null);
+  if(r.ok&&!data)throw new Error('서버 응답을 확인할 수 없어요.');
+  if(!r.ok)throw Object.assign(new Error(data?.error||'세션 연결을 확인하세요.'),{status:r.status,importDiagnostics:data?.importDiagnostics});
   return data;
 }
 let feedbackTimer;
@@ -81,16 +130,85 @@ function showFeedback(message=''){
   feedback.textContent=message;
   if(message)feedbackTimer=setTimeout(()=>{feedback.textContent='';},2500);
 }
+const saveMessages={
+  profile:'캐릭터 시트를 저장했어요.',
+  characterAccountSave:'계정에 캐릭터를 저장했어요.',
+  characterAccountClone:'복제한 캐릭터를 계정에 저장했어요.',
+  art:'캐릭터 일러스트를 저장했어요.',
+  dialogueEnemyArt:'적 스탠딩을 저장했어요.',
+  card:'카드 보관함에 저장했어요.',
+  cardClone:'카드 사본을 저장했어요.',
+  cardTake:'공유 카드를 보관함에 가져왔어요.',
+  deck:'전투 덱을 저장했어요.',
+  trainDeckRequest:'덱 변경 요청을 보냈어요. GM 승인 대기 중이에요.',
+  trainDeckReview:'덱 변경 요청의 처리 결과를 저장했어요.',
+  passive:'패시브를 저장했어요.',
+  passiveClone:'패시브 사본을 저장했어요.',
+  passiveTake:'공유 패시브를 가져왔어요.',
+  passiveToggle:'패시브 장착 상태를 저장했어요.',
+  conceptTool:'개념 도구를 저장했어요.',
+  conceptToolToggle:'개념 도구 장착 상태를 저장했어요.',
+  stackCreate:'중첩을 저장했어요.',
+  stackEdit:'중첩 효과를 저장했어요.',
+  saveSlot:'캠페인 진행을 저장했어요.',
+  importSave:'캠페인 진행을 불러와 저장했어요.',
+  loopCheckpoint:'열차 책갈피를 저장했어요.',
+  battleMusic:'전투 음악 설정을 저장했어요.',
+  battleMusicUpload:'방에 커스텀 BGM을 저장했어요.',
+  cardImport:'카드를 보관함에 가져왔어요.',
+  characterImport:'캐릭터를 가져왔어요.',
+  characterSheetReset:'새 캐릭터 시트를 열었어요.',
+  passiveImport:'패시브를 가져왔어요.',
+  conceptToolImport:'개념 도구를 가져왔어요.',
+  stackImport:'중첩을 보관함에 가져왔어요.',
+  requestEdit:'GM에게 변경 적용을 요청했어요.',
+  reviewEdit:'GM 요청의 처리 결과를 저장했어요.'
+};
+const saveStatus=document.querySelector('#save-status');
+let saveStatusTimer;
+function showSaveStatus(phase,message){
+  clearTimeout(saveStatusTimer);
+  // A fixed notification also works when the browser cannot open a popover.
+  document.body.append(saveStatus);
+  saveStatus.hidden=false;
+  if(typeof saveStatus.showPopover==='function'){
+    saveStatus.setAttribute('popover','manual');
+    try{saveStatus.showPopover();}
+    catch{saveStatus.removeAttribute('popover');}
+  }
+  if(!saveStatus.hasAttribute('popover')){
+    const dialogs=document.querySelectorAll('dialog[open]');
+    dialogs[dialogs.length-1]?.append(saveStatus);
+  }
+  saveStatus.dataset.phase=phase;
+  saveStatus.textContent=message;
+  if(phase!=='pending')saveStatusTimer=setTimeout(()=>{
+    saveStatus.removeAttribute('popover');
+    saveStatus.hidden=true;
+    saveStatus.textContent='';
+    document.body.append(saveStatus);
+  },phase==='error'?10000:6500);
+}
 async function send(action,payload={},reportImport=false){
   if(busy)return;
+  if(tab==='battle'&&turnActions.has(action)&&displayedBattleTurn!==battleTurn(state.battle)){
+    showFeedback('전투가 진행됐어요. 열린 창을 닫고 새 라운드나 페이즈를 확인해 주세요.');
+    flushRemoteRender();
+    return;
+  }
   busy=true;errors.textContent='';showFeedback();
+  const saved=saveMessages[action];
+  const saveStarted=saved?performance.now():0;
+  let saveResult;
   try{
+    if(saved)showSaveStatus('pending','저장 중…');
+    if(typeof payload==='function')payload=await payload();
     const releasedUnit=action==='unplan'?state.battle?.units.find(u=>u.id===state.me):null;
     const released=releasedUnit?.plan;
     const submitAction=()=>request({action,revision:state.revision,collectionRevision:state.collectionRevision,...payload});
     try{state=await submitAction();}
     catch(error){
-      if(!['confirmDiscard','dialogue','battleMusic','dialogueCheckCreate','dialogueCheckAttempt','dialogueCheckClose','dialogueSceneStart','trainPurchase','trainDeckRequest','trainDeckReview','storyPublish','storyChoice','grantReward'].includes(action)||error.status!==409)throw error;
+      if(!['confirmDiscard','dialogue','battleMusic','dialogueCheckCreate','dialogueCheckAttempt','dialogueCheckClose','dialogueSceneStart','storyTunnel','trainPurchase','trainDeckRequest','trainDeckReview','requestEdit','reviewEdit','storyPublish','storyChoice','grantReward'].includes(action)||error.status!==409)throw error;
       state=await request();
       if(action==='confirmDiscard'&&(state.battle?.id!==payload.battleId||state.battle?.round!==payload.round||!state.battle?.discardPhase?.canConfirm)){
         render();
@@ -98,19 +216,27 @@ async function send(action,payload={},reportImport=false){
       }
       state=await submitAction();
     }
+    if(saved){
+      const message=action==='art'&&payload.image===''?'일러스트를 삭제했어요.':saved;
+      saveResult=['success',state.importDiagnostics?.length?message+' 가져오기 결과를 확인하세요.':message];
+    }
     if(['stackCreate','stackEdit','stackImport'].includes(action)){
       updateStackControls();
-      showFeedback(action==='stackCreate'?'중첩을 만들었어요.':action==='stackImport'?'파일의 중첩을 보관함에 가져왔어요.':'중첩 효과를 저장했어요.');
       return reportImport?state:true;
     }
     if(action==='card'||action==='cardDelete'&&payload.id===edit)edit=null;
     if(action==='cardClone')edit=state.editedCardId;
     if(action==='characterSheetReset'){
       passiveEdit=conceptToolEdit=null;
+      artForm='normal';artPose='idle';
       for(const kind of ['character','passive','conceptTool','stack']){
         characterJsonDrafts.delete(kind);
         authoringReports.delete(kind);
       }
+    }
+    if(['characterImport','characterAccountSelect'].includes(action)){
+      const slots=state.profile.artSlots||[];
+      [artForm,artPose]=(slots.includes('normal.idle')?'normal.idle':slots[0]||'normal.idle').split('.');
     }
     if(['conceptTool','conceptToolDelete','characterImport','characterAccountSelect'].includes(action))conceptToolEdit=null;
     if(['passive','passiveDelete','passiveTake','passiveClone','passiveImport','characterImport','characterAccountSelect'].includes(action))passiveEdit=null;
@@ -123,14 +249,27 @@ async function send(action,payload={},reportImport=false){
       render();
     }
     if(action==='cardClone')panel.querySelector('input[name="name"]')?.focus();
-    showFeedback({plan:'행동을 확정했어요.',unplan:'행동을 수정할 수 있어요.',card:'카드 보관함에 저장했어요.',deck:'전투 덱을 저장했어요.',cardClone:'카드 사본을 만들었어요.',cardDelete:'카드를 삭제했어요.',cardShare:'이 방에 카드를 공유했어요.',cardUnshare:'공유를 해제했어요.',cardTake:'공유 카드를 보관함에 가져왔어요.',cardImport:'파일의 카드를 보관함에 가져왔어요.',passive:'패시브를 저장했어요.',passiveClone:'패시브 사본을 만들었어요.',passiveShare:'이 방에 패시브를 공유했어요.',passiveUnshare:'패시브 공유를 해제했어요.',passiveTake:'패시브를 가져왔어요. 장착하면 전투에서 발동해요.',
-      dialogue:'메시지를 보냈어요.',characterImport:'캐릭터를 가져왔어요.',characterSheetReset:'현재 캐릭터 시트를 비웠어요.',passiveImport:'패시브를 가져왔어요.',conceptToolImport:'개념 도구를 가져왔어요.',characterAccountSave:'계정에 캐릭터를 저장했어요.',characterAccountSelect:'캐릭터를 불러왔어요.',requestEdit:'GM에게 변경 적용을 요청했어요.'}[action]);
+    if(!saved)showFeedback({plan:'행동을 확정했어요.',unplan:'행동을 수정할 수 있어요.',cardDelete:'카드를 삭제했어요.',cardShare:'이 방에 카드를 공유했어요.',cardUnshare:'공유를 해제했어요.',passiveShare:'패시브를 공유했어요.',passiveUnshare:'패시브 공유를 해제했어요.',
+      dialogue:'메시지를 보냈어요.',characterAccountSelect:'캐릭터를 불러왔어요.'}[action]);
     return reportImport?state:true;
   }catch(err){
     errors.textContent=err.message;
-    if(err.status===409){state=await request().catch(()=>state);if(['stackCreate','stackEdit','stackImport'].includes(action))updateStackControls();else if(!draftDirty||tab==='battle')render();}
+    if(saved&&!saveResult)saveResult=['error','저장 실패 · '+err.message];
+    if(err.status===409){
+      const previous=state;
+      state=await request().catch(()=>state);
+      if(state!==previous)applyRemoteState(previous);
+      if(['stackCreate','stackEdit','stackImport'].includes(action))updateStackControls();
+    }
     if(reportImport)throw err;
-  }finally{busy=false;}
+  }finally{
+    if(saveResult){
+      const remaining=350-(performance.now()-saveStarted);
+      if(remaining>0)await new Promise(resolve=>setTimeout(resolve,remaining));
+      showSaveStatus(...saveResult);
+    }
+    busy=false;
+  }
 }
 const selectSearches=new WeakMap();
 const pickerSearchKey=text=>text.normalize('NFKC').toLocaleLowerCase().replace(/\s/g,'');
@@ -252,19 +391,21 @@ function stackManager(){
     const classification=select('stackClassification',Object.entries(stackClasses),trait?.classification||'neutral');
     const holdCount=input('holdCount',trait?.holdCount??'','number',{min:1,max:maxStatusStacks,placeholder:'기본 한도'});
     const holdPower=input('holdPower',trait?.holdPower??'','number',{min:1,max:maxStatusStacks*maxStackPotency,placeholder:'제한 없음'});
+    const icon=input('stackIcon',trait?.icon||'','text',{maxlength:24,placeholder:'예: ◈, 🔥'});
+    icon.oninput=()=>{draftDirty=true;};
     const description=area('stackDescription',trait?.description||'',300);
     const flavor=area('stackFlavor',trait?.flavor||'',300);
     description.oninput=()=>{draftDirty=true;};
     flavor.oninput=()=>{draftDirty=true;};
     traitForm.append(
       note('‘보유 시’ 효과는 중첩이 있는 동안 적용되고, 중첩이 사라지면 해제돼요. 설정은 다음 전투부터 반영돼요.'),
-      field('중첩 설명',description),field('중첩 플레이버 텍스트',flavor),
+      field('키워드 아이콘',icon),field('중첩 설명',description),field('중첩 플레이버 텍스트',flavor),
       field('중첩 분류',classification),field('사용할 중첩 수치',axesMode),field('최대 보유 위력 합계',holdPower),field('최대 보유 횟수',holdCount),
       note('보유 중인 중첩의 위력 합계와 횟수를 제한해요. 소모하면 보유 한도에 다시 여유가 생겨요.'),
       limits,workspace.node,submit('중첩 저장'));
     traitForm.onsubmit=async event=>{
       event.preventDefault();
-      if(await send('stackEdit',{name:chosen,description:description.value,flavor:flavor.value,
+      if(await send('stackEdit',{name:chosen,icon:icon.value,description:description.value,flavor:flavor.value,
         classification:classification.value,stackAxesMode:axesMode.value,holdCount:holdCount.value===''?null:Number(holdCount.value),holdPower:holdPower.value===''?null:Number(holdPower.value),
         gainLimits:Object.fromEntries(
         [...limits.querySelectorAll('input')].filter(control=>control.value!=='').map(control=>[control.name,Number(control.value)])),effects:workspace.rows()}))draftDirty=false;
@@ -296,10 +437,15 @@ function character(){
     (p.mindRules||[]).filter(effect=>effect.kind===kind),
     {passive:true,mindKind:kind,onChange:()=>{draftDirty=true;}}
   ));
-  const form=formFor('profile',(_,data)=>({
-    ...Object.fromEntries(['name','country','status','wall','job','concept','goal'].map(key=>[key,data.get(key)])),
-    activityLocations:data.getAll('activityLocations'),
-    stats:statNames.map((_,i)=>Number(data.get('stat'+i))),mindRules:mindWorkspaces.flatMap(workspace=>workspace.rows())}));
+  const form=formFor('profile',async(_,data)=>{
+    const fields={
+      ...Object.fromEntries(['name','country','status','wall','job','concept','goal'].map(key=>[key,data.get(key)])),
+      activityLocations:data.getAll('activityLocations'),
+      stats:statNames.map((_,i)=>Number(data.get('stat'+i))),mindRules:mindWorkspaces.flatMap(workspace=>workspace.rows())
+    };
+    await savePendingArt();
+    return fields;
+  });
   const status=select('status',opts(statuses),p.status);
   const wall=field('살아온 장벽',select('wall',opts(countryNames.slice(4,9)),p.wall||'제4국'));
   const check=()=>{wall.hidden=status.value!=='월정커';wall.style.display=wall.hidden?'none':'';};
@@ -347,22 +493,28 @@ function character(){
     mindConditions.append(workspace);
   }
   stats.append(legend,list,hp);form.append(locations,stats,mindConditions,submit('캐릭터 저장'));
-  const editor=section('캐릭터 시트',form);
+  const locked=state.battle?.phase==='planning'&&state.battle.units.some(unit=>unit.id===state.me);
+  const newSheet=button('새 캐릭터 만들기',async()=>{
+    if(busy||!confirm('새 시트를 만들면 현재 시트의 정보, 일러스트, 패시브, 개념 도구, 중첩, 덱과 저장하지 않은 편집 내용이 비워져요. 새 시트를 만들까요?'))return;
+    if(await send('characterSheetReset',{confirm:true}))panel.querySelector('input[name="name"]')?.focus();
+  });
+  newSheet.disabled=locked;
+  const actions=el('div',undefined,{class:'row'});
+  actions.append(newSheet);
+  if(locked)actions.append(note('전투가 끝난 후 새 시트를 만들 수 있어요.'));
+  const editor=section('캐릭터 시트',actions,form);
   editor.classList.add('full');
   const sheet=group(editor);
-  const art=characterArt(p);
+  const {node:art,savePending:savePendingArt}=characterArt();
   art.classList.add('full');
-  const locked=state.battle?.phase==='planning'&&state.battle.units.some(unit=>unit.id===state.me);
-  const files=section('캐릭터 파일',note('캐릭터 시트, 일러스트, 패시브, 사용 중인 중첩, 제작 카드와 저장한 덱을 한 파일로 옮길 수 있어요. 파일에 덱이 있으면 현재 덱을 바꿉니다.'),characterFileControls('character',locked));
-  if(studio)files.append(button('현재 캐릭터 시트 비우기',()=>{
-    if(!busy&&confirm('현재 캐릭터 시트와 일러스트, 패시브, 개념 도구, 정신력 조건, 제작 중첩, 덱을 비울까요? 저장하지 않은 편집 내용도 사라져요.')){
-      send('characterSheetReset',{confirm:true});
-    }
-  }));
+  const files=section('캐릭터 파일',note('같은 사이트의 방과 제작실에서 시트, 일러스트, 패시브, 중첩, 제작 카드와 저장한 덱을 옮길 수 있어요. 파일에 덱이 있으면 현재 덱을 바꿉니다.'),characterFileControls('character',locked));
   files.classList.add('full');
   const account=accountPanel({
     locked,selected:p.accountCharacterId,sheetFiles:files,
-    save:character=>send('characterAccountSave',character?{id:character.id,characterRevision:character.revision}:{}),
+    save:character=>send('characterAccountSave',async()=>{
+      await savePendingArt();
+      return character?{id:character.id,characterRevision:character.revision}:{};
+    }),
     select:character=>send('characterAccountSelect',{id:character.id}),
     edit:async character=>{
       if(character.id===p.accountCharacterId||await send('characterAccountSelect',{id:character.id}))
@@ -446,7 +598,7 @@ function characterConceptTools(profile){
   const list=profile.conceptTools||[];
   const existing=list.find(tool=>tool.id===conceptToolEdit);
   const open=id=>{conceptToolEdit=id;draftDirty=false;render();};
-  const root=section('개념 도구',note('아이템과 장신구의 효과를 블록으로 만들고 장착하세요. 장착한 도구는 전투 중 해당 이벤트에서 자동으로 발동합니다.'));
+  const root=section('개념 도구',note('장비를 장착하거나 사용 가능한 물품을 전투에서 사용할 수 있습니다. 사용 가능한 도구의 사용 시 블록은 직접 사용할 때 발동합니다.'));
   const locked=state.battle?.phase==='planning'&&state.battle.units.some(unit=>unit.id===state.me);
   root.append(characterFileControls('conceptTool',locked||list.length>=maxConceptTools,!list.length));
   root.classList.add('full','character-passives');
@@ -463,6 +615,16 @@ function characterConceptTools(profile){
     actions.append(button('편집',()=>open(tool.id)),button(tool.enabled?'해제':'장착',()=>send('conceptToolToggle',{id:tool.id})),
       button('이 도구 다운로드',()=>downloadCharacterFile('conceptTool',tool.id)),
       button('삭제',()=>{if(confirm('「'+tool.name+'」 도구를 삭제할까요?'))send('conceptToolDelete',{id:tool.id});}));
+    if(tool.usable){
+      const ready=locked&&tool.effects.some(effect=>effect.when==='use');
+      const use=button('사용',()=>send('conceptToolUse',{id:tool.id,target:target?.value||undefined}),true);
+      const candidates=state.battle?.units.filter(unit=>unit.hp>0)||[];
+      const targeted=tool.effects.some(effect=>effect.when==='use'&&['target','both'].includes(effect.to));
+      const target=ready&&targeted?select(undefined,candidates.map(unit=>[unit.id,unit.name]),state.me):null;
+      use.disabled=!ready;
+      if(target)actions.append(field('사용할 대상',target));
+      actions.append(use);
+    }
     card.append(actions);
     root.append(card);
   }
@@ -473,11 +635,12 @@ function characterConceptTools(profile){
     draftDirty=true;
   }});
   const form=formFor('conceptTool',(_,data)=>({tool:{
-    id:existing?.id,name:data.get('name'),notes:data.get('notes'),flavor:data.get('flavor'),enabled:data.has('enabled'),effects:workspace.rows()
+    id:existing?.id,name:data.get('name'),notes:data.get('notes'),flavor:data.get('flavor'),enabled:data.has('enabled'),usable:data.has('usable'),effects:workspace.rows()
   }}));
   form.append(el('h3',existing?'개념 도구 편집':'새 개념 도구',{class:'full'}),
     field('도구 이름',input('name',existing?.name||'','text',{required:true,maxlength:36})),
     field('저장하고 장착',input('enabled','1','checkbox',{checked:existing?.enabled??false}),'inline'),
+    field('사용 가능',input('usable','1','checkbox',{checked:existing?.usable??false}),'inline'),
     field('도구 설명',area('notes',existing?.notes||'',300),'full'),
     field('플레이버 텍스트',area('flavor',existing?.flavor||'',300),'full'),
     workspace.node,save);
@@ -490,25 +653,41 @@ let artForm='normal',artPose='idle';
 function artUrl(unitId,slot,version){
   return endpoint+'?'+new URLSearchParams({unit:unitId,art:slot,v:String(version||0)});
 }
-function characterArt(profile){
+function characterArt(){
   const locked=state.battle?.phase==='planning'&&state.battle.units.some(unit=>unit.id===state.me);
   const form=select('artForm',Object.entries(artForms),artForm);
   const pose=select('artPose',Object.keys(artPoses).map(key=>[key,artPoseLabel(artForm,key)]),artPose);
   const file=input('artImage','','file',{accept:'image/png,image/jpeg,image/webp',disabled:locked});
   const preview=el('div',undefined,{class:'character-art-preview'});
   const registered=el('p');
-  const save=button('이 슬롯에 저장',async()=>{
-    try{await send('art',{slot:form.value+'.'+pose.value,image:await imageData(file.files[0],maxPortraitDataLength,maxPortraitSide,.93)});}
-    catch(err){errors.textContent=err.message;}
-  },true);
+  const artwork=()=>({slot:form.value+'.'+pose.value,portraitFile:file.files[0]});
+  const save=button('이 슬롯에 저장',()=>send('art',artwork()),true);
+  const savePending=async()=>{
+    const selected=artwork();
+    if(!selected.portraitFile)return;
+    state=await request({action:'art',revision:state.revision,...selected});
+    file.value='';
+    update();
+  };
   const remove=button('이 슬롯 삭제',()=>send('art',{slot:form.value+'.'+pose.value,image:''}));
   const update=()=>{
     artForm=form.value;artPose=pose.value;
     for(const option of pose.options)option.textContent=artPoseLabel(artForm,option.value);
+    const profile=state.profile;
     const slot=artForm+'.'+artPose,present=profile.artSlots?.includes(slot);
     const poseLabel=artPoseLabel(artForm,artPose);
     registered.textContent=artForms[artForm]+' · '+poseLabel+(present?' 등록됨':' 미등록');
-    preview.replaceChildren(present?el('img',undefined,{src:artUrl(state.me,slot,profile.artVersion),alt:poseLabel}):note('일러스트를 등록하면 여기에 표시돼요.'));
+    if(present){
+      const image=el('img',undefined,{alt:poseLabel});
+      image.onload=()=>{if(image.isConnected)registered.textContent+=' · '+image.naturalWidth+' × '+image.naturalHeight;};
+      image.onerror=()=>{
+        if(!image.isConnected)return;
+        registered.textContent=artForms[artForm]+' · '+poseLabel+' · 불러오기 실패';
+        preview.replaceChildren(note('일러스트 원본을 불러오지 못했어요. 파일을 다시 등록해 주세요.'));
+      };
+      preview.replaceChildren(image);
+      image.src=artUrl(state.me,slot,profile.artVersion);
+    }else preview.replaceChildren(note('일러스트를 등록하면 여기에 표시돼요.'));
     remove.disabled=locked||!present;
     save.disabled=locked||!file.files.length;
   };
@@ -516,26 +695,30 @@ function characterArt(profile){
   file.onchange=()=>{save.disabled=!file.files.length;};
   update();
   const actions=el('div',undefined,{class:'row'});actions.append(save,remove);
-  return section('캐릭터 일러스트',note('형태별로 자세를 등록하세요. 붕괴·각성 변화 연출은 전환되는 형태의 변화 연출 칸에 등록해요. 미등록 자세는 같은 형태의 스탠딩이나 기본 일러스트를 사용해요.'),
-    field('형태',form),field('자세',pose),registered,preview,field('PNG, JPEG, WebP',file),actions,
+  const node=section('캐릭터 일러스트',note('원본 해상도를 유지합니다. 형태별로 자세를 등록하세요. 붕괴·각성 변화 연출은 전환되는 형태의 변화 연출 칸에 등록해요. 미등록 자세는 같은 형태의 스탠딩이나 기본 일러스트를 사용해요.'),
+    field('형태',form),field('자세',pose),registered,preview,field('PNG, JPEG, WebP · 파일당 50MB',file),actions,
     ...(locked?[note('일러스트는 전투가 끝난 후에 변경할 수 있어요.')]:[]));
+  return {node,savePending};
 }
 function signed(n){return n>=0?'+'+n:String(n);}
 function unitHealthText(hp,maxHp,shield){
   return '체력 '+hp+'/'+maxHp+(shield>0?' · 보호막 '+shield:'');
 }
-const stackIcons={'침식':'◉','심상 균열':'ϟ','골절':'✚','신경 과민':'⌁','잔류 손상':'◌','충격 균열':'✷',
+const stackIcons={'출혈':'♦','용해':'◈','침식':'◉','심상 균열':'ϟ','골절':'✚','신경 과민':'⌁','잔류 손상':'◌','충격 균열':'✷',
   '집중':'◎','강타':'✦','신속':'»','둔중':'▪','합의 기세':'⚔','예열':'▲','무기력':'▼',
   '재생':'✚','평정':'◇','완충':'⬟','전술 정비':'▤','회피 태세':'◒','정밀 조준':'⊕',
   '재정렬':'↻','추진력':'➤','흡혈':'♦','삼면점':'△','바늘땀':'✣','맑은 물결':'≈','영감':'✧','수억의 박수':'✶'};
+const keywordIcon=name=>Object.hasOwn(stackIcons,name)?stackIcons[name]:Array.from(name)[0]||'◆';
 function activeKeywords(unit){
-  return Object.entries(unit.stacks||{}).map(([name,count])=>({name,count,power:stackPotency(unit,name),
+  const stacks={...unit.stacks};
+  if(unit.redBleed)stacks['출혈']=(stacks['출혈']||0)+unit.redBleed.count;
+  return Object.entries(stacks).map(([name,count])=>({name,count,power:stackPotency(unit,name)+(name==='출혈'?unit.redBleed?.power||0:0),
     trait:unit.activeStackTraits?.[name]||unit.stackTraits?.[name]||unit.stackDefinitions?.[name]||conceptStacks[name]||basicStacks[name]||encounterKeywordTraits[name]}))
     .filter(({count,power})=>count>0||power>0);
 }
 function formatKeywordBadge(control,{name,count,power,trait}){
   const type=stackClassification(name,trait);
-  const icon=Object.hasOwn(stackIcons,name)?stackIcons[name]:Array.from(name)[0]||'◆';
+  const icon=trait?.icon||keywordIcon(name);
   control.classList.add('active-keyword-badge');
   control.dataset.classification=type;
   const label=name+' · 위력 '+power+' · 횟수 '+count;
@@ -586,19 +769,24 @@ const effectFamilies = {
   '정신력과 붕괴':['mind','drain','mindTransfer','recoverMindFloor','mindRegen','mindBurn','mindGuard','mindRecoveryCut','collapseResist','collapseImmune','clearTemptation'],
   '상태 해제':['clearCollapse','clearAwakening','unblockAction','clearMindBuffs','clearMindDebuffs','purgeDefense','purgeOffense','purgeRegen','clearStatus','cleanseStacks'],
   '강적':['bossDamage','bossOutgoingDamage','bossIncomingDamage'],
-  '타격':['amplifyHit','replayHit','trueStrike','rerollLow'],
+  '타격':['amplifyHit','replayHit','trueStrike','rerollLow','fixDice'],
   '심마와 탈피':['hearDemon','refuseDemon','shedShell','awakenBody','inscribeMeaning'],
   '치명타':['critChance','critCharges','critMultiplier'],
   '체력과 정신력 대가':['healthCost','mindCost','mindCostDiscount','mind','power','allyHeal','rallyHeal','rallyShield','focusClash'],
   '행동력':['spendActions','extraAction','reduceActions','blockAction','unblockAction'],
+  '전투 음악':['battleMusicCue'],
   '특수 기믹':['delayedStrike','positionAnchor','debtShield','clashMemory','afterimage','overloadEcho','emptyHandReload','clashStreak','shareCopy','hastenStrike','preserveMove','spareShield','revealDistance','lastStand'],
-  '피해 증감과 조건부 효과':['outgoingDamage','incomingDamage','doubleEdge','damageDebt','eraseDebt','barrierBurst','shieldBreakDraw'],
+  '피해 증감과 조건부 효과':['outgoingDamage','outgoingShieldDamage','incomingDamage','doubleEdge','damageDebt','eraseDebt','barrierBurst','shieldBreakDraw'],
+  '위력 증감':Object.keys(powerAdjustmentStages),
+  '카드 속성':['modifyCardProperties'],
   '공격과 합':['attackAllies','attackDefense','attackDamage','basePower','finalPower','damage','percent','fixedDamage','pierce','piercingFixedDamage','focusedAreaDamage','stripShield','drainLife','lifeSteal','shieldConversion','recoil','power','focus','weaken','thorns','guardBreak','riposte','shieldPower','gravePower'],
   '방어와 회복':['dodge','stackWard','healCut','hitLeech','shield','reduce','fortify','heal','healPercent','healMissing','regen','clearStatus','temporaryShield','stealShield','shieldGift','allyHeal','lethalGuard','graveToShield'],
   '이동과 위치':['push','pull','move','movement','nextMove','nextSlow','retreat','swapPosition','rootNext','provoke','evadeStep'],
   '중첩과 정신력':['transferApplierStack','stack','consume','remove','perStack','doubleStack','stealStack','consumeHeal','stackDamage','poison','mind','drain','mindTransfer','cleanseStacks','shieldPerStack','recoverMindFloor','purgePoison','detonatePoison'],
   '손패 대가와 복제':['giveCard','replaceCard','discardAllCost','discardExactCost','copySelf','copyFixed','copyChosen'],
-  '카드와 덱':['autoPlayCard','changeCardTags','draw','discard','recover','return','exile','replay','cycle','mill','recoverDeck','reclaim','topdeck','bottomdeck','shuffleDeck','buryHand','exileGrave','drawTo','lateDraw','recycleExile']
+  '개체·능력치·한도':[...unitEffectKinds,'killUnit','forceKillUnit'],
+  '개념 도구':['consumeConceptTool'],
+  '카드와 덱':['vanishCards','autoPlayCard','changeCardTags','transferCards','draw','discard','recover','return','exile','replay','cycle','mill','recoverDeck','reclaim','topdeck','bottomdeck','shuffleDeck','buryHand','exileGrave','drawTo','lateDraw','recycleExile']
 };
 const suggestedTiming={draw:'use',discard:'use',recover:'use',power:'clash',percent:'wall',perStack:'consume',exile:'end',return:'end'};
 const selfEffects=new Set(['draw','discard','recover','return','exile','replay','power','move','movement','nextMove','mind','lifeSteal','shieldConversion']);
@@ -638,8 +826,54 @@ function stackEffectText(effect){
   return effectSentence(effect)+(effect.scaleStack==='count'?' · 보유 중첩 수를 곱함':'');
 }
 function effectSentence(e,extra=[]){
+  const signedAmount=value=>typeof value==='number'?signed(value):value;
   if(e.publicLabel)return e.publicLabel;
+  if(e.kind==='battleMusicCue'){
+    const label=state?.roomMusic?.find(track=>track.id===e.musicTrack)?.title||'지정한 방의 음악';
+    const rounds=e.numberExprs?.musicRounds?describeValue(e.numberExprs.musicRounds):e.musicRounds;
+    const priority=e.numberExprs?.musicPriority?describeValue(e.numberExprs.musicPriority):e.musicPriority;
+    const volume=e.numberExprs?.musicVolume?describeValue(e.numberExprs.musicVolume):e.musicVolume;
+    return e.musicMode==='stop'?label+' · 카드 BGM 종료':
+      [label,battleMusicCueModes[e.musicMode],'우선순위 '+priority,'음량 '+volume+'%',
+        (['battleEnd','trackEnd'].includes(e.musicEnd)?'':rounds+'턴 유지 · ')+battleMusicCueEnds[e.musicEnd]].join(' · ');
+  }
   e=normalizeIncomingDamage(e);
+  if(e.kind==='modifyCardProperties'){
+    const patch=e.cardPatch||{};
+    const rangeChange=(key,field)=>{
+      const change=patch[key];
+      if(!change)return '';
+      const label=key==='range'?'주 사거리':'광역 범위';
+      if(change.mode==='set')return label+' '+gridCardRangeLabel(change);
+      return label+' '+(e.numberExprs?.[field]?describeValue(e.numberExprs[field]):signedAmount(e[field]??1));
+    };
+    const changes=[rangeChange('range','cardRangeDelta'),rangeChange('splash','cardSplashDelta'),cardChangeTargets[patch.target],
+      cardTargetFactions[patch.faction],hitTargetModes[patch.hitMode],
+      ...Object.entries(patch.flags||{}).map(([key,on])=>cardChangeFlags[key]+' '+(on?'켜기':'끄기')),
+      ...((patch.coefficients||[]).map(row=>(row.hit==='number'?row.hitIndex+'타':cardCoefficientHits[row.hit])+' '+
+        (powerCoefficientStats[row.from]||'모든 능력치')+' 계수'+(row.to?' → '+powerCoefficientStats[row.to]:'')+
+        (row.rateMode!=='keep'?' · '+cardCoefficientRateModes[row.rateMode]+' '+(row.rateExpr?describeValue(row.rateExpr):row.rate):'')))];
+    const uses=e.numberExprs?.powerUses?describeValue(e.numberExprs.powerUses):e.powerUses??1;
+    const rounds=e.numberExprs?.powerRounds?describeValue(e.numberExprs.powerRounds):e.powerRounds??0;
+    return [effectRecipients[e.to]||'자신','카드 속성 변경',...changes,...(e.powerMode==='action'?['현재 행동']:[uses?uses+'회 적용':'횟수 무제한',rounds?rounds+'라운드 유지':'전투 종료까지'])].filter(Boolean).join(' · ');
+  }
+  if(Object.hasOwn(powerAdjustmentStages,e.kind)){
+    const value=e.amountExpr?describeValue(e.amountExpr):signedAmount(e.amount);
+    const setting=(key,fallback,label,zero)=>{
+      const expression=e.numberExprs?.[key];
+      const value=e[key]??fallback;
+      return expression?describeValue(expression)+' '+label:value?value+' '+label:zero;
+    };
+    const duration=e.powerMode==='action'?['현재 행동']:[
+      setting('powerUses',1,'회 적용','횟수 무제한'),
+      setting('powerRounds',0,'라운드 유지','전투 종료까지'),
+      setting('powerDelay',0,'라운드 후 시작','')
+    ];
+    return [effectRecipients[e.to]||'자신',powerAdjustmentLabels[e.kind]+
+      (e.kind==='modifyCoefficientPower'?' · '+powerCoefficientStats[e.powerStat||'strength']:'')+' '+value+
+      (e.kind==='modifyCoefficientPower'?(e.amountMode==='percent'?'%':'%p'):(e.amountMode==='percent'?'%':'')),
+      ...duration,e.powerCheck!=='any'&&powerAdjustmentChecks[e.powerCheck],roles[e.powerCardRole]].filter(Boolean).join(' · ');
+  }
   if(Object.hasOwn(attackRuleOptions,e.kind)){
     const options=attackRuleOptions[e.kind];
     return effects[e.kind]+' · '+(options[e.attackOption]||Object.values(options)[0]);
@@ -674,7 +908,14 @@ function effectSentence(e,extra=[]){
     const card=effectCards(extra).find(card=>card.id===e.givenCardId);
     return (effectRecipients[e.to]||'자신')+'에게 「'+(card?.name||'지정 카드')+'」 '+(expression||e.amount)+'장 지급'+(e.limit?' · '+effectLimitPeriods[e.limit.period]+' '+e.limit.count+'회':'');
   }
-  const target=e.recipientScan?describeCombatScan(e.recipientScan,false):e.to==='keywordHolders'?(e.recipientKeyword?.scope==='named'?e.recipientKeyword.names:stackScanScopes[e.recipientKeyword?.scope||'allies'])+' 중 '+(e.recipientKeyword?.tag||'키워드')+' 카드 보유자':e.to==='target'?(cardZoneTimings.includes(e.when)?'이동한 카드의 주인':'대상'):effectRecipients[e.to];
+  const targetLabel=e.recipientScan?describeCombatScan(e.recipientScan,false):e.to==='keywordHolders'?(e.recipientKeyword?.scope==='named'?e.recipientKeyword.names:stackScanScopes[e.recipientKeyword?.scope||'allies'])+' 중 '+(e.recipientKeyword?.tag||'키워드')+' 카드 보유자':e.to==='target'?(cardZoneTimings.includes(e.when)?'이동한 카드의 주인':'대상'):effectRecipients[e.to];
+  const rangeRule=Object.hasOwn(rangeEffectRecipients,e.to)?rangeEffectRecipients[e.to]:null;
+  const rangeType=e.recipientRange||'distance';
+  const rangeDescription=rangeType==='distance'?
+    (e.numberExprs?.recipientDistance?describeValue(e.numberExprs.recipientDistance):e.recipientDistance??1)+'칸':effectRecipientRanges[rangeType];
+  const recipientRangeNote=rangeRule&&rangeRule.mode!=='ignore'?
+    ' ('+effectDistanceOrigins[e.recipientDistanceOrigin||'caster']+' 기준 · '+rangeDescription+')':'';
+  const target=(targetLabel||'대상')+recipientRangeNote;
   if(e.kind==='mindCostDiscount'){
     const value=expression||String(e.amount);
     const discount=e.mindDiscountMode==='percent'&&!value.endsWith('%')?value+'%':value;
@@ -684,21 +925,38 @@ function effectSentence(e,extra=[]){
     };
     return target+' · '+mindDiscountScopes[e.mindDiscountScope||'both']+' '+discount+' 감소 · '+tuning('discountRounds','라운드 유지','전투 종료까지')+' · '+tuning('discountUses','회 적용','횟수 무제한');
   }
-  if(['autoPlayCard','changeCardTags'].includes(e.kind)){
+  if(e.kind==='consumeConceptTool')return target+' · '+(e.toolName||conceptToolSelectors[e.toolSelector||'current'])+' '+(expression||e.amount)+'개 소모';
+  if(e.kind==='discard'){
+    const name=e.cardFilter==='specific'?effectCards(extra).find(card=>card.id===e.selectedCardId)?.name||'지정 카드':e.selectedCardName;
+    return [target+'의 손패',discardOrders[e.discardOrder||'front'],
+      e.discardPosition&&e.discardPosition!=='any'&&discardPositions[e.discardPosition],name,
+      e.selectedCardTag&&'태그 '+e.selectedCardTag,
+      e.discardKeyword&&'키워드 '+e.discardKeyword+(e.discardKeywordMode&&e.discardKeywordMode!=='any'?' · '+keywordScanModes[e.discardKeywordMode]:''),
+      roles[e.discardRole],e.discardCountMode==='all'?'조건에 맞는 카드 전부 버리기':(expression||e.amount)+'장 버리기'
+    ].filter(Boolean).join(' · ');
+  }
+  if(e.kind==='modifyUnitStat')return [target,unitStatOptions[e.unitStat||'maxHp'],unitStatModes[e.unitStatMode||'add'],(expression||String(e.amount))+(e.unitStatMode==='percent'?'%':''),e.unitStatPercentBasis==='maximum'&&'최대 수치 기준'].filter(Boolean).join(' · ');
+  if(e.kind==='vanishCards')return [e.vanishOwnerName||target,vanishCardZones[e.cardZone||'hand'],e.selectedCardName||effectCards(extra).find(card=>card.id===e.selectedCardId)?.name,e.selectedCardTag,e.discardKeyword,e.vanishAll?'조건에 맞는 카드 전부 소멸':(expression||e.amount)+'장 소멸'].filter(Boolean).join(' · ');
+  if(['autoPlayCard','changeCardTags','transferCards'].includes(e.kind)){
     const index=e.numberExprs?.cardIndex?describeValue(e.numberExprs.cardIndex):e.cardIndex??1;
-    const order=e.cardOrder==='random'?'무작위 1장':(cardSelectionOrders[e.cardOrder]||cardSelectionOrders.front)+' '+index+'번째';
+    const order=e.cardOrder==='manual'?'직접 선택':e.cardOrder==='random'?'무작위 1장':(cardSelectionOrders[e.cardOrder]||cardSelectionOrders.front)+' '+index+'번째';
     const named=e.cardFilter==='specific'?effectCards(extra).find(card=>card.id===e.selectedCardId)?.name||'지정 카드':e.selectedCardName;
     const selected=[target+'의 '+(cardSelectionZones[e.cardZone]||'손패'),named,e.selectedCardTag&&'태그 '+e.selectedCardTag,order].filter(Boolean).join(' · ');
+    if(e.kind==='transferCards')return selected+'부터 '+(expression||e.amount||1)+'장 · '+
+      cardTransferModes[e.transferMode||'move']+' → '+(e.transferName||cardTransferRecipients[e.transferTo||'self'])+'의 '+
+      cardTransferZones[e.transferZone||'hand']+' · '+cardTransferPositions[e.transferPosition||'front']+
+      (e.transferTags?.length?' · 태그 '+e.transferTags.join(', '):'');
     if(e.kind==='changeCardTags')return selected+' · '+(e.changedCardTags||[]).join(', ')+' '+(e.cardTagMode==='remove'?'제거':'부여');
     const cost=e.numberExprs?.autoActionCost?describeValue(e.numberExprs.autoActionCost):e.autoActionCost??1;
-    const aim=[autoCardTargets[e.autoTarget||'event'],e.autoTargetNames,e.autoTargetStack].filter(Boolean).join(' · ');
-    return selected+' · '+(e.autoSource==='copy'?'사본 ':'')+'자동 발동 · '+aim+' · '+(e.autoCost==='custom'?'행동력 '+cost+' 소모':autoCardCosts[e.autoCost||'free']);
+    const aim=[autoCardTargets[e.autoTarget||'event'],e.autoDistanceOrigin&&e.autoDistanceOrigin!=='caster'&&effectDistanceOrigins[e.autoDistanceOrigin]+' 기준',e.autoTargetCondition&&describeTest(e.autoTargetCondition),e.autoTargetNames,e.autoTargetStack].filter(Boolean).join(' · ');
+    return selected+' · '+(e.autoSource==='createCopy'?'사본 생성 후 ':e.autoSource==='copy'?'사본 ':'')+'자동 발동 · '+
+      (e.autoCopyTags?.length?'사본에 '+e.autoCopyTags.join(', ')+' 부여 · ':'')+aim+' · '+(e.autoCost==='custom'?'행동력 '+cost+' 소모':autoCardCosts[e.autoCost||'free']);
   }
   if(e.kind==='saveDamageRecord'&&e.damageRead){
     const from={self:'자신',target:'현재 카드 대상',recipient:'효과를 받을 유닛'}[e.damageFrom]||'자신';
     return from+'의 '+describeDamageRecord(e.damageRead)+' → '+target+'의 「'+e.damageName+'」 · '+damageMemoryModes[e.damageMode||'replace'];
   }
-  const number=expression||(['awakenBody','inscribeMeaning'].includes(e.kind)&&e.perStack?e.amount*e.perStack:e.amount||1);
+  const number=expression||(['awakenBody','inscribeMeaning'].includes(e.kind)&&e.perStack?e.amount*e.perStack:e.amount??1);
   if(['lifeSteal','shieldConversion'].includes(e.kind)){
     const shield=e.kind==='shieldConversion';
     const heal=lifeStealHealers[e.leechHeal]||effectRecipients[e.leechHeal]||lifeStealHealers.dealer;
@@ -718,7 +976,6 @@ function effectSentence(e,extra=[]){
       ' · '+basis+' → '+heal+'에게 '+conversion+' · '+(duration===0?'전투 종료까지':duration+'라운드')+
       (e.limit?' · '+effectLimitPeriods[e.limit.period]+' '+e.limit.count+'회':'');
   }
-  const signedAmount=value=>expression?value:signed(value);
   const displacementOrigin=e.displacementOrigin==='direction'?instantMoveDirections[e.displacementDirection]+'쪽으로':
     e.displacementOrigin==='area'?'보조 사거리 중심 기준':'시전자 위치 기준';
   const phrases={
@@ -808,6 +1065,15 @@ function effectSentence(e,extra=[]){
 }
 function effectConditionText(e,extra=[]){
   let flow=describeFlow(e.flow);
+  if(e.delayWhen){
+    const rounds=e.numberExprs?.delayRounds?describeValue(e.numberExprs.delayRounds):e.delayRounds??0;
+    const phase=e.delayWhen==='actionTurn'?delayedEffectAnchors[e.delayAnchor||'actor']:delayedEffectPhases[e.delayWhen];
+    flow+='['+(rounds===0?'같은 턴부터':rounds+'턴 후')+' · '+phase+'] ';
+  }
+  if(randomEffectRecipients.includes(e.to)){
+    const count=e.numberExprs?.recipientCount?describeValue(e.numberExprs.recipientCount):e.recipientCount??1;
+    flow+='['+cardTargetFactions[e.recipientDistanceFaction||'enemy']+' · '+count+'명] ';
+  }
   if(e.when==='beforeStackGrant'){
     flow+='['+stackGrantSources[e.grantSource||'card']+' · '+stackGrantRecipients[e.grantRecipient||'enemy']+
       (e.grantKeyword?' · '+e.grantKeyword:'')+'] ';
@@ -831,22 +1097,27 @@ function effectConditionText(e,extra=[]){
     return flow+'[「'+(card?.name||'지정 카드')+'」 사용 시] ';
   }
   if(Object.hasOwn(diceConditions,e.condition))return flow+'[주사위 눈의 합 '+e.threshold+' '+diceConditions[e.condition]+'] ';
-  const condition=e.condition==='stack'?(e.conditionStackTag||e.tag||'중첩')+' '+e.threshold+' 이상':effectConditions[e.condition];
-  const threshold=e.condition==='stack'||flagConditions.includes(e.condition)?'':' '+e.threshold;
+  if(Object.hasOwn(keywordGainConditions,e.condition))return flow+'['+describeKeywordGain(e)+'] ';
+  const stackCondition=['stack','stackAtMost'].includes(e.condition);
+  const condition=stackCondition?(e.conditionStackTag||e.tag||'중첩')+' '+e.threshold+(e.condition==='stack'?' 이상':' 이하'):
+    (effectConditions[e.condition]||bossConditionLabels[e.condition]);
+  const threshold=stackCondition||flagConditions.includes(e.condition)||Object.hasOwn(bossConditionLabels,e.condition)?'':' '+e.threshold;
   return flow+'['+condition+threshold+'] ';
 }
 function effectConditionKey(effect){
   const canonical=value=>Array.isArray(value)?value.map(canonical):
     value&&typeof value==='object'?Object.fromEntries(Object.keys(value).sort().map(key=>[key,canonical(value[key])])):value;
   const timing=['when','hitIndex','reactionRounds','durationPolicy','durationCap'];
-  const condition=['condition','threshold','thresholdExpr','conditionCardId','conditionStackTag','conditionScan',
+  const condition=['condition','threshold','thresholdExpr','conditionCardId','conditionStackTag','conditionScan','keywordGainMode','keywordGainTag','keywordGainRecipient','keywordGainName','delayWhen','delayRounds','delayAnchor',
     'zoneCard','zoneOwner','zoneCardId','zoneCardName','zoneOwnerName','pendingResource','pendingType','pendingKeyword','grantSource','grantRecipient','grantKeyword'];
   const fields=Object.fromEntries([...timing,...condition].map(key=>[key,effect[key]])
     .filter(([key,value])=>value!=null&&value!==''&&!(key==='threshold'&&!effect.condition)&&
       !(value===0&&['hitIndex','reactionRounds','durationCap'].includes(key))&&!(key==='durationPolicy'&&value==='default')));
   return JSON.stringify(canonical({...fields,
+    randomRecipients:randomEffectRecipients.includes(effect.to)?
+      [effect.recipientDistanceFaction||'enemy',effect.numberExprs?.recipientCount??effect.recipientCount??1]:null,
     stackCondition:effect.condition==='stack'?effect.conditionStackTag||effect.tag:null,
-    numericTiming:Object.fromEntries(['threshold','durationCap','reactionRounds'].filter(key=>effect.numberExprs?.[key])
+    numericTiming:Object.fromEntries(['threshold','durationCap','reactionRounds','delayRounds'].filter(key=>effect.numberExprs?.[key])
       .map(key=>[key,effect.numberExprs[key]])),
     flow:(effect.flow||[]).map(({id,...step})=>step)
   }));
@@ -854,7 +1125,7 @@ function effectConditionKey(effect){
 function effectDetails(rows,{cards=[],render,renderHeading,extra=[]}={}){
   if(!rows.length&&!extra.length)return [];
   const disclosure=el('details',undefined,{class:'effect-details'});
-  disclosure.append(el('summary','상세 효과'));
+  disclosure.append(el('summary','상세 효과'+(rows.length?' '+rows.length+'개':'')));
   const groups=new Map();
   for(const effect of rows){
     const key=effectConditionKey(effect);
@@ -863,15 +1134,26 @@ function effectDetails(rows,{cards=[],render,renderHeading,extra=[]}={}){
   }
   for(const entries of groups.values()){
     const first=entries[0];
-    const label=effectConditionText(first,cards)+effectTiming(first);
-    const heading=renderHeading?renderHeading(label):el('strong',label);
+    const section=el('div',undefined,{class:'effect-detail-group'});
+    const heading=el('div',undefined,{class:'effect-detail-heading'});
+    const timing=effectTiming(first);
+    const condition=effectConditionText(first,cards).trim();
+    const label=renderHeading?renderHeading(timing):el('strong',timing);
+    label.classList.add('effect-detail-timing');
+    heading.append(label);
+    if(condition){
+      const conditionText=renderHeading?renderHeading(condition):el('span',condition);
+      conditionText.classList.add('effect-detail-condition');
+      heading.append(conditionText);
+    }
     const list=el('ul',undefined,{class:'effect-detail-list'});
     for(const effect of entries){
       const line=render?render(effect):el('li',effectSentence(effect,cards));
       if(!render&&effect.flavor)line.append(flavorText(effect.flavor));
       list.append(line);
     }
-    disclosure.append(heading,list);
+    section.append(heading,list);
+    disclosure.append(section);
   }
   if(extra.length){
     const list=el('ul',undefined,{class:'effect-detail-list'});
@@ -890,9 +1172,23 @@ function authoredEffects(item,cards=[]){
 function readEffect(row){
   const controls=[...row.querySelectorAll('[name]'),...(row.amountPart?.querySelectorAll('[name]')||[])];
   const {scaleBy,scaleCostMode,scaleCostAmount,scaleHealthBasis,limitPeriod,limitCount,...effect}=Object.fromEntries(controls.map(x=>[x.name,x.type==='number'?Number(x.value):x.value]));
+  if(effect.kind==='vanishCards')effect.vanishAll=effect.vanishAll==='all';
   if(effect.kind==='changeCardTags')effect.changedCardTags=parseCardTags(effect.changedCardTags);
+  if(effect.kind==='transferCards'){
+    effect.transferTags=parseCardTags(effect.transferTags);
+    effect.transferAll=effect.transferMode==='copy'&&effect.transferAll==='all';
+  }
+  if(effect.autoSource==='createCopy')effect.autoCopyTags=parseCardTags(effect.autoCopyTags);
+  else delete effect.autoCopyTags;
+  if(effect.autoTarget==='condition')effect.autoTargetCondition=row.autoTargetCondition;
   if(effect.cardFilter!=='specific')delete effect.selectedCardId;
   if(effect.cardFilter!=='named')delete effect.selectedCardName;
+  if(row.readCardPatch)Object.assign(effect,row.readCardPatch());
+  if(row.readUnitTemplate)Object.assign(effect,row.readUnitTemplate());
+  if(!effect.delayWhen){delete effect.delayRounds;delete effect.delayAnchor;}
+  else if(effect.delayWhen!=='actionTurn')delete effect.delayAnchor;
+  if(!effect.repeatWhen){delete effect.repeatRounds;delete effect.repeatUses;}
+  if(!randomEffectRecipients.includes(effect.to))delete effect.recipientCount;
   if(row.conditionScans?.[effect.condition]){
     effect.conditionScan=row.conditionScans[effect.condition].value();
     effect.condition='';
@@ -941,9 +1237,11 @@ function readEffect(row){
   if(effect.zoneCard!=='named')delete effect.zoneCardName;
   if(effect.zoneOwner!=='named')delete effect.zoneOwnerName;
   for(const key of ['stackCap','stackPower','stackPowerCap',...Object.keys(stackGainLimits)])if(!effect[key])delete effect[key];
-  if(!all&&scaleBy==='discard')effect.scaleDiscard=true;
-  else if(!all&&scaleBy)effect.scaleResource=scaleBy;
-  if(!all&&scaleBy&&scaleCostMode)effect.scaleCost={mode:scaleCostMode,amount:scaleCostAmount,healthBasis:scaleHealthBasis};
+  if(!all&&effect.discardCountMode!=='all'&&scaleBy){
+    if(scaleBy==='discard')effect.scaleDiscard=true;
+    else effect.scaleResource=scaleBy;
+    if(scaleCostMode)effect.scaleCost={mode:scaleCostMode,amount:scaleCostAmount,healthBasis:scaleHealthBasis};
+  }
   if(limitPeriod&&limitPeriod!=='none')effect.limit={period:limitPeriod,count:limitCount};
   else delete effect.limitGroup;
   return effect;
@@ -954,39 +1252,15 @@ function effectTiming(effect){
     (effect.reactionRounds?' · 사용 라운드부터 '+effect.reactionRounds+'라운드':'')+
     (effect.durationPolicy?' · '+durationPolicies[effect.durationPolicy]:'')+(cap?' · 유지 상한 '+cap+'라운드':'');
 }
-function effectTimingAllowed(kind,when,scoped,passive,role){
-  if(kind==='expose')return false;
-  if(Object.hasOwn(attackRuleOptions,kind))return !passive&&!scoped&&when==='use';
-  if(actionPreparationEffects.includes(kind))return !passive&&!scoped&&when==='battleStart';
-  if(kind==='breakHit')return !passive&&!scoped&&when==='lose';
-  if(kind==='replaceGrantedCard')return !passive&&!scoped&&when==='handEntered';
-  if(!passive&&Object.hasOwn(evadeTimings,when)&&role!=='evade')return false;
-  if(!passive&&(Object.hasOwn(passiveCombatEvents,when)&&!Object.hasOwn(evadeTimings,when)||['allDamageBonus','damageFloor','mindDamageFloor','damageStasis','adjustStackGrant'].includes(kind)))return false;
-  if(kind==='replaceCard')return when==='replace'&&!scoped;
-  if(kind==='power'&&(planningTimings.includes(when)||cardZoneTimings.includes(when)))return false;
-  if(passive)return passiveEffectKinds.includes(kind)&&passiveTimingsFor(kind).includes(when);
-  if(when==='counter'&&role!=='counter')return false;
-  if(discardCosts.includes(kind)||resourceCosts.includes(kind))return !scoped;
-  if(scoped)return hitEffectTimings.includes(when)&&!stagedPowerEffects.includes(kind)&&kind!=='replay'&&
-    (when!=='roll'||!['amplifyHit','replayHit'].includes(kind));
-  return !['amplifyHit','replayHit'].includes(kind)&&(!stagedPowerEffects.includes(kind)||stagedPowerTimings.includes(when));
-}
-function effectWorkspace(initial,{scoped=false,passive=false,stack=false,role,mindKind,onChange}){
-  const kinds=mindKind?[mindKind]:stack?passiveEffectKinds.filter(kind=>!['replaceCard','giveCard'].includes(kind)):passiveEffectKinds;
-  const allows=(kind,when)=>(stack||kind!=='transferApplierStack')&&(!mindKind||kind===mindKind)&&(when==='held'?stack&&heldStackEffectKinds.includes(kind):
-    (!stack||kinds.includes(kind))&&effectTimingAllowed(kind,when,scoped,passive,role?.value));
-  const events=Object.fromEntries(Object.entries(timings).filter(([when])=>(passive?
-    kinds.some(kind=>allows(kind,when)):
-    when!=='held'&&(!Object.hasOwn(passiveCombatEvents,when)||Object.hasOwn(evadeTimings,when))&&(!scoped||hitEffectTimings.includes(when)))));
+function effectWorkspace(initial,{scoped=false,passive=false,stack=false,mindKind,onChange}){
+  // Events describe when a block runs. They never gate placement of an effect.
+  const available=kind=>!mindKind||kind===mindKind;
+  const events=timings;
   const families={...effectFamilies};
   const listed=new Set(Object.values(families).flat());
   families['기타 효과']=Object.keys(effects).filter(kind=>!listed.has(kind)&&!legacyCriticalStackEffects.includes(kind));
-  const available=(kind,when,row)=>allows(kind,when)&&
-    (!Object.hasOwn(diceConditions,row?.condition)||diceConditionTimings.includes(when))&&
-    (row?.condition!=='cardUsed'||when!=='held'&&!passiveRoundTimings.includes(when));
   return blockWorkspace({
     events,effects,families,initial:initial.map(effect=>normalizeIncomingDamage(normalizeStackTransfer(normalizeStackGrantAdjustment(normalizeDamageTiming(effect))))),available,readEffect,
-    eventAvailable:when=>passive||!Object.hasOwn(evadeTimings,when)||role?.value==='evade',
     stackSelect:(value,onChange)=>searchableSelect('조건 중첩',stackSelect(value,onChange)),
     cardChoices:Object.fromEntries((passive?effectCards():[...state.defaults,...state.profile.cards]).map(card=>[card.id,card.name])),
     defaultEffect(kind,when){
@@ -997,14 +1271,20 @@ function effectWorkspace(initial,{scoped=false,passive=false,stack=false,role,mi
         amount:['amplifyHit','healCut','hitLeech','lifeSteal','shieldConversion'].includes(kind)?50:1,...(kind==='poison'?{dotRounds:2}:{}),
         ...(kind==='amplifyHit'?{amountMode:'percent'}:{})};
     },
-    makeEffect:(row,when)=>effectRow({...row,when},onChange,scoped,passive,stack,mindKind),onChange
+    makeEffect:(row,when,testEditor,numberSocket)=>effectRow({...row,when},onChange,scoped,passive,stack,mindKind,testEditor,numberSocket),onChange
   });
 }
-function effectRow(row,refresh,scoped,passive,stack,mindKind){
+function effectRow(row,refresh,scoped,passive,stack,mindKind,testEditor,numberSocket){
   const x=el('details',undefined,{class:'effect-tile'});
   const title=el('summary');
   const fields=el('div',undefined,{class:'effect'});
   const staged=stagedPowerEffects.includes(row.kind);
+  const powerAdjustment=Object.hasOwn(powerAdjustmentStages,row.kind);
+  const cardPropertyChange=row.kind==='modifyCardProperties';
+  const powerMode=select('powerMode',Object.entries(powerAdjustmentModes),row.powerMode||'status');
+  const powerStacking=select('powerStacking',Object.entries(powerAdjustmentStacking),row.powerStacking||'replace');
+  const powerLifetime=group(field('재적용 방식',powerStacking));
+  const cardGeometry=el('fieldset',undefined,{class:'stack full'});
   const replace=row.kind==='replaceCard';
   const when=input('when',row.when,'hidden');
   const pendingResource=select('pendingResource',Object.entries(pendingDamageResources),
@@ -1026,9 +1306,10 @@ function effectRow(row,refresh,scoped,passive,stack,mindKind){
   const ratio=ratioEffects[row.kind];
   const amplify=row.kind==='amplifyHit';
   const canSign=signedEffects.includes(row.kind)||ratio?.[1]===0;
+  const unitCap=['modifyUnitStat','healingCeiling','damageCeiling'].includes(row.kind);
   const legacyAwakening=['awakenBody','inscribeMeaning'].includes(row.kind);
   const amount=input('amount',(row.amount??1)*(legacyAwakening?(row.perStack??1):1),'number',
-    {min:canSign?-100:1,max:legacyAwakening?10000:amplify?300:row.kind==='blockAction'?maxStatusRounds:row.kind==='reduceActions'?maxActions:row.kind==='damageFloor'?999:row.kind==='triggerKeyword'?maxKeywordTriggers:100,required:true});
+    {min:canSign?(scalableDamageEffects.includes(row.kind)?-maxBattleNumber:unitCap?-99999:-100):unitCap?0:1,max:scalableDamageEffects.includes(row.kind)?maxBattleNumber:unitCap?99999:legacyAwakening?10000:amplify?300:row.kind==='blockAction'?maxStatusRounds:row.kind==='reduceActions'?maxActions:row.kind==='damageFloor'?999:row.kind==='triggerKeyword'?maxKeywordTriggers:100,required:true});
   const mode=select('amountMode',[['fixed','고정값'],['percent','비율 (%)']],row.amountMode||(row.kind==='damageDebt'||percentageDefaults.includes(row.kind)?'percent':'fixed'));
   const duration=row.kind==='damageDebt'
     ?[field('분할 라운드 수',input('deferRounds',row.deferRounds??1,'number',{min:1,max:maxDeferralRounds,required:true}))]
@@ -1037,9 +1318,20 @@ function effectRow(row,refresh,scoped,passive,stack,mindKind){
     :[];
   const settings=Object.entries(effectSettings[row.kind]||{}).map(([key,[label,defaultValue,min,max]])=>
     field(label,input(key,row[key]??defaultValue,'number',{min,max,required:true})));
+  if(powerAdjustment||cardPropertyChange)powerLifetime.append(...settings.splice(0,3));
+  const coefficient=row.kind==='modifyCoefficientPower';
+  const powerOptions=powerAdjustment||cardPropertyChange?[
+    field('적용 기간',powerMode),
+    ...(powerAdjustment?[field('판정 종류',select('powerCheck',Object.entries(powerAdjustmentChecks),row.powerCheck||'any'))]:[]),
+    ...(coefficient?[field('증감할 능력치 계수',select('powerStat',Object.entries(powerCoefficientStats),row.powerStat||'strength')),
+      note('고정값은 계수에 퍼센트포인트를 더하거나 빼고, 비율은 계수 자체를 비례 조정해요. 해당 계수가 들어간 위력 수식에만 적용돼요.')]:[]),
+    field('카드 유형 제한',select('powerCardRole',[['any','모든 카드 유형'],...Object.entries(roles)],row.powerCardRole||'any')),
+    powerLifetime,
+    note(cardPropertyChange?'조건에 맞는 카드를 실제로 발동할 때 1회 소모돼요.':'유지 효과는 조건을 만족한 행동 판정마다 1회 소모돼요. 같은 합을 다시 굴리거나 여러 타수에 적용해도 1회만 소모돼요.')
+  ]:[];
   const attackRule=Object.hasOwn(attackRuleOptions,row.kind);
   const attackRuleFields=attackRule?[field('적용 방식',select('attackOption',Object.entries(attackRuleOptions[row.kind]),
-    row.attackOption??Object.keys(attackRuleOptions[row.kind])[0])),note('카드 전체에 적용돼요. 사용 시 이벤트 바로 아래에 같은 종류를 하나씩 놓으세요.')]:[];
+    row.attackOption??Object.keys(attackRuleOptions[row.kind])[0])),note('발동할 때 처리 중인 카드가 있으면 그 카드에 적용해요.')]:[];
   const incomingMode=select('incomingMode',[['round','이번 라운드 동안'],['limited','적용 횟수와 기간 지정']],row.incomingMode||'round');
   const incomingTrigger=field('횟수를 소모할 피해',select('incomingTrigger',Object.entries(incomingDamageTriggers),row.incomingTrigger||'strike'));
   const incomingFields=row.kind==='incomingDamage'?[field('적용 기간',incomingMode),incomingTrigger]:[];
@@ -1190,7 +1482,7 @@ function effectRow(row,refresh,scoped,passive,stack,mindKind){
       stackGainFields(row),
       note('중첩 비례 효과는 보유하거나 소모한 중첩의 위력을 합산해 계산해요.')
     ]:[];
-  const amountLabel=field(row.kind==='triggerKeyword'?'강제 발동 횟수':leech?'회복 수치':consuming?'소모 수량':row.kind==='stack'?'부여 횟수':row.kind==='blockAction'?'행동 불가 라운드 수':row.kind==='reduceActions'?'줄일 행동량':['healCut','hitLeech'].includes(row.kind)?'비율 (%)':'얼마나?',amount);
+  const amountLabel=field(row.kind==='fixDice'?'고정할 주사위 눈':row.kind==='triggerKeyword'?'강제 발동 횟수':leech?'회복 수치':consuming?'소모 수량':row.kind==='stack'?'부여 횟수':row.kind==='blockAction'?'행동 불가 라운드 수':row.kind==='reduceActions'?'줄일 행동량':['healCut','hitLeech'].includes(row.kind)?'비율 (%)':'얼마나?',amount);
   const modeLabel=field('수치 단위',mode);
   modeLabel.hidden=!ratio&&!amplify;
   const ampTarget=select('amplifyTarget',Object.entries(amplifyHitTargets),row.amplifyTarget||'next');
@@ -1224,6 +1516,14 @@ function effectRow(row,refresh,scoped,passive,stack,mindKind){
   const recipientScope=select('recipientKeywordScope',Object.entries(stackScanScopes),recipient.scope||'allies');
   const recipientNames=input('recipientKeywordNames',recipient.names||'','text',{placeholder:'이름을 쉼표로 구분'});
   const recipientNamesField=field('감지할 유닛 이름',recipientNames);
+  const distanceOrigins=Object.entries(effectDistanceOrigins).filter(([key])=>key!=='relative');
+  const recipientDistanceOrigin=field('대상을 찾을 거리 기준',select('recipientDistanceOrigin',distanceOrigins,row.recipientDistanceOrigin||'caster'));
+  const recipientRange=select('recipientRange',Object.entries(effectRecipientRanges),row.recipientRange||'distance');
+  const recipientRangeField=field('어떤 범위를 사용할까요?',recipientRange);
+  const recipientDistance=field('범위 거리 (칸)',input('recipientDistance',row.recipientDistance??1,'number',{min:0,max:12}));
+  const recipientCount=field('뽑을 인원수 (명)',input('recipientCount',row.recipientCount??1,'number',{min:0,max:effectNumberBounds(row.kind,'recipientCount')[1]}));
+  const recipientDistanceFaction=field('대상 진영',select('recipientDistanceFaction',Object.entries(cardTargetFactions),row.recipientDistanceFaction||'enemy'));
+  const distanceCondition=field('거리 조건 기준',select('distanceOrigin',Object.entries(effectDistanceOrigins),row.distanceOrigin||'relative'));
   const recipientFields=el('div',undefined,{class:'stack'});
   recipientFields.append(field('키워드 또는 카드 태그 이름',recipientTag),field('감지 범위',recipientScope),recipientNamesField,
     field('카드 위치',select('recipientKeywordZone',Object.entries(keywordOwnedZones),recipient.zone||'active')),
@@ -1233,6 +1533,14 @@ function effectRow(row,refresh,scoped,passive,stack,mindKind){
   to.title='카드 대상 이외의 자동 대상은 효과 발동 시 전장 전체에서 정해요.';
   const condition=select('condition',Object.entries({...effectConditions,...combatScanConditions}).filter(([key])=>
     (!replace||replacementConditions.includes(key)||Object.hasOwn(combatScanConditions,key))&&(!['criticalStacks','criticalSpent'].includes(key)||row.condition===key)),row.conditionScan?.condition||row.condition||'');
+  const gainMode=select('keywordGainMode',Object.entries(keywordGainModes),row.keywordGainMode||'any');
+  const gainRecipient=select('keywordGainRecipient',Object.entries(keywordGainRecipients),row.keywordGainRecipient||'any');
+  const gainTag=stackSelect(row.keywordGainTag||'',undefined,'keywordGainTag');
+  const gainTagField=searchableSelect('특정 키워드',gainTag);
+  const gainName=input('keywordGainName',row.keywordGainName||'','text',{maxlength:100});
+  const gainNameField=field('대상 유닛 이름',gainName);
+  const gainFields=document.createElement('fieldset');
+  gainFields.append(field('키워드 범위',gainMode),gainTagField,field('키워드를 받을 대상',gainRecipient),gainNameField);
   const scanEditors=Object.fromEntries(Object.keys(combatScanConditions).map(kind=>[kind,
     combatScanEditor(kind,row.conditionScan?.condition===kind?row.conditionScan:undefined)]));
   const recipientScans={
@@ -1257,9 +1565,226 @@ function effectRow(row,refresh,scoped,passive,stack,mindKind){
     ...availableCards.filter(card=>passive||card.id!==edit).map(card=>[card.id,card.name])
   ],row.replacementId||'');
   const cardOptions=[['','카드를 골라 주세요'],...availableCards.map(card=>[card.id,card.name])];
+  const unitOptions=[];
+  const unitMenu=(name,label,items,fallback)=>field(label,select(name,Object.entries(items),row[name]??fallback));
+  if(['summonUnit','splitUnit'].includes(row.kind)){
+    const unitCards=el('fieldset',undefined,{class:'stack'});
+    unitCards.append(el('legend','개체 행동 순서'));
+    const cardRows=el('div',undefined,{class:'stack'});
+    const addCard=cardId=>{
+      const control=select(undefined,[['','카드를 선택하세요'],...availableCards.map(card=>[card.id,card.name])],cardId);
+      const cardRow=el('div',undefined,{class:'row'});
+      cardRow.append(field('행동 카드',control),
+        button('위로',()=>{const before=cardRow.previousElementSibling;if(before)cardRows.insertBefore(cardRow,before);refresh();}),
+        button('삭제',()=>{cardRow.remove();refresh();}));
+      cardRows.append(cardRow);
+    };
+    for(const id of row.unitCards||[])addCard(id);
+    unitCards.append(cardRows,button('＋ 행동 카드 추가',()=>{addCard('');refresh();}));
+    const attributes=Object.fromEntries(powerAbilityStats.map(stat=>[stat,
+      input(undefined,row.unitStats?.[stat]??50,'number',{min:0,max:999,required:true})]));
+    unitOptions.push(field('소환 개체 이름',input('unitName',row.unitName||'','text',{maxlength:40})),unitCards,
+      unitMenu('unitPattern','개체 행동 패턴',unitSummonPatterns,'idle'),unitMenu('unitTarget','개체 공격 대상 우선순위',unitSummonTargets,'nearest'),
+      ...Object.entries(attributes).map(([stat,control])=>field(unitStatOptions[stat],control)));
+    x.readUnitTemplate=()=>({unitCards:[...cardRows.querySelectorAll('select')].map(control=>control.value).filter(Boolean),
+      unitStats:Object.fromEntries(Object.entries(attributes).map(([stat,control])=>[stat,Number(control.value)]))});
+  }
+  if(row.kind==='summonUnit')unitOptions.push(unitMenu('unitSide','소환 개체 진영',unitSummonSides,'self'));
+  if(['splitUnit','suspendUnit'].includes(row.kind))unitOptions.push(unitMenu('unitClock','제외 중 중첩과 효과',unitSuspensionModes,'freeze'));
+  if(['summonUnit','splitUnit','suspendUnit','returnUnit','damageCeiling'].includes(row.kind))
+    unitOptions.push(field(row.kind==='damageCeiling'?'초과분으로 부여할 중첩 이름':row.kind==='splitUnit'?'성공 시 부여할 채무 키워드':'소환·제외 식별 이름',
+      input('unitTag',row.unitTag||'','text',{maxlength:maxStackNameLength})));
+  if(row.kind==='splitUnit'){
+    const splitStack=stackSelect(row.splitStack||'',undefined,'splitStack');
+    splitStack.required=false;
+    unitOptions.push(unitMenu('splitHealth','분리 개체 체력 기준',splitHealthModes,'divide'),searchableSelect('성공 피해에 사용할 중첩',splitStack));
+  }
+  if(row.kind==='consumeConceptTool'){
+    const selector=select('toolSelector',Object.entries(conceptToolSelectors),row.toolSelector||'current');
+    const name=input('toolName',row.toolName||'','text',{maxlength:36});
+    const nameField=field('소모할 도구 이름',name);
+    const sync=()=>{name.required=!(nameField.hidden=name.disabled=selector.value!=='named');};
+    selector.addEventListener('change',sync);
+    sync();
+    unitOptions.push(field('소모할 도구',selector),nameField);
+  }
+  if(row.kind==='modifyUnitStat'){
+    const stat=unitMenu('unitStat','변경할 능력치',unitStatOptions,'maxHp');
+    const mode=unitMenu('unitStatMode','능력치 변경 방식',unitStatModes,'add');
+    const basis=unitMenu('unitStatPercentBasis','비율 기준',unitStatPercentBases,'current');
+    const help=note('');
+    const sync=()=>{
+      const immediate=Object.hasOwn(currentUnitStats,stat.querySelector('select').value);
+      basis.hidden=basis.querySelector('select').disabled=!immediate||mode.querySelector('select').value!=='percent';
+      for(const field of settings)field.hidden=immediate;
+      help.textContent=immediate?'현재 수치는 발동 즉시 바뀝니다. 반복하려면 지속 반복이나 턴 이벤트를 사용하세요.':
+        '장착 중 유지하려면 보유 시 → 자신을 선택하고 유지 라운드와 횟수를 0으로 두세요.';
+    };
+    stat.addEventListener('change',sync);
+    mode.addEventListener('change',sync);
+    sync();
+    unitOptions.push(stat,mode,basis,help);
+  }
+  if(row.kind==='healingCeiling')unitOptions.push(unitMenu('unitHealCeiling','체력 한도 방식',unitHealCeilingModes,'maximum'));
+  if(row.kind==='damageCeiling')unitOptions.push(unitMenu('unitDamageDirection','피해 방향',unitDamageDirections,'incoming'),
+    unitMenu('unitDamageResource','피해 자원',pendingDamageResources,'any'),unitMenu('unitDamageFilter','한도를 적용할 피해',unitDamageFilters,'ratio'),
+    unitMenu('unitOverflow','한도 초과분 처리',unitOverflowModes,'discard'));
+  const musicFields=[];
+  if(row.kind==='battleMusicCue'){
+    const tracks=(state.roomMusic||[]).map(track=>[track.id,track.title]);
+    if(row.musicTrack&&!tracks.some(([id])=>id===row.musicTrack))tracks.push([row.musicTrack,'다른 방에서 등록한 곡']);
+    const track=select('musicTrack',[['','곡을 선택하세요'],...tracks],row.musicTrack||'');
+    track.required=true;
+    const mode=select('musicMode',Object.entries(battleMusicCueModes),row.musicMode||'replace');
+    const end=select('musicEnd',Object.entries(battleMusicCueEnds),row.musicEnd||'battleEnd');
+    const endField=field('종료 시점',end);
+    const syncMusicFields=()=>{
+      endField.hidden=mode.value==='stop';
+      for(const control of settings){
+        const numeric=control.querySelector('input');
+        control.hidden=mode.value==='stop'||numeric?.name==='musicRounds'&&['battleEnd','trackEnd'].includes(end.value);
+      }
+    };
+    mode.addEventListener('change',syncMusicFields);
+    end.addEventListener('change',syncMusicFields);
+    syncMusicFields();
+    musicFields.push(field('방에 올린 음악',track),field('재생 방식',mode),endField);
+    if(!tracks.length)musicFields.push(note('전투 설정에서 GM이 커스텀 BGM을 올리면 선택할 수 있어요.'));
+    musicFields.push(note('우선순위가 높은 곡이 먼저 재생됩니다. 적 전용곡은 10, 방에서 선택한 기본곡은 0이에요.'));
+  }
+  const delayWhen=select('delayWhen',[['','당장 적용'],...Object.entries(delayedEffectPhases)],row.delayWhen||'');
+  const delayRounds=field('몇 턴 후 (0이면 같은 턴부터)',input('delayRounds',row.delayRounds??0,'number',{min:0,max:maxEffectDelayRounds}));
+  const delayAnchor=field('누구의 행동 차례?',select('delayAnchor',Object.entries(delayedEffectAnchors),row.delayAnchor||'actor'));
+  const syncDelay=()=>{
+    delayRounds.hidden=!delayWhen.value;
+    delayRounds.querySelector('input').disabled=!delayWhen.value;
+    delayAnchor.hidden=delayWhen.value!=='actionTurn';
+    delayAnchor.querySelector('select').disabled=delayAnchor.hidden;
+  };
+  delayWhen.addEventListener('change',syncDelay);
+  syncDelay();
+  const repeatWhen=select('repeatWhen',[['','반복 없음'],['turnStart','이후 턴 시작 시'],['turnEnd','이후 턴 종료 시']],row.repeatWhen||'');
+  const repeatFields=el('fieldset',undefined,{class:'repeat-effect-fields'});
+  repeatFields.append(field('반복 유지 라운드 (0이면 전투 종료까지)',input('repeatRounds',row.repeatRounds??0,'number',{min:0,max:999})),
+    field('반복 횟수 (0이면 무제한)',input('repeatUses',row.repeatUses??1,'number',{min:0,max:999})));
+  const syncRepeat=()=>{repeatFields.hidden=repeatFields.disabled=!repeatWhen.value;};
+  repeatWhen.addEventListener('change',syncRepeat);
+  syncRepeat();
   const cardSelectionFields=[];
-  if(['autoPlayCard','changeCardTags'].includes(row.kind)){
-    const zone=select('cardZone',Object.entries(cardSelectionZones),row.cardZone||'hand');
+  let discardCount;
+  if(cardPropertyChange){
+    const patch=row.cardPatch||{};
+    const modes=[['','기존 설정 따르기']];
+    const target=select(undefined,[...modes,...Object.entries(cardChangeTargets)],patch.target);
+    const faction=select(undefined,[...modes,...Object.entries(cardTargetFactions)],patch.faction);
+    const hitMode=select(undefined,[...modes,...Object.entries(hitTargetModes)],patch.hitMode);
+    const damageMode=select(undefined,[...modes,...Object.entries(attackRuleOptions.attackDamage)],patch.noAttackDamage);
+    const match=select(undefined,[['','모든 카드'],...cardOptions.filter(([id])=>id)],row.selectedCardId);
+    const ranges=[['range','주 사거리','cardRangePatch'],['splash','광역 범위','cardSplashPatch']].map(([key,label,prefix],index)=>{
+      const selector=select(undefined,Object.entries(cardChangeRangeModes),patch[key]?.mode||'keep');
+      const replacement=rangeEditor(patch[key]||{range:'1'},refresh,{prefix,label,origin:index?'광역의 중심':'시전자'});
+      const editor=el('fieldset',undefined,{class:'stack full'});
+      const delta=settings[index];
+      const sync=()=>{
+        editor.hidden=editor.disabled=selector.value!=='set';
+        delta.hidden=selector.value!=='add';
+      };
+      editor.append(replacement.node);
+      selector.addEventListener('change',sync);
+      sync();
+      cardSelectionFields.push(field(label+' 변경 방식',selector),delta,editor);
+      return [key,()=>selector.value==='set'?{mode:'set',range:replacement.range.value,rangeShape:replacement.value()}:
+        selector.value==='add'?{mode:'add'}:undefined];
+    });
+    settings.length=0;
+    const flags=Object.entries(cardChangeFlags).map(([key,label])=>{
+      const choice=select(undefined,[...modes,['on','켜기'],['off','끄기']],key in (patch.flags||{})?(patch.flags[key]?'on':'off'):'');
+      cardSelectionFields.push(field(label,choice));
+      return [key,choice];
+    });
+    cardSelectionFields.unshift(
+      field('발동 출처',select('cardChangeScope',Object.entries(cardChangeScopes),row.cardChangeScope||'any')),
+      searchableSelect('바꿀 카드 지정',match,{showList:true}),
+      field('필수 카드 태그',input('selectedCardTag',row.selectedCardTag||'','text',{maxlength:24})),
+      field('대상 형태',target),field('대상 진영',faction),field('타격별 대상 배분',hitMode),field('공격 피해 설정',damageMode)
+    );
+    const coefficientRows=[];
+    const coefficients=el('div',undefined,{class:'stack full'});
+    function addCoefficient(data={}){
+      const block=el('fieldset',undefined,{class:'effect-block'});
+      const hit=select(undefined,Object.entries(cardCoefficientHits),data.hit||'first');
+      const hitIndex=input(undefined,data.hitIndex??1,'number',{min:1,max:maxCardHits,required:true});
+      const hitIndexLabel=field('타격 번호',hitIndex);
+      const from=select(undefined,[['any','모든 능력치'],...Object.entries(powerCoefficientStats)],data.from||'strength');
+      const next=select(undefined,[['','능력치 종류 유지'],...Object.entries(powerCoefficientStats)],data.to??'agility');
+      const occurrence=input(undefined,data.occurrence??0,'number',{min:0,max:maxMathParts,required:true});
+      const rateMode=select(undefined,Object.entries(cardCoefficientRateModes),data.rateMode||'keep');
+      const rate=input(undefined,data.rate??0,'number',{min:-10000,max:10000,step:'any',required:true});
+      const rateLabel=field('계수 설정 수치',rate);
+      let rateExpr=data.rateExpr?structuredClone(data.rateExpr):null;
+      const rateSocket=numberSocket(rate,rateExpr,value=>{rateExpr=value;});
+      const read=()=>({hit:hit.value,hitIndex:Number(hitIndex.value),from:from.value,to:next.value,
+        occurrence:Number(occurrence.value),rateMode:rateMode.value,rate:Number(rate.value),
+        ...(rateMode.value!=='keep'&&rateExpr?{rateExpr}:{})});
+      const sync=()=>{
+        hitIndexLabel.hidden=hitIndex.disabled=hit.value!=='number';
+        rateSocket.hidden=rateLabel.hidden=rate.disabled=rateMode.value==='keep';
+      };
+      hit.addEventListener('change',sync);
+      rateMode.addEventListener('change',sync);
+      coefficientRows.push(read);
+      block.append(field('적용할 타격',hit),hitIndexLabel,field('기존 계수 종류',from),field('새 계수 종류',next),
+        field('일치하는 몇 번째 항 (0이면 전부)',occurrence),field('계수 수치 처리',rateMode),rateLabel,rateSocket,
+        button('계수 변경 삭제',()=>{coefficientRows.splice(coefficientRows.indexOf(read),1);block.remove();refresh();}));
+      coefficients.append(block);
+      sync();
+    }
+    for(const rule of patch.coefficients||[])addCoefficient(rule);
+    const filters=cardSelectionFields.splice(0,3);
+    cardGeometry.append(...cardSelectionFields.splice(0));
+    cardSelectionFields.push(...filters,cardGeometry,coefficients,
+      button('＋ 타격별 계수 변경 추가',()=>{addCoefficient();refresh();}));
+    x.readCardPatch=()=>({selectedCardId:match.value,cardPatch:{
+      coefficients:coefficientRows.map(read=>read()),
+      ...(powerMode.value==='action'?{}:{
+      ...Object.fromEntries(ranges.map(([key,read])=>[key,read()])),
+      target:target.value?Number(target.value)||target.value:undefined,faction:faction.value||undefined,
+      hitMode:hitMode.value||undefined,noAttackDamage:damageMode.value||undefined,
+      flags:Object.fromEntries(flags.filter(([,choice])=>choice.value).map(([key,choice])=>[key,choice.value==='on']))
+      })
+    }});
+  }
+  if(row.kind==='discard'){
+    discardCount=select('discardCountMode',Object.entries(discardCountModes),row.discardCountMode||'count');
+    const filter=select('cardFilter',Object.entries(cardSelectionFilters),row.cardFilter||'any');
+    const fixedCard=select('selectedCardId',cardOptions,row.selectedCardId||'');
+    const namedCard=input('selectedCardName',row.selectedCardName||'','text',{maxlength:80});
+    const keyword=stackSelect(row.discardKeyword||'',undefined,'discardKeyword');
+    keyword.required=false;
+    const keywordMode=select('discardKeywordMode',Object.entries(keywordScanModes),row.discardKeywordMode||'any');
+    const fixedLabel=searchableSelect('버릴 카드',fixedCard,{showList:true});
+    const nameLabel=searchableCardName('버릴 카드의 정확한 이름',namedCard,availableCards);
+    const keywordModeField=field('키워드를 다루는 방식',keywordMode);
+    const syncDiscardFilters=()=>{
+      fixedLabel.hidden=fixedCard.disabled=filter.value!=='specific';
+      namedCard.required=!(nameLabel.hidden=namedCard.disabled=filter.value!=='named');
+      fixedCard.required=!fixedCard.disabled;
+      keywordModeField.hidden=keywordMode.disabled=!keyword.value;
+    };
+    filter.addEventListener('change',syncDiscardFilters);
+    keyword.addEventListener('change',syncDiscardFilters);
+    syncDiscardFilters();
+    cardSelectionFields.push(
+      field('고르는 순서',select('discardOrder',Object.entries(discardOrders),row.discardOrder||'front')),
+      field('손패 위치',select('discardPosition',Object.entries(discardPositions),row.discardPosition||'any')),
+      field('몇 장을 버릴까요?',discardCount),field('카드 조건',filter),fixedLabel,nameLabel,
+      field('카드 유형',select('discardRole',Object.entries({any:'모든 유형',...roles}),row.discardRole||'any')),
+      field('필수 태그',input('selectedCardTag',row.selectedCardTag||'','text',{maxlength:24})),
+      searchableSelect('효과에 포함할 키워드',keyword),keywordModeField,
+      note('홀수·짝수는 손패 왼쪽 첫 카드를 1번째로 셉니다. 카드 조건을 여러 개 지정하면 모두 충족해야 합니다.'));
+  }
+  if(['autoPlayCard','changeCardTags','transferCards','vanishCards'].includes(row.kind)){
+    const zone=select('cardZone',Object.entries(row.kind==='vanishCards'?vanishCardZones:cardSelectionZones),row.cardZone||'hand');
     const filter=select('cardFilter',Object.entries(cardSelectionFilters),row.cardFilter||'any');
     const fixedCard=select('selectedCardId',cardOptions,row.selectedCardId||'');
     const namedCard=input('selectedCardName',row.selectedCardName||'','text',{maxlength:80});
@@ -1279,11 +1804,23 @@ function effectRow(row,refresh,scoped,passive,stack,mindKind){
       }
     });
     syncFilter();
+    const order=select('cardOrder',Object.entries({...cardSelectionOrders,
+      ...(row.kind==='changeCardTags'&&!passive?{manual:'직접 선택'}:{})}),row.cardOrder||'front');
+    const ordinal=settings[0];
+    const syncOrder=()=>{
+      const manual=order.querySelector('option[value="manual"]');
+      if(manual)manual.disabled=to.value!=='self';
+      if(manual?.disabled&&order.value==='manual')order.value='front';
+      ordinal.hidden=order.value==='manual';
+    };
+    order.addEventListener('change',syncOrder);
+    to.addEventListener('change',syncOrder);
+    syncOrder();
     cardSelectionFields.push(
-      field('카드 구역',zone),
+      field(row.kind==='transferCards'?'가져올 카드 구역':'카드 구역',zone),
       field('카드 조건',filter),fixedLabel,nameLabel,
       field('필수 태그',input('selectedCardTag',row.selectedCardTag||'','text',{maxlength:24,placeholder:'비우면 태그 제한 없음'})),
-      field('순번 방향',select('cardOrder',Object.entries(cardSelectionOrders),row.cardOrder||'front')));
+      field('카드 선택 방식',order));
     if(row.kind==='autoPlayCard'){
       const target=select('autoTarget',Object.entries(autoCardTargets),row.autoTarget||'event');
       const stackTest=select('autoTargetStackTest',Object.entries(instantMoveStackTests),row.autoTargetStackTest||'any');
@@ -1297,9 +1834,16 @@ function effectRow(row,refresh,scoped,passive,stack,mindKind){
       const score=wrap('autoTargetScore'),minimum=wrap('autoTargetStackMin'),maximum=wrap('autoTargetStackMax');
       const hint=note('연산의 ‘대상’은 순위를 계산 중인 후보예요. 예를 들어 대상 정신력과 중첩의 합을 비교할 수 있어요.');
       const manualHint=note('전투의 ‘자동 발동 대상 직접 지정’에서 유닛이나 중심 칸을 고른 다음 행동을 확정하세요.');
+      const candidateTest=el('fieldset',undefined,{class:'effect-block'});
+      x.autoTargetCondition=upgradeTest(row.autoTargetCondition||{type:'compare',op:'gt',
+        left:{type:'stat',stat:'targetHp'},right:{type:'number',value:0}});
+      candidateTest.append(el('legend','후보가 충족해야 하는 조건'),
+        note('조건 블록에서 ‘대상’은 지금 확인 중인 후보예요. 조건을 만족한 후보 중 가까운 순서로 선택해요.'),
+        testEditor(x.autoTargetCondition,value=>{x.autoTargetCondition=value;},row.when));
       const options=el('fieldset',undefined,{class:'effect-block'});
-      options.append(el('legend','자동 전투 대상'),field('대상 선택 방식',target),namesField,manualHint,
+      options.append(el('legend','자동 전투 대상'),field('대상 선택 방식',target),namesField,manualHint,candidateTest,
         field('대상 범위 필터',select('autoTargetSide',Object.entries(autoCardTargetSides),row.autoTargetSide||'card')),
+        field('자동 대상 거리 기준',select('autoDistanceOrigin',distanceOrigins,row.autoDistanceOrigin||'caster')),
         field('조건에 맞는 대상이 없을 때',select('autoTargetFallback',Object.entries(autoCardTargetFallbacks),row.autoTargetFallback||'skip')),
         wrap('autoTargetCount'),score,hint,field('대상 중첩 필터',stackTest),stackField,metricField,minimum,maximum);
       function syncTarget(){
@@ -1309,19 +1853,55 @@ function effectRow(row,refresh,scoped,passive,stack,mindKind){
         minimum.hidden=maximum.hidden=!['inside','outside'].includes(stackTest.value);
         score.hidden=hint.hidden=!['highestValue','lowestValue'].includes(target.value);
         manualHint.hidden=target.value!=='manual';
+        candidateTest.hidden=candidateTest.disabled=target.value!=='condition';
       }
       target.addEventListener('change',syncTarget);
       stackTest.addEventListener('change',syncTarget);
       syncTarget();
+      const source=select('autoSource',[['move','원본 카드 사용'],['copy','사본 사용 · 원본 유지'],['createCopy','사본 생성 후 발동']],row.autoSource||'move');
+      const tags=field('생성한 사본에 부여할 태그',input('autoCopyTags',(row.autoCopyTags||[]).join(', '),'text',
+        {maxlength:300,placeholder:'소멸, 하루살이, 휘발, 사용자 태그'}));
+      const syncSource=()=>{tags.hidden=source.value!=='createCopy';};
+      source.addEventListener('change',syncSource);
+      syncSource();
       cardSelectionFields.push(
-        field('원본 처리',select('autoSource',[['move','원본 카드 사용'],['copy','사본 사용 · 원본 유지']],row.autoSource||'move')),
+        field('원본 처리',source),tags,
         options,field('행동력 대가',select('autoCost',Object.entries(autoCardCosts),row.autoCost||'free')),
         field('행동력을 낼 유닛',select('autoPayer',[['owner','발동할 카드의 주인'],['self','이 효과의 시전자']],row.autoPayer||'owner')),
         note('보관함과 발동 중인 카드는 사본으로 사용해요. 행동력이 부족하거나 유효한 대상이 없으면 건너뛰어요.'));
-    }
-    else cardSelectionFields.push(
+    }else if(row.kind==='transferCards'){
+      const mode=select('transferMode',Object.entries(cardTransferModes),row.transferMode||'move');
+      const receiver=select('transferTo',Object.entries(cardTransferRecipients),row.transferTo||'self');
+      const name=input('transferName',row.transferName||'','text',{maxlength:80});
+      const nameField=field('받는 유닛의 정확한 이름',name);
+      const allField=field('여러 명이 조건을 충족할 때',select('transferAll',
+        [['one','가까운 한 명'],['all','전원에게 각각 사본 지급']],row.transferAll?'all':'one'));
+      const syncTransfer=()=>{
+        nameField.hidden=!(name.required=receiver.value==='named');
+        allField.hidden=mode.value!=='copy';
+      };
+      mode.addEventListener('change',syncTransfer);
+      receiver.addEventListener('change',syncTransfer);
+      syncTransfer();
+      cardSelectionFields.push(
+        field('가져올 카드 유형',select('transferRole',[['any','모든 유형'],...Object.entries(roles)],row.transferRole||'any')),
+        field('원본 처리',mode),field('카드를 받을 유닛',receiver),nameField,allField,
+        field('보낼 카드 구역',select('transferZone',Object.entries(cardTransferZones),row.transferZone||'hand')),
+        field('넣을 위치',select('transferPosition',Object.entries(cardTransferPositions),row.transferPosition||'front')),
+        field('가져온 카드에 추가할 태그',input('transferTags',(row.transferTags||[]).join(', '),'text',
+          {maxlength:300,placeholder:'태그 이름을 쉼표로 구분'})),
+        note('보관함 정의와 가상 손패는 사본으로 가져올 수 있어요. 원본은 받을 손패에 자리가 있을 때 이동해요.'));
+    }else if(row.kind==='vanishCards'){
+      const keyword=stackSelect(row.discardKeyword||'',undefined,'discardKeyword');
+      keyword.required=false;
+      cardSelectionFields.push(
+        field('대상 이름 제한',input('vanishOwnerName',row.vanishOwnerName||'','text',{maxlength:80})),
+        field('카드 유형',select('transferRole',[['any','모든 유형'],...Object.entries(roles)],row.transferRole||'any')),
+        searchableSelect('필수 키워드',keyword),
+        field('소멸 수량',select('vanishAll',[['count','수치 파츠의 장수'],['all','조건에 맞는 카드 전부']],row.vanishAll?'all':'count')));
+    }else cardSelectionFields.push(
       field('태그 처리',select('cardTagMode',[['add','태그 부여'],['remove','태그 제거']],row.cardTagMode||'add')),
-      field('태그 이름',input('changedCardTags',(row.changedCardTags||[]).join(', '),'text',{required:true,maxlength:300,placeholder:'소멸, 하루살이, 사용자 태그'})));
+      field('태그 이름',input('changedCardTags',(row.changedCardTags||[]).join(', '),'text',{required:true,maxlength:300,placeholder:'소멸, 하루살이, 휘발, 사용자 태그'})));
   }
   const zoneCard=select('zoneCard',Object.entries(zoneCardFilters).filter(([key])=>!passive||!['same','other'].includes(key)),row.zoneCard||(passive?'any':'same'));
   const zoneOwner=select('zoneOwner',Object.entries(zoneOwnerFilters),row.zoneOwner||'self');
@@ -1364,19 +1944,22 @@ function effectRow(row,refresh,scoped,passive,stack,mindKind){
   if(isCost){when.disabled=true;condition.disabled=true;}
   if(transferring||staged||amplify||isCost||row.kind==='replayHit'||copyEffects.includes(row.kind)||teamEffects.includes(row.kind))to.disabled=true;
   const show=()=>{
-    if(row.kind==='incomingDamage'){
-      incomingMode.disabled=when.value==='held';
-      if(incomingMode.disabled)incomingMode.value='round';
-      syncIncoming();
-    }
+    if(row.kind==='incomingDamage')syncIncoming();
     damageFilters.hidden=!damageFilterTimings.includes(when.value)&&when.value!=='keywordActivated';
     for(const field of [...damageFilters.children].slice(0,2))field.hidden=when.value==='keywordActivated';
     grantFilters.hidden=when.value!=='beforeStackGrant';
     grantKeywordField.hidden=grantSource.value!=='keyword'&&grantSource.value!=='any';
     if(grantKeywordField.hidden)grantKeyword.value='';
     syncMoveFields();
-    const timed=grantsShield||durationPolicyKinds.includes(row.kind)||!passive&&!scoped&&['struck','hurt'].includes(when.value);
-    durationPolicyField.hidden=durationCapField.hidden=!timed;
+    if(powerAdjustment||cardPropertyChange){
+      const current=powerMode.querySelector('[value="action"]');
+      current.disabled=to.value!=='self';
+      if(powerMode.value==='action'&&current.disabled)powerMode.value='status';
+      powerLifetime.hidden=powerMode.value==='action';
+      if(cardPropertyChange)cardGeometry.hidden=cardGeometry.disabled=powerMode.value==='action';
+    }
+    const timed=grantsShield||(cardPropertyChange||powerAdjustment)&&powerMode.value==='status'||durationPolicyKinds.includes(row.kind)||!passive&&!scoped&&['struck','hurt'].includes(when.value);
+    durationPolicyField.hidden=durationCapField.hidden=!(timed||unitEffectKinds.includes(row.kind));
     if(leech){
       if(leechShield)leechShield.hidden=leechResource.value==='mind';
       formulaField.hidden=output.value!=='both';
@@ -1403,10 +1986,10 @@ function effectRow(row,refresh,scoped,passive,stack,mindKind){
       amount.disabled=dualAxes||all;
       if(!total&&Number(amount.value)>maxStatusStacks)amount.value=maxStatusStacks;
     }
-    const beforeUse=planningTimings.includes(when.value)||cardZoneTimings.includes(when.value);
-    if(beforeUse)scale.value='';
-    const showScale=!all&&!!scale.value;
-    scaleField.hidden=beforeUse||passive||all||amplify||isCost||unnumberedEffects.includes(row.kind);
+    const discardAll=discardCount?.value==='all';
+    if(discardCount)amount.disabled=discardAll;
+    const showScale=!all&&!discardAll&&!!scale.value;
+    scaleField.hidden=passive||all||discardAll||amplify||isCost||unnumberedEffects.includes(row.kind);
     reactionField.hidden=reactionRounds.disabled=passive||scoped||!['struck','hurt'].includes(when.value);
     const dice=Object.hasOwn(diceConditions,condition.value);
     thresholdValue.max=dice?maxDiceTotal:100;
@@ -1415,6 +1998,14 @@ function effectRow(row,refresh,scoped,passive,stack,mindKind){
     for(const [kind,editor] of Object.entries(scanEditors))editor.disabled=editor.hidden=condition.value!==kind;
     for(const [kind,editor] of Object.entries(recipientScans))editor.disabled=editor.hidden=to.value!==kind;
     recipientFields.hidden=to.value!=='keywordHolders';
+    recipientDistanceOrigin.hidden=!distanceRecipients.includes(to.value);
+    const boundedRecipient=Object.hasOwn(rangeEffectRecipients,to.value)&&rangeEffectRecipients[to.value].mode!=='ignore';
+    recipientRangeField.hidden=!boundedRecipient;
+    recipientDistance.hidden=to.value!=='nearby'&&(!boundedRecipient||recipientRange.value!=='distance');
+    const randomRecipient=randomEffectRecipients.includes(to.value);
+    recipientCount.hidden=!randomRecipient;
+    recipientDistanceFaction.hidden=to.value!=='nearby'&&!randomRecipient;
+    distanceCondition.hidden=!['near','far'].includes(condition.value);
     recipientNamesField.hidden=recipientFields.hidden||recipientScope.value!=='named';
     recipientNames.required=!recipientNamesField.hidden;
     recipientTag.required=!recipientFields.hidden;
@@ -1427,25 +2018,9 @@ function effectRow(row,refresh,scoped,passive,stack,mindKind){
     if(targetOption)targetOption.textContent=zone?'이동한 카드의 주인':
       (passive||['struck','hurt','clash'].includes(when.value))&&!replace?'전투 상대':
       replace?'원래 대상':effectRecipients.target;
-    if(!replace){
-      for(const option of to.options)option.disabled=when.value==='held'?option.value!=='self':
-        zone?['primary','secondary'].includes(option.value):
-        passive&&passiveRoundTimings.includes(when.value)&&['target','primary','secondary'].includes(option.value);
-      if(to.selectedOptions[0]?.disabled)to.value='self';
-    }
-    const held=when.value==='held';
-    limit.disabled=held;
-    if(held){limit.value='none';if(condition.value==='cardUsed')condition.value='';}
-    for(const option of condition.options)if(option.value==='cardUsed')option.disabled=held;
     conditionCardField.hidden=conditionCard.disabled=condition.value!=='cardUsed';
     conditionCard.required=!conditionCard.disabled;
     ratioBasisField.hidden=ratioBasis.disabled=!customizable||mode.value!=='percent';
-    for(const option of ratioBasis.options){
-      option.disabled=!!option.value&&(held||!ratioBasisAvailable(option.value,when.value)||
-        beforeUse&&option.value.startsWith('card')||
-        passive&&passiveRoundTimings.includes(when.value)&&option.value.startsWith('card'));
-    }
-    if(ratioBasis.selectedOptions[0]?.disabled)ratioBasis.value=stackRatio?'ownStackCurrent':'';
     const e=readEffect(x);
     healthField.hidden=!healthRatioEffects.includes(e.kind)||e.amountMode!=='percent'||!!e.ratioBasis;
     basis.hidden=leech||!ratio||e.amountMode!=='percent'||!healthField.hidden||!!e.ratioBasis;
@@ -1453,11 +2028,14 @@ function effectRow(row,refresh,scoped,passive,stack,mindKind){
     scaleAmountField.hidden=!showScale||!scaleCostMode.value;
     scaleCostAmount.disabled=scaleAmountField.hidden;
     scaleBasisField.hidden=!showScale||scale.value!=='health'||scaleCostMode.value!=='percent';
-    basis.textContent=e.kind==='basePower'?'주사위 합과 카드 고정값 기준':e.kind==='finalPower'?'정신력과 다른 위력 보정을 적용한 결과 기준':ratio?.[3]?'고정 피해 보정을 적용한 뒤, 보호막 적용 전 피해 기준':ratio?.[2] ? ratio[2]+' 기준' :'주사위와 고정 보정을 합친 판정 위력 기준';
-    amount.setCustomValidity(canSign&&amount.value==='0'?'0이 아닌 수치를 입력하세요.':'');
+    basis.textContent=e.kind==='modifyDicePower'?'타격별로 굴린 주사위 눈의 합 기준':e.kind==='basePower'||e.kind==='modifyBasePower'?'주사위 합과 카드 고정값 기준':e.kind==='finalPower'||e.kind==='modifyFinalPower'?'정신력과 다른 위력 보정을 적용한 결과 기준':ratio?.[3]?'고정 피해 보정을 적용한 뒤, 보호막 적용 전 피해 기준':ratio?.[2] ? ratio[2]+' 기준' :'주사위와 고정 보정을 합친 판정 위력 기준';
+    amount.setCustomValidity(canSign&&!unitCap&&amount.value==='0'?'0이 아닌 수치를 입력하세요.':'');
     tag.hidden=tagControl.disabled=!taggedEffects.includes(e.kind);
     conditionStack.hidden=conditionStackControl.disabled=e.condition!=='stack';
     tagHelp.textContent=basicStacks[e.tag]?basicStackInfo(basicStacks[e.tag]).join(" · "):conceptStacks[e.tag]?.description||'';
+    gainFields.hidden=gainFields.disabled=!Object.hasOwn(keywordGainConditions,e.condition);
+    gainTagField.hidden=gainTag.disabled=gainMode.value!=='specific';
+    gainNameField.hidden=gainName.disabled=gainRecipient.value!=='named';
     threshold.style.display=e.condition&&!flagConditions.includes(e.condition)?'':'none';
     axisFields.hidden=all;
     ratioStackField.hidden=ratioStackTag.disabled=ratioBasis.disabled||!Object.hasOwn(stackRatioBases,ratioBasis.value);
@@ -1469,7 +2047,7 @@ function effectRow(row,refresh,scoped,passive,stack,mindKind){
       ratioOptions.hidden=basisTag.disabled=!percent||all;
     }
     if(x.amountPart&&!dualAxes){
-      x.amountPart.hidden=all;
+      x.amountPart.hidden=all||discardAll;
       const isPercent=mode.value==='percent'||['percent','healPercent','healMissing','healCut','hitLeech'].includes(e.kind);
       x.amountPart.dataset.unit=isPercent?'percent':'fixed';
       x.amountPart.firstElementChild.textContent=isPercent?'비율값 파츠':'고정값 파츠';
@@ -1516,10 +2094,12 @@ function effectRow(row,refresh,scoped,passive,stack,mindKind){
     x.amountPart=partNode;
   }
   fields.append(input('kind',row.kind,'hidden'),when,...(x.amountPart?[]:[amount]),
-    zoneFields,damageFilters,grantFilters,part('대상','target',field(leech?'누가 피해를 줄 때?':replace?'조건을 확인할 대상':'누구에게?',to),recipientFields,...Object.values(recipientScans)),
+    zoneFields,damageFilters,grantFilters,part('대상','target',field(row.kind==='transferCards'?'누구에게서 가져올까요?':leech?'누가 피해를 줄 때?':replace?'조건을 확인할 대상':'누구에게?',to),recipientDistanceOrigin,recipientRangeField,recipientDistance,recipientDistanceFaction,recipientCount,recipientFields,...Object.values(recipientScans)),
     ...(row.kind==='stack'?[part('중첩 부여','effect',tag)]:[]),
-    part('효과 옵션','effect',...attackRuleFields,...incomingFields,...cardSelectionFields,...replacementFields,...actionValueFields,...replayHitFields,...consumeFields,...(row.kind==='giveCard'?[giveField]:[]),
+    part('효과 옵션','effect',...musicFields,...unitOptions,...attackRuleFields,...powerOptions,...incomingFields,...cardSelectionFields,...replacementFields,...actionValueFields,...replayHitFields,...consumeFields,...(row.kind==='giveCard'?[giveField]:[]),
       ...(dualAxes&&stackGrantEffects.includes(row.kind)?[input('stackPower',row.stackPower??'','hidden')]:[]),...capFields,...ampFields,...shieldFields,...leechFields,...duration,...keywordTriggerFields,...mindDiscountFields,...(adjustmentFields?[adjustmentFields]:settings),...moveFields,...saveDamageFields,durationPolicyField,durationCapField,...stackScale,reactionField,...(row.kind==='stack'?[]:[tag]),fixedField),
+    part('적용 시점','repeat-options',field('효과가 예약된 뒤 언제 적용할까요?',delayWhen),delayRounds,delayAnchor),
+    part('지속 반복','repeat-options',field('추가로 반복할 이벤트',repeatWhen),repeatFields),
     field('효과 플레이버 텍스트',area('flavor',row.flavor||'',180),'full'),
     ...(attackRule?[]:[part('대가와 발동 제한','limit',field('발동 제한',limit),limitCountField,limitGroupField,scaleField,scaleModeField,scaleAmountField,scaleBasisField)]));
   if(state.manager){
@@ -1527,7 +2107,7 @@ function effectRow(row,refresh,scoped,passive,stack,mindKind){
     secret.checked=row.gmOnly===true;
     fields.append(field('GM 전용 효과',secret,'inline'),field('참가자에게 보일 힌트',input('publicHint',row.publicHint||'','text',{maxlength:120})));
   }
-  if(!attackRule)fields.append(part('효과 자체 조건','condition',field('어떤 조건에서?',condition),conditionCardField,conditionStack,threshold,diceHelp,...Object.values(scanEditors)));
+  if(!attackRule)fields.append(part('효과 자체 조건','condition',field('어떤 조건에서?',condition),conditionCardField,conditionStack,gainFields,threshold,distanceCondition,diceHelp,...Object.values(scanEditors)));
   x.append(title,fields);
   x.addEventListener('input',show);
   x.addEventListener('change',show);
@@ -1635,28 +2215,17 @@ function rangeEditor(card,changed,{origin='시전자',prefix='range',label='사�
   update();
   return {node,value,range};
 }
-function placeAnchoredPopup(popup,trigger,boundary){
-  const viewport=window.visualViewport;
-  const margin=8,gap=6;
-  let left=(viewport?.offsetLeft??0)+margin;
-  let top=(viewport?.offsetTop??0)+margin;
-  let right=left+(viewport?.width??innerWidth)-2*margin;
-  let bottom=top+(viewport?.height??innerHeight)-2*margin;
-  if(boundary){
-    const rect=boundary.getBoundingClientRect();
-    left=Math.max(left,rect.left+boundary.clientLeft+margin);
-    top=Math.max(top,rect.top+boundary.clientTop+margin);
-    right=Math.min(right,rect.left+boundary.clientLeft+boundary.clientWidth-margin);
-    bottom=Math.min(bottom,rect.top+boundary.clientTop+boundary.clientHeight-margin);
-  }
-  popup.style.maxWidth=Math.max(0,right-left)+'px';
-  popup.style.maxHeight=Math.max(0,bottom-top)+'px';
-  const anchor=trigger.getBoundingClientRect();
-  const {offsetWidth:width,offsetHeight:height}=popup;
-  const above=anchor.top-gap-height, below=anchor.bottom+gap;
-  const preferredTop=above>=top||below+height>bottom&&anchor.top-top>=bottom-anchor.bottom?above:below;
-  popup.style.left=Math.max(left,Math.min(anchor.left,right-width))+'px';
-  popup.style.top=Math.max(top,Math.min(preferredTop,bottom-height))+'px';
+function placeAnchoredPopup(popup,trigger){
+  const visual=window.visualViewport;
+  const viewport={left:visual?.offsetLeft??0,top:visual?.offsetTop??0,
+    width:visual?.width??document.documentElement.clientWidth,height:visual?.height??document.documentElement.clientHeight};
+  const margin=Math.min(8,viewport.width/2,viewport.height/2);
+  popup.style.maxWidth=(viewport.width-2*margin)+'px';
+  popup.style.maxHeight=(viewport.height-2*margin)+'px';
+  const {width,height}=popup.getBoundingClientRect();
+  const position=positionKeywordHelp(trigger.getBoundingClientRect(),{width,height},viewport);
+  popup.style.left=position.left+'px';
+  popup.style.top=position.top+'px';
 }
 
 const keywordPopupTriggers=new WeakMap();
@@ -1667,7 +2236,7 @@ function updateKeywordPopup(){
     keywordPopupFrame=0;
     const popup=document.querySelector('.card-keyword-help:popover-open');
     const trigger=keywordPopupTriggers.get(popup);
-    if(trigger)placeAnchoredPopup(popup,trigger,popup.closest('dialog'));
+    if(trigger)placeAnchoredPopup(popup,trigger);
   });
 }
 window.addEventListener('scroll',event=>{
@@ -1689,8 +2258,10 @@ function cardKeywordHelp(){
   const header=el('div',undefined,{class:'row'});
   header.append(title,close);
   popup.append(header,description);
+  description.addEventListener('toggle',updateKeywordPopup,true);
   popup.addEventListener('toggle',()=>{
-    if(!popup.matches(':popover-open'))active?.setAttribute('aria-expanded','false');
+    if(popup.matches(':popover-open'))updateKeywordPopup();
+    else active?.setAttribute('aria-expanded','false');
   });
   const keyword=(name,content,kind='effect')=>{
     const trigger=button(name,()=>{
@@ -1706,7 +2277,7 @@ function cardKeywordHelp(){
       description.scrollTop=0;
       if(!popup.matches(':popover-open'))popup.showPopover({source:trigger});
       trigger.setAttribute('aria-expanded','true');
-      placeAnchoredPopup(popup,trigger,popup.closest('dialog'));
+      placeAnchoredPopup(popup,trigger);
     });
     trigger.className='card-keyword '+kind;
     trigger.setAttribute('aria-expanded','false');
@@ -1714,44 +2285,104 @@ function cardKeywordHelp(){
   };
   return {popup,keyword};
 }
+function previewHitSequence(values,label){
+  const line=el('p',undefined,{class:'notice minor forge-hit-sequence'});
+  if(label)line.append(el('span',label+': '));
+  values.forEach((value,index)=>{
+    const entry=el('span',undefined,{class:'forge-hit-entry'});
+    if(index)entry.append(el('span',' | ',{class:'forge-hit-divider','aria-hidden':'true'}));
+    entry.append(value);
+    line.append(entry);
+  });
+  return line;
+}
+
 function renderCardFace(preview,card,ownerStacks){
   const rows=card.effects||[];
-  const {role,target,clash,unstoppable,splash,requiredState,image,notes,cost}=card;
+  const {role,target,clash,unstoppable,splash,requiredState,image,cost}=card;
   const powers=cardHitPowers(card);
+  const customPower=card.hitPowerExpressions?.some(Boolean);
+  const multiHit=powers.length>1;
   preview.dataset.kind=role;
   const art=el('div',undefined,{class:'forge-art'});
   if(image)art.append(el('img',undefined,{src:image,alt:''}));
   else art.append(el('span',role==='overload'?'✹':role==='guard'?'◇':'✦',{'aria-hidden':'true'}));
   const body=el('div',undefined,{class:'forge-face'});
   const strip=el('div',undefined,{class:'forge-strip'});
-  strip.append(el('span',card.concept?'개념물 · '+roles[role]:roles[role]),el('strong',powers.map(power=>power||'—').join(' + ')),
-    el('span',role==='guard'?(clash?'합 가능':'자동 엄호'):role==='counter'?'자동 반격':role==='evade'?'자동 회피':clash?'합 가능':'합 불가'));
+  strip.append(el('span',card.concept?'개념물 · '+roles[role]:roles[role]));
+  if(role!=='defense'){
+    if(multiHit)strip.append(el('strong',powers.length+'타'));
+    else if(!customPower)strip.append(el('strong',powers[0]||'—'));
+  }
+  strip.append(el('span',role==='guard'?(clash?'합 가능':'자동 엄호'):role==='counter'?'자동 반격':role==='evade'?'자동 회피':role==='defense'?'효과 발동':clash?'합 가능':'합 불가'));
   const rangeLabel=role==='guard'?'원호 범위':role==='counter'?'반격 범위':target==='area'?'시전자 기준 광역':
-    target==='tile'||target==='splash'?'주 사거리':target==='self'?'자신':target+'명';
-  body.append(strip,el('h3',card.name||'이름 없는 카드'),note(rangeLabel+' · '+gridCardRangeLabel(card)));
+    target==='tile'||target==='splash'?'주 사거리':'사거리';
+  const countLabel=target==='self'?'자신':gridRandomTarget(card)?'무작위 최대 '+target+'명':target+'명';
+  const rangeText=rangeLabel+': '+gridCardRangeLabel(card);
+  body.append(strip,el('h3',card.name||'이름 없는 카드'),note(
+    rangeLabel==='사거리'?'지정 대상: '+countLabel+' · '+rangeText:rangeText));
   const faction=card.targetFaction||card.targetSide||rows.find(effect=>effect.kind==='attackAllies')?.attackOption;
   if(target!=='self'&&!['guard','counter','evade'].includes(role)&&Object.hasOwn(cardTargetFactions,faction))
-    body.append(note('대상 진영 · '+cardTargetFactions[faction]));
-  if(requiredState&&requiredState!=='any')body.append(note(cardStates[requiredState]));
-  if(splash)body.append(note('보조 사거리 · '+gridCardRangeLabel(splash)));
-  if(card.hitTargets?.some(Boolean)){
-    body.append(note(card.hitTargets.map((mode,index)=>(index+1)+'타 '+hitTargetModes[mode||'all']).join(' · ')));
+    body.append(note('대상 진영: '+cardTargetFactions[faction]));
+  if(requiredState&&requiredState!=='any')body.append(note('사용 상태: '+cardStates[requiredState]));
+  if(splash)body.append(note('보조 사거리: '+gridCardRangeLabel(splash)));
+  if(role!=='defense'&&card.hitTargets?.some(Boolean)){
+    body.append(previewHitSequence(card.hitTargets.map(mode=>hitTargetModes[mode||'all']),'타격 대상'));
   }
-  if(powers.every(power=>parsePower(power)))body.append(note('보정 전 총 위력 '+formatPowerRange(powerBounds(card))));
-  if(powers.length>1)body.append(note(powers.map((power,index)=>(index+1)+'타 '+(power||'—')).join(' · ')));
+  if(role!=='defense'&&!customPower&&powers.every(power=>parsePower(power)))body.append(note('보정 전 총 위력: '+formatPowerRange(powerBounds(card))));
+  if(role!=='defense'&&(customPower||multiHit)){
+    body.append(previewHitSequence(powers.map((power,index)=>{
+      const expression=card.hitPowerExpressions?.[index];
+      return expression?describeValue(expression,{powerBase:power||'—',group:false}):power||'—';
+    }),'타격 위력'));
+  }
+  if(card.autoNearest)body.append(note('가장 가까운 적 하나를 자동 지정'));
+  if(card.stackCost)body.append(note(card.stackCost.tag+' 횟수 '+card.stackCost.count+' 소모'));
+  if(card.stackRequirement)body.append(note(card.stackRequirement.tag+' 횟수 '+card.stackRequirement.count+
+    (card.stackRequirement.max!=null?'~'+card.stackRequirement.max:' 이상')+' 필요'));
+  if(card.cooldown)body.append(note('재사용 대기: '+card.cooldown+'턴'));
   if(card.unredirectable)body.append(note('대상 변경 불가'));
   if(unstoppable)body.append(note('저지불가 · 합 패배 시 최소 위력으로 공격'));
   if(role==='guard')body.append(note(coverHelp+(clash?' 공격 예고에 직접 합을 걸어 이기면 그 공격을 취소해요.':'')));
   if(role==='counter')body.append(note(counterHelp));
   if(role==='evade')body.append(note(evadeHelp));
-  if(!(card.revealHidden||[]).includes('cost')&&(role==='overload'||cost&&card.concept))body.append(note('정신력 −'+cost+(card.concept?' · 부족하면 사용 불가':'')));
+  if(role==='defense')body.append(note('위력 판정 없이 설정한 효과를 발동해요.'));
+  else if(card.baseDamageType==='both')body.append(note('기본 피해: 체력 '+(card.hpDamagePercent??100)+'% · 정신력 '+(card.mindDamagePercent??100)+'%'));
+  else if(card.baseDamageType)body.append(note('기본 피해: '+cardBaseDamageTypes[card.baseDamageType]));
+  if(!(card.revealHidden||[]).includes('cost')&&(role==='overload'||cost&&card.concept))body.append(note('정신력 소모: '+cost+(card.concept?' · 부족하면 사용 불가':'')));
   const {popup,keyword}=cardKeywordHelp();
   if(card.cardTags?.length){
     const tags=el('div',undefined,{class:'row','aria-label':'카드 태그'});
     for(const tag of card.cardTags)tags.append(Object.hasOwn(cardTagRules,tag)?keyword(tag,()=>[cardTagRules[tag]]):el('span',tag,{class:'badge'}));
     body.append(tags);
   }
-  const description=el('div',undefined,{class:'forge-description',tabindex:0,role:'region','aria-label':'카드 설명'});
+  const description=cardDescription(card,ownerStacks,keyword);
+  if(description.childElementCount)body.append(description);
+  const reference=state.conceptCardReference;
+  if(reference){
+    const linked=reference.links.filter(link=>link.from===card.id||link.to===card.id);
+    if(linked.length){
+      const relations=el('div',undefined,{class:'concept-card-relations','aria-label':'연결된 개념물 카드'});
+      for(const link of linked){
+        const forward=link.from===card.id;
+        const related=reference.cards.find(entry=>entry.id===(forward?link.to:link.from));
+        if(!related)continue;
+        const control=button(related.name,()=>{
+          renderCardFace(preview,related,ownerStacks);
+          preview.querySelector('.concept-card-relations button')?.focus({preventScroll:true});
+          preview.dispatchEvent(new Event('cardpreviewchange',{bubbles:true}));
+        });
+        relations.append(note(forward?link.when:'원본 카드'),control);
+      }
+      if(relations.childElementCount)body.append(relations);
+    }
+  }
+  preview.replaceChildren(art,body,popup);
+}
+
+function cardDescription(card,ownerStacks,keyword,compact=false){
+  const {effects:rows=[],notes}=card;
+  const description=el('div',undefined,{class:'forge-description',tabindex:compact?undefined:0,role:'region','aria-label':'카드 설명'});
   const custom=ownerStacks??Object.fromEntries((state.profile?.stackTraits||[]).map(trait=>[trait.name,trait]));
   const definitions=new Map(Object.entries({...encounterKeywordTraits,...basicStacks,...conceptStacks,...blockStackDefaults,...cardBodyKeywordTraits(card.id),...custom,...card.keywordDefinitions,
     ...(card.concept?conceptStacks:{}),'출혈':blockStackDefaults['출혈']}));
@@ -1769,26 +2400,55 @@ function renderCardFace(preview,card,ownerStacks){
     node.append(text.slice(start));
     return node;
   };
-  if(notes)description.append(inline(el('p',undefined,{class:'authored-description'}),notes));
-  if(card.flavor)description.append(inline(flavorText(''),card.flavor));
-  for(const [index,text] of (card.hitFlavors||[]).entries()){
+  if(notes){
+    const authored=el('div',undefined,{class:'card-authored-effects'});
+    let bullets;
+    for(const rawLine of notes.split(/\r?\n/)){
+      const line=rawLine.trim();
+      if(/^[•-]\s/.test(line)){
+        if(!bullets){
+          bullets=el('ul');
+          authored.append(bullets);
+        }
+        bullets.append(inline(el('li'),line.slice(2)));
+      }else{
+        bullets=null;
+        if(line)authored.append(inline(el('p'),line));
+      }
+    }
+    if(authored.childElementCount)description.append(authored);
+  }
+  if(!compact&&card.flavor)description.append(inline(flavorText(''),card.flavor));
+  for(const [index,text] of (compact?[]:card.hitFlavors||[]).entries()){
     if(text)description.append(inline(flavorText(''),(index+1)+'타 · '+text));
   }
   for(const hint of card.publicHints||[])description.append(inline(note(''),hint));
   if(card.revealHidden?.includes('effects'))description.append(note('효과는 관찰이 쌓이면 열립니다.'));
+  const relatedCards=state.conceptCardReference?.cards||[];
   description.append(...effectDetails(rows,{
-    renderHeading:label=>inline(el('strong'),label),
+    cards:relatedCards,
+    renderHeading:label=>inline(el('span'),label),
     render:effect=>{
       const line=el('li',undefined,{class:'forge-effect'});
-      const name=effects[effect.kind]||(effect.publicLabel?'고유 효과':effect.kind);
+      const name=effects[effect.kind]||effect.blockLabel||(effect.publicLabel?'고유 효과':effect.kind);
       const help=explainCardEffect(effect);
-      line.append(help?keyword(name,()=>[help]):el('span',name),inline(el('span'),effectSentence(effect)));
-      if(effect.flavor)line.append(inline(flavorText(''),effect.flavor));
+      const title=help?keyword(name,()=>[help]):el('strong',name);
+      title.classList.add('forge-effect-name');
+      const clauses=splitEffectClauses(effectSentence(effect,relatedCards));
+      line.append(title,inline(el('span',undefined,{class:'forge-effect-main'}),clauses.slice(0,2).join(' · ')));
+      if(clauses.length>2){
+        const parameters=el('ul',undefined,{class:'forge-effect-parameters'});
+        parameters.append(...clauses.slice(2).map(clause=>inline(el('li'),clause)));
+        line.append(parameters);
+      }
+      if(!compact&&effect.flavor)line.append(inline(flavorText(''),effect.flavor));
       return line;
     }
   }));
-  if(description.childElementCount)body.append(description);
-  preview.replaceChildren(art,body,popup);
+  if(compact){
+    for(const detail of description.querySelectorAll('details'))detail.open=true;
+  }
+  return description;
 }
 
 function libraryPreview(){
@@ -1798,6 +2458,10 @@ function libraryPreview(){
   const face=el('article',undefined,{class:'forge-preview'});
   popup.append(close,face);
   let current,locked=false,hideTimer;
+  const layout=attachCardPreviewResize(popup,{mode:'side',onResizeStart:()=>{
+    locked=true;
+    clearTimeout(hideTimer);
+  }});
   const isOpen=()=>popup.matches(':popover-open');
   function dismiss(restoreFocus=false){
     clearTimeout(hideTimer);
@@ -1812,17 +2476,7 @@ function libraryPreview(){
     renderCardFace(face,card,ownerStacks);
     if(!isOpen())popup.showPopover();
     control.setAttribute('aria-expanded','true');
-    const rect=control.getBoundingClientRect();
-    const {offsetWidth:width,offsetHeight:height}=popup;
-    const margin=8;
-    if(matchMedia('(max-width: 690px)').matches){
-      popup.style.left=(innerWidth-width)/2+'px';
-      popup.style.top=Math.max(margin,(innerHeight-height)/2)+'px';
-      return;
-    }
-    const left=rect.left>=width+margin*2?rect.left-width-6:rect.right+6;
-    popup.style.left=Math.max(margin,Math.min(left,innerWidth-width-margin))+'px';
-    popup.style.top=Math.max(margin,Math.min(rect.top,innerHeight-height-margin))+'px';
+    layout.show(control);
   }
   function scheduleHide(){
     if(!locked&&isOpen())hideTimer=setTimeout(()=>dismiss(),180);
@@ -2004,8 +2658,9 @@ function characterFileControls(kind,locked,empty=false){
         else if(draft===text)characterJsonDrafts.delete(kind);
       }
     }catch(err){
-      authoringReports.set(kind,{rows:jsonDiagnosticLines(source,err.importDiagnostics||[]),text:source,
-        error:err instanceof SyntaxError?jsonSyntaxMessage(source,err):err.message});
+      const message=err instanceof SyntaxError?jsonSyntaxMessage(source,err):err.message;
+      authoringReports.set(kind,{rows:jsonDiagnosticLines(source,err.importDiagnostics||[]),text:source,error:message});
+      showSaveStatus('error','가져오기 실패 · '+message);
     }
     refresh();
   };
@@ -2036,7 +2691,7 @@ function cardLibraryFilter(entries){
       text:[card.name,card.notes,card.flavor,...(card.cardTags||[]),...(card.hitFlavors||[]),...rows.map(effect=>effect.flavor),card.concept?'개념물 개념구':'',...stacks,...[...kinds].map(kind=>effects[kind])].join(' ').normalize('NFKC').toLocaleLowerCase()};
   });
   const controls=[];
-  const search=input(undefined,values.search||'','search',{placeholder:'카드 이름, 설명, 중첩, 효과 검색'});
+  const search=input(undefined,values.search||'','search',{placeholder:'카드 이름, 태그, 설명, 중첩, 효과 검색'});
   const result=el('output','',{class:'minor','aria-live':'polite'});
   const root=el('div',undefined,{class:'stack card-library-search'});
   const advanced=el('details',undefined,{class:'card-library-filters'});
@@ -2055,6 +2710,7 @@ function cardLibraryFilter(entries){
       const matchesDice=dice===null&&faces===null&&offset===null||powers.some(power=>power?.count&&
         (dice===null||power.count===dice)&&(faces===null||power.sides===faces)&&(offset===null||power.bonus===offset));
       const match=terms.every(term=>text.includes(term))&&(!values.hits||powers.length===Number(values.hits))&&
+        (!values.cardTag||card.cardTags?.includes(values.cardTag))&&
         (!values.category||(values.category==='concept')===!!card.concept)&&
         (!values.role||card.role===values.role)&&matchesPower&&matchesDice&&
         (base===null||powers.every(Boolean)&&powers.reduce((sum,power)=>sum+power.bonus,0)===base)&&
@@ -2115,7 +2771,11 @@ function cardLibraryFilter(entries){
   advanced.append(el('summary','상세 필터'),grid,
     note('총 위력은 전투 보정 전 범위와 겹치는 카드를 찾아요. 기본 고정 위력은 모든 타격의 고정값과 주사위 뒤 증감값을 더한 값이에요.'),
     tags('중첩 태그',opts(stackNames),stackTags),tags('효과 태그',effectOptions,effectTags));
-  root.append(field('카드 검색',bind('search',search)),advanced,
+  const cardTags=[...new Set(index.flatMap(({card})=>card.cardTags||[]))].sort((a,b)=>a.localeCompare(b,'ko'));
+  const tagOptions=[['','전체'],...opts(cardTags)];
+  if(values.cardTag&&!cardTags.includes(values.cardTag))delete values.cardTag;
+  root.append(field('카드 검색',bind('search',search)),
+    field('카드 태그',bind('cardTag',select(undefined,tagOptions,values.cardTag||''))),advanced,
     el('div',undefined,{class:'row card-filter-status'}));
   root.lastChild.append(result,button('검색·필터 초기화',()=>{
     for(const [key,control] of controls){delete values[key];control.value='';}
@@ -2128,6 +2788,20 @@ function cardLibraryFilter(entries){
 function cards(){
   const p=state.profile, c=p.cards.find(x=>x.id===edit)||{};
   const role=select('role',Object.entries(roles),c.role||'normal');
+  const baseDamageType=select('baseDamageType',Object.entries(cardBaseDamageTypes),c.baseDamageType||'hp');
+  const hpDamagePercent=input('hpDamagePercent',c.hpDamagePercent??100,'number',{min:0,max:100,required:true});
+  const mindDamagePercent=input('mindDamagePercent',c.mindDamagePercent??100,'number',{min:0,max:100,required:true});
+  const damageRatios=el('fieldset',undefined,{class:'stack card-damage-ratios'});
+  damageRatios.append(field('체력 피해 비율 (%)',hpDamagePercent),field('정신력 피해 비율 (%)',mindDamagePercent),
+    note('각 비율은 타격의 판정 위력에 따로 적용돼요.'));
+  const damageTypeField=field('기본 피해 유형',baseDamageType);
+  const cardTypeFields=el('div',undefined,{class:'stack'});
+  cardTypeFields.append(field('카드 유형',role),damageTypeField,damageRatios);
+  let clashPreference=c.clash??true;
+  const clashControl=input('clash','1','checkbox',{checked:clashPreference});
+  const clashField=field('합 가능',clashControl,'inline');
+  clashControl.addEventListener('change',()=>{clashPreference=clashControl.checked;});
+  const hitEditor=el('fieldset',undefined,{class:'stack full'});
   const hitList=el('div',undefined,{class:'stack full'});
   const hits=[];
   let nextHitId=0;
@@ -2151,7 +2825,7 @@ function cards(){
     });
     addHit.disabled=hits.length>=maxCardHits;
   };
-  function addHitRow(formula,effects=[],targetMode='',text=''){
+  function addHitRow(formula,effects=[],targetMode='',text='',expression=null){
     const id='hit-power-'+(++nextHitId);
     const node=el('fieldset',undefined,{class:'hit-editor stack'});
     const legend=el('legend');
@@ -2174,6 +2848,67 @@ function cards(){
     power.addEventListener('change',update);
     update();
     const workspace=effectWorkspace(effects,{scoped:true,role,onChange:changed});
+    const powerBlocks=el('details',undefined,{class:'hit-workspace full'});
+    const powerSummary=el('summary','위력 계산 블록');
+    const powerSlot=el('div',undefined,{class:'stack'});
+    const baseBlock=el('fieldset',undefined,{class:'block-reporter'});
+    baseBlock.append(el('legend','기본 위력 파츠'));
+    const baseKind=select(undefined,[['dice','주사위'],['fixed','고정 위력']],'dice');
+    const diceCount=input(undefined,'1','number',{min:1,max:12,step:1});
+    const diceSides=input(undefined,'6','number',{min:2,max:100,step:1});
+    const diceBonus=input(undefined,'0','number',{min:-999,max:999,step:1});
+    const fixedValue=input(undefined,'0','number',{min:0,max:999,step:1});
+    const diceFields=el('div',undefined,{class:'row'});
+    diceFields.append(field('주사위 개수',diceCount),field('면 수',diceSides),field('고정 보정',diceBonus));
+    const fixedField=field('고정 위력',fixedValue);
+    baseBlock.append(field('기본 위력 종류',baseKind),diceFields,fixedField);
+    const syncBaseBlock=()=>{
+      if(!expression)return;
+      const parsed=parsePower(power.value);
+      if(!parsed)return;
+      baseKind.value=parsed.count?'dice':'fixed';
+      if(parsed.count){
+        diceCount.value=parsed.count;diceSides.value=parsed.sides;diceBonus.value=parsed.bonus;
+      }else fixedValue.value=parsed.bonus;
+      for(const control of [diceCount,diceSides,diceBonus])control.disabled=!parsed.count;
+      diceFields.hidden=!parsed.count;
+      fixedField.hidden=Boolean(parsed.count);
+      fixedValue.disabled=Boolean(parsed.count);
+    };
+    const applyBaseBlock=()=>{
+      if(baseKind.value==='fixed'){
+        if(!fixedValue.value||!fixedValue.validity.valid)return;
+        power.value=fixedValue.value;
+      }else{
+        if([diceCount,diceSides,diceBonus].some(control=>!control.value||!control.validity.valid))return;
+        const bonus=Number(diceBonus.value);
+        power.value=diceCount.value+'d'+diceSides.value+(bonus>0?'+'+bonus:bonus<0?String(bonus):'');
+      }
+      update();
+      syncBaseBlock();
+      changed();
+    };
+    for(const control of [baseKind,diceCount,diceSides,diceBonus,fixedValue])control.addEventListener('change',applyBaseBlock);
+    power.addEventListener('input',syncBaseBlock);
+    syncBaseBlock();
+    const powerEnabled=input(undefined,'1','checkbox');
+    powerEnabled.checked=Boolean(expression);
+    powerBlocks.open=powerEnabled.checked;
+    const refreshPower=()=>{
+      powerSlot.replaceChildren();
+      baseBlock.hidden=!expression;
+      for(const control of [baseKind,diceCount,diceSides,diceBonus,fixedValue])control.disabled=!expression;
+      if(!expression)return;
+      syncBaseBlock();
+      powerSlot.append(workspace.powerEditor(expression,value=>{expression=value;}));
+    };
+    powerEnabled.onchange=()=>{
+      expression=powerEnabled.checked?{type:'math',op:'add',terms:[{type:'powerBase'},{type:'powerCoefficient',stat:'strength',rate:50}]}:null;
+      refreshPower();
+      changed();
+    };
+    powerBlocks.append(powerSummary,field('이 타격에 위력 계산식 사용',powerEnabled,'inline'),baseBlock,powerSlot);
+    refreshPower();
     const effectRows=el('details',undefined,{class:'hit-workspace full'});
     effectRows.open=effects.length>0;
     effectRows.append(el('summary','이 타격의 스크립트'),workspace.node);
@@ -2201,9 +2936,9 @@ function cards(){
       changed();
     });
     const flavor=area(undefined,text,180);
-    const hit={node,legend,label,power,flavor,targetModeControl,targetModeField,up,down,remove,workspace};
+    const hit={node,legend,label,power,flavor,targetModeControl,targetModeField,up,down,remove,workspace,expression:()=>expression};
     actions.append(up,down,remove);
-    node.append(legend,actions,label,targetModeField,field('타격 플레이버 텍스트',flavor),effectRows);
+    node.append(legend,actions,label,powerBlocks,targetModeField,field('타격 플레이버 텍스트',flavor),effectRows);
     hits.push(hit);
     hitList.append(node);
     return hit;
@@ -2215,20 +2950,23 @@ function cards(){
     hit.power.focus();
     changed();
   });
-  cardHitPowers(c).forEach((formula,index)=>addHitRow(formula??'2d+5',(c.effects||[]).filter(effect=>effect.hitIndex===index+1),c.hitTargets?.[index],c.hitFlavors?.[index]));
+  cardHitPowers(c).forEach((formula,index)=>addHitRow(formula??'2d+5',(c.effects||[]).filter(effect=>effect.hitIndex===index+1),c.hitTargets?.[index],c.hitFlavors?.[index],c.hitPowerExpressions?.[index]));
   syncHits();
   const rangeForm=rangeEditor(c,changed,{label:'주 사거리 · 시전자 기준',shapeLabel:'주 사거리 모양'});
   const splashForm=rangeEditor(c.splash||{range:'1'},changed,{
     origin:'지정한 광역 중심',prefix:'splashRange',label:'보조 사거리 · 지정 위치 기준',shapeLabel:'보조 사거리 모양'
   });
   const splashEnabled=input('splashEnabled','1','checkbox');
+  const targetCount=input('targetCount',typeof c.target==='number'?c.target:1,'number',{min:1,max:gridSize,step:1,required:true});
+  const targetCountField=field('최대 대상 인원',targetCount,'full');
+  const targetValue=choice=>['custom','random'].includes(choice)?Number(targetCount.value):/^\d+$/.test(choice)?Number(choice):choice;
   const targetFaction=select('targetFaction',[['','효과 블록 설정 따르기'],...Object.entries(cardTargetFactions)],c.targetFaction||'');
   const splashSettings=el('fieldset',undefined,{class:'stack'});
   splashSettings.append(splashForm.node);
   const splashGuide=note('');
   const ranges=el('section',undefined,{class:'stack full'});
   ranges.append(rangeForm.node,el('h3','보조 사거리'),field('보조 사거리 사용',splashEnabled,'inline'),
-    field('대상 진영',targetFaction),note('직접 고른 진영은 카드와 광역 범위에 적용되며, 아군 공격 대상 설정 블록보다 우선해요.'),splashGuide,splashSettings);
+    splashGuide,splashSettings);
   const isSplashTarget=value=>['splash','tile'].includes(value);
   let previousTarget='1';
   const makeCard=formFor('card',async(form,data)=>{
@@ -2246,16 +2984,48 @@ function cards(){
     }
     const image=await imageData(data.get('image'));
     const splash=isSplashTarget(chosen)?{range:splashForm.range.value,rangeShape:splashForm.value()}:undefined;
-    return {card:{id:c.id,name:data.get('name'),cardTags:parseCardTags(data.get('cardTags')),gmOnly:data.has('gmOnly'),publicName:data.get('publicName'),publicHint:data.get('publicHint'),hitPowers,hitTargets,hitFlavors:hits.map(hit=>hit.flavor.value),flavor:data.get('flavor'),target:['guard','counter','evade'].includes(role.value)?'self':/^\d$/.test(chosen)?Number(chosen):chosen,targetFaction:data.get('targetFaction'),range:rangeForm.range.value,rangeShape:rangeForm.value(),splash,clash:data.has('clash'),unstoppable:data.has('unstoppable'),unredirectable:data.has('unredirectable'),role:data.get('role'),requiredState:data.get('requiredState'),cost:Number(data.get('cost')),notes:data.get('notes'),effects,image:image||(!data.has('clearImage')?c.image:'')}};
+    return {card:{id:c.id,name:data.get('name'),cardTags:parseCardTags(data.get('cardTags')),gmOnly:data.has('gmOnly'),publicName:data.get('publicName'),publicHint:data.get('publicHint'),hitPowers,hitTargets,hitFlavors:hits.map(hit=>hit.flavor.value),flavor:data.get('flavor'),target:['guard','counter','evade'].includes(role.value)?'self':targetValue(chosen),randomTarget:chosen==='random'&&!['guard','counter','evade'].includes(role.value),targetFaction:data.get('targetFaction'),
+      baseDamageType:data.get('baseDamageType')||undefined,
+      ...(data.get('baseDamageType')==='both'?{hpDamagePercent:Number(data.get('hpDamagePercent')),mindDamagePercent:Number(data.get('mindDamagePercent'))}:{}),
+      stackCost:data.get('stackCostTag')?{tag:data.get('stackCostTag'),count:Number(data.get('stackCostCount'))}:undefined,
+      stackRequirement:data.get('stackRequirementTag')?{tag:data.get('stackRequirementTag'),count:Number(data.get('stackRequirementCount')),
+        max:data.get('stackRequirementMax')?Number(data.get('stackRequirementMax')):undefined}:undefined,
+      autoNearest:data.has('autoNearest'),cooldown:Number(data.get('cooldown')),cooldownGroup:data.get('cooldownGroup'),range:rangeForm.range.value,rangeShape:rangeForm.value(),splash,clash:!clashControl.disabled&&clashControl.checked,unstoppable:data.has('unstoppable'),unredirectable:data.has('unredirectable'),role:data.get('role'),requiredState:data.get('requiredState'),cost:Number(data.get('cost')),notes:data.get('notes'),effects,image:image||(!data.has('clearImage')?c.image:'')}};
   });
   const costInput=input('cost',c.role==='overload'?(c.cost??defaultOverloadCost):defaultOverloadCost,'number',{min:0,max:maxOverloadCost,step:1,required:true});
   const cost=field('혹사 정신력 소모',costInput);
+  const stackCostTag=stackSelect(c.stackCost?.tag||'',undefined,'stackCostTag');
+  const stackRequirementTag=stackSelect(c.stackRequirement?.tag||'',undefined,'stackRequirementTag');
+  for(const control of [stackCostTag,stackRequirementTag])control.required=false;
+  const cardUseSettings=el('details',undefined,{class:'full'});
+  cardUseSettings.append(el('summary','중첩 사용 조건과 재사용 대기'),
+    searchableSelect('소모할 중첩',stackCostTag),
+    field('소모 횟수',input('stackCostCount',c.stackCost?.count??1,'number',{min:1,max:maxStatusStacks})),
+    searchableSelect('사용에 필요한 중첩',stackRequirementTag),
+    field('최소 보유 횟수',input('stackRequirementCount',c.stackRequirement?.count??1,'number',{min:0,max:maxStatusStacks})),
+    field('최대 보유 횟수',input('stackRequirementMax',c.stackRequirement?.max??'','number',{min:0,max:maxStatusStacks})),
+    field('재사용 대기 턴',input('cooldown',c.cooldown??0,'number',{min:0,max:20})),
+    field('대기 시간을 공유할 이름',input('cooldownGroup',c.cooldownGroup||'','text',{maxlength:36})));
+
+  function syncDamageType(){
+    damageTypeField.hidden=baseDamageType.disabled=role.value==='defense';
+    damageRatios.hidden=damageRatios.disabled=baseDamageType.disabled||baseDamageType.value!=='both';
+  }
   const sync=()=>{
     cost.hidden=costInput.disabled=role.value!=='overload';
+    hitEditor.hidden=hitEditor.disabled=role.value==='defense';
+    syncDamageType();
     const form=makeCard.elements;
     form.target.disabled=['guard','counter','evade'].includes(role.value);
     targetFaction.disabled=form.target.disabled||form.target.value==='self';
-    form.clash.disabled=['counter','evade'].includes(role.value)||!form.target.disabled&&form.target.value==='tile';
+    targetCountField.hidden=targetCount.disabled=form.target.disabled||!['custom','random'].includes(form.target.value);
+    autoNearest.hidden=form.autoNearest.disabled=form.target.disabled||form.target.value!=='area';
+    const clashUnavailable=['counter','evade','defense'].includes(role.value)?'이 카드 유형은 합을 걸 수 없어요.':
+      !form.target.disabled&&form.target.value==='tile'?'타일을 지정하는 카드는 합을 걸 수 없어요.':
+      !form.target.disabled&&form.target.value==='random'?'무작위 대상 카드는 직접 합을 걸 수 없어요.':'';
+    clashControl.disabled=!!clashUnavailable;
+    clashControl.checked=!clashUnavailable&&clashPreference;
+    clashField.title=clashUnavailable;
     splashEnabled.disabled=form.target.disabled;
     splashEnabled.checked=!form.target.disabled&&isSplashTarget(form.target.value);
     splashSettings.disabled=!splashEnabled.checked;
@@ -2266,8 +3036,9 @@ function cards(){
       hit.targetModeField.hidden=hit.targetModeControl.disabled=form.target.disabled||form.target.value==='self';
     }
     for(const control of [form.target,form.clash,form.unstoppable])control.parentElement.hidden=['counter','evade'].includes(role.value);
-    form.unstoppable.disabled=['guard','assist','counter','evade'].includes(role.value)||form.target.value==='self'||form.target.value==='tile';
+    form.unstoppable.disabled=['guard','assist','counter','evade','defense'].includes(role.value)||form.target.value==='self'||form.target.value==='tile';
   };
+  baseDamageType.addEventListener('change',syncDamageType);
   role.onchange=()=>{
     sync();
     for(const ws of [workspace,...hits.map(hit=>hit.workspace)])ws.refreshTools();
@@ -2278,11 +3049,19 @@ function cards(){
     else if(!isSplashTarget(target.value))target.value='splash';
     sync();
   };
+  const targetFields=el('div',undefined,{class:'card-target-fields full'});
+  targetFields.append(field('대상',select('target',[[1,'1명'],[2,'최대 2명'],[3,'최대 3명'],[4,'최대 4명'],['custom','인원 직접 입력'],['random','무작위 대상'],['area','시전자 기준 광역'],['splash','대상 또는 타일 지정 광역'],['tile','타일 지정 광역'],['self','자신']],c.randomTarget?'random':typeof c.target==='number'&&c.target>4?'custom':c.target||1)),field('대상 진영',targetFaction),targetCountField);
+  const autoNearest=field('광역 대신 가장 가까운 적 하나 자동 지정',input('autoNearest','1','checkbox',{checked:!!c.autoNearest}),'inline full');
+  const factionHelp=note('직접 고른 진영은 카드와 광역 범위에 적용되며, 아군 공격 대상 설정 블록보다 우선해요.');
+  factionHelp.classList.add('full');
   makeCard.append(field('카드명',input('name',c.name,'text',{required:true,maxlength:36})),
-    field('카드 태그',input('cardTags',(c.cardTags||[]).join(', '),'text',{maxlength:300,placeholder:'쉼표로 구분 · 소멸, 하루살이, 사용자 태그'})),
-    field('대상',select('target',[[1,'1명'],[2,'최대 2명'],[3,'최대 3명'],[4,'최대 4명'],['area','시전자 기준 광역'],['splash','대상 또는 타일 지정 광역'],['tile','타일 지정 광역'],['self','자신']],c.target||1)),
+    field('카드 태그',input('cardTags',(c.cardTags||[]).join(', '),'text',{maxlength:300,placeholder:'쉼표로 구분 · 소멸, 하루살이, 휘발, 사용자 태그'})),
+    targetFields,
+    factionHelp,
+    autoNearest,
+    cardUseSettings,
     ranges,
-    field('카드 유형',role),field('사용 가능 상태',select('requiredState',Object.entries(cardStates),c.requiredState||'any')),cost,field('합 가능',input('clash','1','checkbox',{checked:c.clash??true}),'inline'),
+    cardTypeFields,field('사용 가능 상태',select('requiredState',Object.entries(cardStates),c.requiredState||'any')),cost,clashField,
     field('대상 변경 불가',input('unredirectable','1','checkbox',{checked:!!c.unredirectable}),'inline'),
     field('저지불가',input('unstoppable','1','checkbox',{checked:!!c.unstoppable,'aria-describedby':'unstoppable-guide'}),'inline'),
     el('p','합에서 패배해도 전투를 계속할 수 있으면 최소 위력으로 공격해요.',{id:'unstoppable-guide',class:'notice minor full'}),
@@ -2310,11 +3089,12 @@ function cards(){
     const rangeShape=shape();
     const modes=hits.map(hit=>hit.targetModeControl.disabled?'':hit.targetModeControl.value);
     renderCardFace(live,{
-      name:form.name.value,role:form.role.value,target:form.target.value,targetFaction:targetFaction.disabled?'':targetFaction.value,
+      baseDamageType:baseDamageType.value,hpDamagePercent:Number(hpDamagePercent.value),mindDamagePercent:Number(mindDamagePercent.value),
+      name:form.name.value,role:form.role.value,target:form.target.disabled?'self':targetValue(form.target.value),randomTarget:!form.target.disabled&&form.target.value==='random',targetFaction:targetFaction.disabled?'':targetFaction.value,
       cardTags:parseCardTags(form.cardTags.value),
-      range:range.value,rangeShape,hitPowers:powers(),hitTargets:modes,hitFlavors:hits.map(hit=>hit.flavor.value),flavor:form.flavor.value,
+      range:range.value,rangeShape,hitPowers:powers(),hitPowerExpressions:hits.map(hit=>hit.expression()),hitTargets:modes,hitFlavors:hits.map(hit=>hit.flavor.value),flavor:form.flavor.value,
       splash:splashSettings.disabled?undefined:{range:splashForm.range.value,rangeShape:splashForm.value()},
-      clash:!form.clash.disabled&&form.clash.checked,unstoppable:!form.unstoppable.disabled&&form.unstoppable.checked,unredirectable:form.unredirectable.checked,
+      clash:!clashControl.disabled&&clashControl.checked,unstoppable:!form.unstoppable.disabled&&form.unstoppable.checked,unredirectable:form.unredirectable.checked,
       requiredState:form.requiredState.value,cost:role.value==='overload'?Number(form.cost.value):0,
       image:form.clearImage?.checked?'':artwork,effects:allEffects(),notes:form.notes.value
     });
@@ -2332,7 +3112,6 @@ function cards(){
   globalEditor.append(el('h3','카드 스크립트'),
     note('이벤트 아래에 효과와 제어 블록을 끼워 넣으세요. 모바일에서는 연결 칸을 누른 뒤 도구함의 블록을 누르면 돼요.'),
     note('턴 시작 시는 새 라운드의 행동을 고르기 전에 발동해요. 전투 시작 시는 행동 확정이 끝나고 라운드 진행을 눌렀을 때, 이동과 공격 전에 발동해요.'),workspace.node);
-  const hitEditor=el('section',undefined,{class:'stack full'});
   hitEditor.append(el('h3','타격'),el('p','각 타격의 위력을 더해 합을 판정해요. 2d+5는 6면체 주사위 2개에 5를 더한다는 뜻이에요.',{id:'power-formula-guide',class:'notice minor'}),hitList,addHit);
   const saveCard=submit(c.id?'변경한 카드 저장':'카드 완성');
   const saveError=el('p','',{class:'error full',role:'alert',hidden:true});
@@ -2370,21 +3149,27 @@ function cards(){
   const selected=new Map();
   for(const id of shop?.draft||p.deck)selected.set(id,(selected.get(id)||0)+1);
   const count=el('output','',{class:'deck-count','aria-live':'polite'});
+  const auxiliaryCount=el('output','',{class:'deck-count','aria-live':'polite'});
   const saveDeck=submit(shop?.locked?'덱 저장 및 GM 승인 요청':'덱 저장');
   const quantities=[];
   const clearDeck=button('덱 선택 전체 취소',()=>{
-    for(const quantity of quantities)quantity.value='0';
+    for(const {control} of quantities)control.value='0';
     draftDirty=true;
     update();
   });
   const update=()=>{
-    const total=quantities.reduce((sum,control)=>sum+Number(control.value),0);
-    count.textContent=total+' / '+deckSize+'장';
+    let total=0, auxiliary=0;
+    for(const {control,usesAuxiliaryHand} of quantities){
+      if(usesAuxiliaryHand)auxiliary+=Number(control.value);
+      else total+=Number(control.value);
+    }
+    count.textContent='일반 덱 '+total+' / '+deckSize+'장';
+    auxiliaryCount.textContent='보조 패 '+auxiliary+'장';
     saveDeck.disabled=total!==deckSize||!!(shop?.locked&&(!shop.ready||!shop.permits));
-    clearDeck.disabled=total===0;
+    clearDeck.disabled=total+auxiliary===0;
   };
   deck.append(el('div',undefined,{class:'row deck-summary'}));
-  deck.firstChild.append(count,note('카드 한 종류당 최대 '+deckCopyLimit+'장'),clearDeck);
+  deck.firstChild.append(count,auxiliaryCount,note('카드 한 종류당 최대 '+deckCopyLimit+'장'),clearDeck);
   const cataloguePreview=libraryPreview();
   const ownedList=cardList('보관함 카드 목록',cataloguePreview);
   if(shop?.locked)deck.append(note(
@@ -2395,14 +3180,16 @@ function cards(){
   const shares=state.sharedCards||[];
   const libraryEntries=[];
   for(const card of [...state.defaults,...p.cards]){
+    if(card.generated||card.temporary)continue;
+    const usesAuxiliaryHand=cardUsesAuxiliaryHand(card);
     const line=el('div',undefined,{class:'deck-row'});
     const stateLabel=card.requiredState&&card.requiredState!=='any'?' · '+cardStates[card.requiredState]:'';
     const details=el('div',undefined,{class:'deck-card-text'});
     details.append(el('strong',card.name),el('small',cardHitPowers(card).join(' + ')+stateLabel+
-      (card.concept?' · 개념물 · 정신력 −'+card.cost:'')));
+      (usesAuxiliaryHand?' · 보조 패':'')+(card.concept?' · 개념물 · 정신력 −'+card.cost:'')));
     const quantity=select(card.id,Array.from({length:deckCopyLimit+1},(_,i)=>[i,i+'장']),selected.get(card.id)||0);
     quantity.setAttribute('aria-label',card.name+' 수량');
-    quantities.push(quantity);
+    quantities.push({control:quantity,usesAuxiliaryHand});
     const controls=el('div',undefined,{class:'row deck-card-controls'});
     controls.append(cataloguePreview.trigger(card,details),quantity);
     if(p.cards.includes(card)){
@@ -2427,9 +3214,23 @@ function cards(){
     ownedList.append(line);
     libraryEntries.push({card,line});
   }
+  const available=new Set(libraryEntries.map(({card})=>card.id));
+  for(const card of state.conceptCardReference?.cards||[]){
+    if(available.has(card.id))continue;
+    const line=el('div',undefined,{class:'deck-row'});
+    const details=el('div',undefined,{class:'deck-card-text'});
+    details.append(el('strong',card.name),el('small',cardHitPowers(card).join(' + ')+' · 정신력 −'+card.cost+
+      (card.generated?' · 전투 중 생성 · 덱 편성 불가':' · 개념구 획득 후 덱 편성 가능')));
+    line.append(details,cataloguePreview.trigger(card,details));
+    ownedList.append(line);
+    libraryEntries.push({card,line});
+  }
   deck.addEventListener('change',update);update();deck.append(saveDeck);
-  const preview=section('카드 미리보기',live,rangeGuide,rangeHint);
-  preview.classList.add('forge-display');
+  const liveFrame=el('div',undefined,{class:'forge-live-frame'});
+  liveFrame.append(live);
+  attachCardPreviewResize(liveFrame);
+  const preview=section('카드 미리보기',liveFrame,rangeGuide,rangeHint);
+  preview.classList.add('forge-display','full');
   const syncPreview=()=>{
     preview.classList.toggle('folded',previewFolded);
     previewToggle.textContent=previewFolded?'미리보기 펼치기':'미리보기 접기';
@@ -2440,8 +3241,9 @@ function cards(){
     syncPreview();
   });
   syncPreview();
-  preview.insertBefore(previewToggle,live);
+  preview.insertBefore(previewToggle,liveFrame);
   const editor=section(c.id?'카드 다듬기':'새 카드 만들기',stackManager(),makeCard,...(c.id?[button('새 카드 제작',()=>{edit=null;render();})]:[]));
+  editor.classList.add('full');
   const library=section('카드 보관함 · 전투 덱',note('카드 목록 파일에는 제작 카드와 이미지가 들어가요. 가져온 카드는 보관함에 추가돼요.'),characterFileControls('card',false,!p.cards.length),cardLibraryFilter(libraryEntries),deck);library.classList.add('full');
   library.insertBefore(note('개념물 카드는 정신력을 소모하고 전용 중첩을 부여해요. 카드 미리보기에서 중첩 이름을 누르면 지속 효과를 확인할 수 있어요. 중첩은 제거되거나 전투가 끝날 때 해제돼요.'),library.children[1]);
   const shared=section('이 방의 공유 카드');
@@ -2635,7 +3437,8 @@ async function openStoryReader(story){
       const current=sections[Number(chapters.value)];
       if(story){
         if(manager)lastStorySection=chapters.value;
-        body.replaceChildren(...(current?.blocks||[]).map((block,index)=>{
+        body.replaceChildren(...(current?.blocks||[]).flatMap((block,index)=>{
+          if(block.label==='정리됨')return [];
           const text=el('p',block.text);
           const part=el('section',undefined,{class:block.label==='GM 메모'?'story-gm-note':'story-read-block'});
           part.append(el('h4',block.label),text);
@@ -2678,8 +3481,11 @@ function addStoryButtons(container){
 }
 let selectedBattleMode;
 function startPanel(){
-  if(state.storyOpening)return section(state.storyOpening.title,button('대화창에서 장면 진행',openDialogue,true));
+  const showReport=()=>button('전투 통계',openBattleReport);
+  if(state.storyOpening||state.storyFinale&&state.storyFinale.phase!=='complete')return section(state.storyOpening?.title||'종막',
+    button('대화창에서 장면 진행',openDialogue,true),...(state.battleReport?[showReport()]:[]));
   const root=section('빈 객차',note('눈을 뜨자 객차에는 남은 승객들뿐입니다. 존속의 집행체가 열차에 들어옵니다.'));
+  if(state.battleReport)root.append(showReport());
   const saves=saveSlotsPanel();
   if(saves)root.append(saves);
   root.append(battleSettingsButton());
@@ -2703,7 +3509,8 @@ function startPanel(){
   root.append(modes);
   if(!selectedBattleMode)return root;
   const storyMode=selectedBattleMode==='story';
-  if(storyMode&&progress.index===progress.length){root.append(note('스토리 모드의 모든 전투를 마쳤습니다.'));return root;}
+  if(storyMode)root.append(note('기믹으로 얻은 개념구 '+progress.puzzleOrbs+' / '+progress.requiredOrbs));
+  if(storyMode&&progress.index===progress.length){root.append(note('스토리 모드의 모든 장면을 마쳤습니다.'));return root;}
   const form=formFor('start',async(_,data)=>{
     const visuals=storyMode?[]:await Promise.all(Object.entries(battleVisualLimits).map(async([key,{bytes,side}])=>
       [key,await imageData(data.get(key+'Image'),bytes,side,.93)]));
@@ -2723,6 +3530,7 @@ function startPanel(){
   solo.onchange=refresh;refresh();bots.value=String(4-state.roster.length-Number(solo.checked));
   const encounter=select('encounter',[
     ['','객차 연습 전투'],
+    ['wingedCatDummy','윙드캣 인형 · 체력 99,999'],
     ['survival01','3막 · 종착역 「존속」'],
     ['paperMask01','4막 · 페이퍼 마스크 시스템 파괴전'],
     ['stop01','첫 정류장 · 불 꺼진 제6국 외곽 막다른 골목'],
@@ -2773,7 +3581,7 @@ function boardArrow(overlay,from,to,tone){
 }
 const battleSprites = {'이루어질':'00','이루어져':'01','이루어라':'02','이루소서':'03','이루어도':'05','이루게나':'06','이루도록':'07','이루려나':'08','이루겠네':'09'};
 function battleIcon(card){
-  return '/battle-art/hit-'+(card.role==='guard'?'shield':'sword')+'.png';
+  return '/battle-art/hit-'+(['guard','defense'].includes(card.role)?'shield':'sword')+'.png';
 }
 function formatPowerRange([min,max]){
   return min===max?String(min):min+'~'+max;
@@ -2787,6 +3595,130 @@ function powerBounds(card, modifier=0) {
   },[0,0]);
   return [Math.max(0,min+modifier),Math.max(0,max+modifier)];
 }
+const forecastScrollSpeeds=[[0,'끔'],[10,'아주 느리게'],[18,'느리게'],[30,'보통'],[48,'빠르게']];
+const forecastScrollKey='conceptterra.forecastScrollSpeed';
+const forecastScrollFrames=new WeakMap();
+function forecastScrollSpeed(){
+  try{
+    const saved=localStorage.getItem(forecastScrollKey);
+    if(saved!==null&&forecastScrollSpeeds.some(([speed])=>String(speed)===saved))return Number(saved);
+  }catch{}
+  return matchMedia('(prefers-reduced-motion: reduce)').matches?0:18;
+}
+function stopForecastScroll(panel){
+  cancelAnimationFrame(forecastScrollFrames.get(panel));
+  forecastScrollFrames.delete(panel);
+}
+function scrollActionForecast(panel){
+  stopForecastScroll(panel);
+  const speed=forecastScrollSpeed();
+  if(!speed)return;
+  const panes=[...panel.querySelectorAll('.forecast-scroll')];
+  const start=performance.now();
+  const scroll=now=>{
+    if(!panel.isConnected||panel.hidden){stopForecastScroll(panel);return;}
+    const positions=panes.map(pane=>forecastScrollPosition(now-start,pane.scrollHeight-pane.clientHeight,speed));
+    panes.forEach((pane,index)=>{pane.scrollTop=positions[index];});
+    forecastScrollFrames.set(panel,requestAnimationFrame(scroll));
+  };
+  forecastScrollFrames.set(panel,requestAnimationFrame(scroll));
+}
+function renderActionForecast(panel,{left,right,target,targets,centerTile,related=[],clash,intercept},round){
+  const leftTarget=clash?right?.unit:target||right?.unit;
+  const rightTarget=clash?left.unit:right?.target;
+  const ours=forecastAction(left.intent.card,left.unit,leftTarget,{round,clash,intercept,distribution:clash});
+  const theirs=right&&forecastAction(right.intent.card,right.unit,rightTarget,{round,clash,distribution:clash});
+  const win=clash?forecastWin(ours?.outcomes,theirs?.outcomes):null;
+  const loss=clash?forecastWin(theirs?.outcomes,ours?.outcomes):null;
+  const percent=value=>new Intl.NumberFormat('ko-KR',{style:'percent',maximumFractionDigits:1}).format(value);
+  const range=values=>values?values.map(value=>value.toLocaleString('ko-KR')).join('–'):'—';
+  const metric=(label,value,kind)=>{
+    const item=el('div',undefined,{class:'forecast-metric '+kind});
+    item.append(el('span',label),el('strong',value));
+    return item;
+  };
+  const score=(entry,stats,side)=>{
+    const column=el('div',undefined,{class:'forecast-score '+side});
+    const damage=!stats?'—':[
+      stats.mind[1]>0?'정신력 '+range(stats.mind):'',
+      stats.hp[1]>0||!stats.mind[1]?range(stats.hp):''
+    ].filter(Boolean).join(' / ');
+    column.append(metric('피해',damage,'damage'),metric(clash?'합 위력':'위력',stats?range(stats.power):'—','power'));
+    if(!entry)column.classList.add('empty');
+    return column;
+  };
+  const center=el('div',undefined,{class:'forecast-center'});
+  center.append(el('span',clash?'합 승률':right?'일방행동':'행동 예고',{class:'forecast-center-label'}),
+    el('strong',win!==null?percent(win):clash?'—':right?'별도 판정':'위력 예고',
+      {class:clash?'forecast-odds':'forecast-mode'}));
+  if(win!==null&&loss!==null&&1-win-loss>0.0005)center.append(el('small','동률 '+percent(1-win-loss)));
+  const scores=el('div',undefined,{class:'forecast-scores'});
+  scores.append(score(left,ours,'left'),center,score(right,theirs,'right'));
+  const details=(entry,victim,side)=>{
+    const {unit,intent:{card}}=entry;
+    const item=el('article',undefined,{class:'forecast-card '+side});
+    const main=el('div',undefined,{class:'forecast-card-main'});
+    const art=card.image||(!unit.enemy&&unit.id===state.me&&state.profile.cards.find(item=>item.id===card.id)?.image);
+    const portrait=el('div',undefined,{class:'forecast-portrait'+(art?'':' forecast-portrait-icon')});
+    portrait.append(el('img',undefined,{src:art||battleIcon(card),alt:''}));
+    main.append(portrait);
+    const meta=el('div',undefined,{class:'forecast-card-meta'});
+    meta.append(el('small',unit.name+(victim&&victim!==unit?' → '+victim.name:''),{class:'forecast-actor'}),el('strong',card.name));
+    const formulas=cardHitPowers(card);
+    const power=formulas.map((formula,index)=>{
+      const parsed=parsePower(formula);
+      if(!parsed)return '위력식 미공개';
+      const {bonus,count,sides}=parsed;
+      const expression=card.hitPowerExpressions?.[index];
+      const value=(count?'기본 '+bonus+' · 주사위 '+count+'d'+sides:'기본 '+bonus);
+      return (formulas.length>1?(index+1)+'타 ': '')+value+(expression?' · '+describeValue(expression):'');
+    });
+    const formula=el('div',undefined,{class:'forecast-formula'});
+    formula.append(...power.map(line=>el('span',line)));
+    meta.append(formula);
+    main.append(meta);
+    const keywords=new Map();
+    const inlineKeyword=(name,describe,kind)=>{
+      if(kind==='stack-tag'&&!keywords.has(name))keywords.set(name,describe);
+      return el('span',name,{class:'card-keyword'+(kind?' '+kind:'')});
+    };
+    for(const tag of card.cardTags||[]){
+      if(Object.hasOwn(cardTagRules,tag))keywords.set(tag,()=>[cardTagRules[tag]]);
+    }
+    const description=cardDescription(card,unit.stackDefinitions||{},inlineKeyword,true);
+    description.classList.add('forecast-scroll');
+    if(!description.childElementCount)description.append(note('추가 효과 없음'));
+    const effectBox=el('section',undefined,{class:'forecast-effects'});
+    effectBox.append(el('strong','카드 효과',{class:'forecast-effects-title'}),description);
+    item.append(main,effectBox);
+    if(keywords.size){
+      const glossary=el('aside',undefined,{class:'forecast-keywords','aria-label':'키워드 설명'});
+      const entries=el('div',undefined,{class:'forecast-scroll'});
+      for(const [name,describe] of keywords){
+        const definition=el('section',undefined,{class:'forecast-keyword'});
+        definition.append(el('strong',name),...describe().map(line=>typeof line==='string'?el('p',line):line));
+        for(const detail of definition.querySelectorAll('details'))detail.open=true;
+        entries.append(definition);
+      }
+      glossary.append(el('strong','키워드',{class:'forecast-effects-title'}),entries);
+      item.append(glossary);
+    }
+    return item;
+  };
+  const cards=el('div',undefined,{class:'forecast-cards'});
+  const allies=el('div',undefined,{class:'forecast-side left'});
+  allies.append(details(left,leftTarget,'left'),...related.map(entry=>details(entry,right?.unit,'left')));
+  cards.append(allies);
+  if(right)cards.append(details(right,rightTarget,'right'));
+  else cards.classList.add('forecast-single');
+  const point=centerTile==null?null:gridPoint(centerTile);
+  const aimed=[point&&'광역 중심 '+String.fromCharCode(65+point.x)+(point.y+1),
+    targets?.length&&targets.map(unit=>unit.name).join(' · ')].filter(Boolean).join(' / ');
+  const caption=el('small',[aimed,clash?'왼쪽 기준':'','예상 수치 · 기본 타격 적중 기준'].filter(Boolean).join(' · '),{class:'forecast-footnote'});
+  panel.replaceChildren(scores,cards,caption);
+  panel.hidden=false;
+  scrollActionForecast(panel);
+}
 function battleDialog(title,content){
   const dialog=el('dialog',undefined,{class:'vn-log-modal','aria-label':title});
   const window=el('div',undefined,{class:'vn-log-window'});
@@ -2797,14 +3729,78 @@ function battleDialog(title,content){
   dialog.addEventListener('click',event=>{if(event.target===dialog)dialog.close();});
   return dialog;
 }
+function openBattleReport(){
+  const report=state.battleReport;
+  if(!report)return;
+  const content=el('div',undefined,{class:'battle-report stack'});
+  content.append(el('p',[report.name,report.result].filter(Boolean).join(' · ')),
+    note('피해는 실제 차감량입니다. 보호막에 막힌 피해는 따로 표시합니다. 회복은 각 대상이 실제로 받은 양입니다.'));
+  if(!report.recoveryFromRound)content.append(note('이전 버전에서 끝난 전투라 회복·보호막 획득 기록이 없어요.'));
+  else if(report.recoveryPartial)content.append(note('회복·보호막 획득은 '+report.recoveryFromRound+'라운드의 업데이트 이후 기록만 포함해요.'));
+  const format=new Intl.NumberFormat('ko-KR');
+  const meter=(list,label,value,description)=>{
+    const item=el('div');
+    item.append(el('dt',label),el('dd',value==null?'—':format.format(value)));
+    if(description)item.append(el('dd',description,{class:'battle-report-breakdown'}));
+    list.append(item);
+  };
+  const damage=(list,label,{hp=0,mind=0,shield=0})=>meter(list,label,hp+mind,
+    '체력 '+format.format(hp)+' · 정신력 '+format.format(mind)+' · 보호막 '+format.format(shield));
+  const row=(name,stats,heading='h5')=>{
+    const box=el('article',undefined,{class:'battle-report-row'});
+    const list=el('dl',undefined,{class:'battle-report-metrics'});
+    damage(list,'입힌 피해',stats.dealt);
+    damage(list,'받은 피해',stats.taken);
+    for(const [key,label] of [['hp','체력 회복'],['mind','정신력 회복'],['shield','보호막 획득']]){
+      meter(list,label,report.recoveryFromRound?(stats.recovery[key]||0):null);
+    }
+    box.append(el(heading,name),list);
+    return box;
+  };
+  for(const enemy of [false,true]){
+    const units=report.units.filter(unit=>unit.enemy===enemy);
+    if(!units.length)continue;
+    const totals={dealt:{},taken:{},recovery:{}};
+    for(const unit of units){
+      for(const kind of Object.keys(totals)){
+        for(const [resource,value] of Object.entries(unit[kind])){
+          totals[kind][resource]=(totals[kind][resource]||0)+value;
+        }
+      }
+    }
+    const team=el('section',undefined,{class:'battle-report-team stack'});
+    team.append(row(enemy?'적군 합계':'아군 합계',totals,'h4'),
+      ...units.map(unit=>row(unit.name+(unit.id===state.me?' · 나':unit.bot&&!unit.enemy?' · 봇':''),unit)));
+    content.append(team);
+  }
+  const dialog=battleDialog('전투 통계',content);
+  dialog.classList.add('battle-report-modal');
+  dialog.addEventListener('close',()=>dialog.remove(),{once:true});
+  document.body.append(dialog);
+  dialog.showModal();
+}
 function openBattleCard(card,unit){
   const face=el('article',undefined,{class:'forge-preview'});
   renderCardFace(face,card,unit.stackDefinitions||{});
   const dialog=battleDialog(card.name,face);
   dialog.classList.add('battle-card-detail');
+  const layout=attachCardPreviewResize(dialog,{mode:'center'});
   dialog.addEventListener('close',()=>dialog.remove(),{once:true});
   document.body.append(dialog);
   dialog.showModal();
+  layout.show();
+}
+const darkHaloName='어두운 곳에서 더욱 빛나는';
+const darkHaloPoses=new Set(['ready','attack','hurt','guard','down','clash','shift']);
+const darkHaloPoseArt=pose=>'/battle-art/dark-halo-'+pose+'.webp';
+let darkHaloPreloaded=false;
+function preloadDarkHaloArt(){
+  if(darkHaloPreloaded)return;
+  darkHaloPreloaded=true;
+  for(const pose of darkHaloPoses){
+    const image=new Image();
+    image.src=darkHaloPoseArt(pose);
+  }
 }
 function battleArt(unit,pose,form=unit.collapsed?'concept':unit.zero==='crisis'?'crisis':unit.awakening?'awakened':'normal'){
   if(unit.id==='enemy'&&state.battle?.visuals?.includes('enemy'))
@@ -2814,7 +3810,7 @@ function battleArt(unit,pose,form=unit.collapsed?'concept':unit.zero==='crisis'?
   const slot=[form+'.'+pose,...fallback,form+'.idle','normal.idle'].find(key=>unit.artSlots?.includes(key));
   const sprite=Object.hasOwn(battleSprites,unit.name)?battleSprites[unit.name]:null;
   if(slot)return artUrl(unit.id,slot,unit.artVersion);
-  if(unit.name==='어두운 곳에서 더욱 빛나는')return '/battle-art/dark-halo-standing.png?v=2';
+  if(unit.name===darkHaloName)return darkHaloPoses.has(pose)?darkHaloPoseArt(pose):'/battle-art/dark-halo-standing.png?v=2';
   return sprite?'/battle-art/unit-'+sprite+'.png':null;
 }
 const battleStageArt={
@@ -2839,13 +3835,15 @@ function battleGrid(b,self,openKeyword){
     const url=b.visuals?.includes(kind)?artUrl('board','battle.'+kind,b.id):'/battle-stage/'+asset+'.webp';
     control.style.setProperty(variable,'url('+JSON.stringify(url)+')');
   }
+  const world=el('div',undefined,{class:'battle-world'});
+  const scenery=el('div',undefined,{class:'battle-scenery'});
   const camera=el('div',undefined,{class:'battle-camera'});
   const spriteLayer=el('div',undefined,{class:'battle-sprite-layer','aria-hidden':'true'});
   const sprites=[];
   const grid=el('div',undefined,{class:'battle-grid battle-board-3d','aria-label':'객차 전장 8열 5행'});
   const overlay=document.createElementNS('http://www.w3.org/2000/svg','svg');
   overlay.setAttribute('viewBox','0 0 8 5');overlay.setAttribute('class','battle-lines');overlay.setAttribute('aria-hidden','true');
-  const tiles=[],tokens=new Map(),nodes=[];
+  const tiles=[],tokens=new Map(),actors=new Map(),nodes=[];
   const intents=b.phase==='planning'&&!b.postAttackMovement&&!b.discardPhase?[...(b.intentQueue||[b.intent].filter(Boolean)),...(b.allyActions||[])]:[];
   for(let i=0;i<gridSize;i++){
     const {x,y}=gridPoint(i), temporaryWall=b.extraWalls?.find(item=>item.index===i);
@@ -2873,17 +3871,23 @@ function battleGrid(b,self,openKeyword){
       const title=unit.enemy?'적':unit.id===self?.id?'나':unit.bot?'봇':'아군';
       const token=el('span',undefined,{class:'battle-token'+(unit.enemy?' enemy':'')+(unit.id===self?.id?' self':'')});
       const art=battleArt(unit,unit.ready?'ready':unit.pose||'idle');
+      const builtInDarkHalo=art?.startsWith('/battle-art/dark-halo-');
+      const actor={pos:i,token,enemy:unit.enemy,nativeFacing:builtInDarkHalo||unit.enemy?-1:1};
+      if(builtInDarkHalo)preloadDarkHaloArt();
+      actors.set(unit.id,actor);
       if(art){
-        const box=el('span',undefined,{class:'battle-unit-sprite'+(art.includes('/dark-halo-standing.png')?' dark-halo-sprite':''),'aria-hidden':'true'});
+        const box=el('span',undefined,{class:'battle-unit-sprite'+(builtInDarkHalo?' dark-halo-sprite':''),'aria-hidden':'true'});
         const sprite=el('img',undefined,{src:art,alt:'',class:'battle-sprite'+(art.startsWith('/battle-art/unit-')?' pixel-sprite':''),
           draggable:'false',decoding:'async'});
         sprite.onerror=()=>{
+          if(token.classList.contains('battle-cinematic-token'))return;
           sprite.remove();
           box.replaceWith(el('b',unit.collapsed?'개념화':unit.hp?title:'전투 불능',{class:unit.enemy?'enemy-core':''}));
         };
         token.append(box);
         spriteLayer.append(sprite);
         sprites.push({box,sprite});
+        Object.assign(actor,{box,sprite});
       }else token.append(el('b',unit.collapsed?'개념화':unit.hp?title:'전투 불능',{class:unit.enemy?'enemy-core':''}));
       tokens.set(unit.id,token);
       token.dataset.unitId=unit.id;
@@ -2930,14 +3934,14 @@ function battleGrid(b,self,openKeyword){
     grid.append(tile);tiles.push(tile);
   }
   grid.append(overlay);
-  camera.append(grid);field.append(camera,spriteLayer);frame.append(field);
+  camera.append(grid);scenery.append(camera,spriteLayer);world.append(scenery);field.append(world);frame.append(field);
   let framePending=false;
   const positionSprites=()=>{
     if(!sprites.length||framePending)return;
     framePending=true;
     requestAnimationFrame(()=>{
       framePending=false;
-      if(!field.isConnected)return;
+      if(!field.isConnected||field.closest('[data-cinematic]'))return;
       const origin=field.getBoundingClientRect();
       const projected=sprites.map(({box,sprite})=>({sprite,rect:box.getBoundingClientRect()}));
       const ratio=window.devicePixelRatio||1;
@@ -2953,7 +3957,7 @@ function battleGrid(b,self,openKeyword){
   const resizeProjection=bindBattleBoardControls(field,camera,tools,positionSprites,compactBattleScreen.matches);
   battleSpriteObserver=new ResizeObserver(()=>resizeProjection(grid));
   battleSpriteObserver.observe(field);
-  return {frame,tools,tiles,overlay,tokens,nodes};
+  return {frame,tools,tiles,overlay,tokens,nodes,field,world,actors,reproject:positionSprites};
 }
 
 function enemyIntelGauge(unit){
@@ -3050,7 +4054,12 @@ function unitIntelInspection(unit){
 function battleSettingsButton(){
   return button('⚙ 설정',()=>{
     const content=el('div',undefined,{class:'stack'});
-    content.append(battleMusicSettings(()=>state,track=>send('battleMusic',{track}),{el,button,field,input,select}));
+    content.append(battleMusicSettings(()=>state,track=>send('battleMusic',{track}),{el,button,field,input,select},(title,musicFile)=>send('battleMusicUpload',{title,musicFile})));
+    const speed=select('forecastScrollSpeed',forecastScrollSpeeds,forecastScrollSpeed());
+    speed.onchange=()=>{
+      try{localStorage.setItem(forecastScrollKey,speed.value);}catch{}
+    };
+    content.append(field('행동 예고 자동 스크롤 속도',speed));
     const dialog=battleDialog('전투 설정',content);
     if(state.canManageStory)content.append(button('룰북',()=>{dialog.close();openStoryGuide();}));
     dialog.addEventListener('close',()=>{closeBattleMusicSettings(state.battle,state.battleMusic);dialog.remove();},{once:true});
@@ -3252,7 +4261,7 @@ function renderBattleDiscard(b,unit,dock,footer,controls,status){
 }
 function battlePanel(){
   const b=state.battle;
-  if(!b)return startPanel();
+  if(!b||b.phase==='finished'&&(state.storyOpening||state.storyFinale||state.storyMode?.lastPeaceful))return startPanel();
   const self=b.units.find(u=>u.id===state.me), foe=b.units.find(u=>u.enemy), target=b.units.find(u=>u.id===b.intent?.target);
   const crisis=self?.zero==='crisis', collapsed=!!self?.collapsed;
   const moving=b.instantMoveAwaiting||[];
@@ -3284,6 +4293,7 @@ function battlePanel(){
     advance.disabled=awaiting.length>0||moving.length>0;
     if(!discardPhase?.awaiting.length)controls.append(advance);
   }
+  if(b.phase==='finished'&&state.battleReport)controls.append(button('전투 통계',openBattleReport));
   if(state.manager&&b.phase==='finished')controls.append(button('전투 종료',()=>send('reset'),true));
   if(b.encounter?.subdueOrder?.length)controls.append(note('제압 순서 · '+b.encounter.subdueOrder.map(key=>({leader:'지휘관',shield:'방패병',sniper:'저격수'})[key]).join(' → ')));
   if(self?.judgmentMark)controls.append(note('죄인의 표식 · 심판자에게 받는 피해 +35% · 직접 합 위력 −6'));
@@ -3303,6 +4313,8 @@ function battlePanel(){
   const menu=el('details',undefined,{class:'battle-menu'});
   const menuItems=el('div');
   menu.append(el('summary','☰ 전투 메뉴'),menuItems);
+  const editControls=battleEditControls();
+  if(editControls)menuItems.append(editControls);
   const saves=saveSlotsPanel();
   if(saves)menuItems.append(saves);
   if(state.manager&&b.phase==='planning'&&!discardPhase&&!b.postAttackMovement){
@@ -3327,7 +4339,7 @@ function battlePanel(){
     discardPhase?'라운드 '+b.round+' · 손패 버리기':b.postAttackMovement?'라운드 '+b.round+' · 공격 후 효과 처리':'라운드 '+b.round));
   const meters=el('div',undefined,{class:'battle-meters'});
   if(self)meters.append(el('span','체력 '+self.hp+'/'+self.maxHp),el('span','정신력 '+self.mind+'/100'),el('span','위력 '+signed(mentalPower(self.mind)+(self.awakening?awakeningPower:0))));
-  if(self)meters.append(el('span','행동량 '+(self.actionLimit??baseActions)));
+  if(self)meters.append(el('span','행동량 '+(self.actionLimit??baseActions)),el('span','속도 '+(self.speed??5)));
   if(self?.zero==='crisis')meters.append(el('span','붕괴 직전 · '+self.collapseRound+'라운드 종료'));
   if(collapsed)meters.append(el('span','붕괴 · 자동 표적'));
   if(self?.awakening)meters.append(el('span','각성'));
@@ -3337,68 +4349,66 @@ function battlePanel(){
   topbar.append(heading,meters,menu);
   const links=document.createElementNS('http://www.w3.org/2000/svg','svg');
   links.setAttribute('class','battle-action-links');links.setAttribute('aria-hidden','true');
-  const intentPreview=el('div',undefined,{class:'battle-intent-preview',hidden:true});
-  const forecast=el('div',undefined,{class:'clash-forecast','aria-live':'polite'});
-  const recentClash=b.log.slice().reverse().find(line=>line.startsWith('합 '));
-  if(recentClash)forecast.textContent='직전 '+recentClash;
-
-  let previewNode,previewTimer;
-  const cancelPreviewHide=()=>clearTimeout(previewTimer);
-  const hideIntentPreview=()=>{
-    cancelPreviewHide();
-    previewNode=null;
-    intentPreview.hidden=true;
-  };
-  const queuePreviewHide=()=>{
-    cancelPreviewHide();
-    previewTimer=setTimeout(()=>{
-      if(intentPreview.matches(':hover')||intentPreview.contains(document.activeElement)||
-        intentPreview.querySelector(':popover-open'))return;
-      hideIntentPreview();
-    },180);
-  };
-  intentPreview.addEventListener('pointerenter',cancelPreviewHide);
-  intentPreview.addEventListener('pointerleave',queuePreviewHide);
-  intentPreview.addEventListener('focusin',cancelPreviewHide);
-  intentPreview.addEventListener('focusout',queuePreviewHide);
-  intentPreview.addEventListener('keydown',event=>{
-    if(event.key==='Escape'&&!intentPreview.querySelector(':popover-open')){
-      event.stopPropagation();
-      previewNode?.focus();
-      hideIntentPreview();
+  const forecast=el('section',undefined,{class:'battle-action-forecast',hidden:true,'aria-label':'행동 예고'});
+  const renderForecast=match=>{
+    if(match)renderActionForecast(forecast,match,b.round);
+    else if(!forecast.hidden){
+      stopForecastScroll(forecast);
+      forecast.hidden=true;
+      forecast.replaceChildren();
     }
-  });
-  const bindIntentPreview=({node,intent,unit})=>{
+  };
+  const findUnit=id=>b.units.find(unit=>unit.id===id);
+  const intentCanClash=(intent,unit)=>!!(intent&&!intent.vanished&&!intent.card.support&&unit?.hp>0&&!unit.blockedRounds&&
+    (unit.actionLimit??1)>0&&intent.clashAvailable!==false);
+  const victimOf=intent=>findUnit(intent.target??intent.targets?.[0]);
+  const allActionNodes=()=>[...fieldView.nodes,...localNodes];
+  const linkedId=intent=>intent.actionLink||(intent.clash?(intent.foeIntent||'enemy'):'');
+  const pairFor=entry=>{
+    const {intent,unit}=entry;
+    const enemy=unit.enemy?entry:fieldView.nodes.find(other=>other.unit.enemy&&(other.intent.id||'enemy')===linkedId(intent));
+    const linked=enemy?allActionNodes().filter(other=>!other.unit.enemy&&linkedId(other.intent)===(enemy.intent.id||'enemy')):[];
+    const left=unit.enemy?(linked.find(other=>other.intent.clash)||linked[0]||entry):entry;
+    const right=enemy!==left?enemy:null;
+    const clash=!!(right&&left.intent.clash);
+    const centerTile=left.intent.targetTile;
+    const target=left.intent.card.target==='self'?left.unit:
+      victimOf(left.intent)||(centerTile!=null&&gridTileGroups(left.intent.card,left.unit,centerTile,b.units,b.walls).primary);
+    return {left,right:right&&{...right,target:victimOf(right.intent)},target,centerTile,clash,
+      targets:left.intent.targets?.map(findUnit).filter(Boolean),
+      related:clash?linked.filter(other=>other!==left):[],
+      intercept:clash&&right.intent.target!==left.unit.id};
+  };
+  let hoverNode,dragging=false;
+  const bindIntentPreview=entry=>{
+    const {node}=entry;
     const show=()=>{
-      cancelPreviewHide();
-      if(previewNode===node&&!intentPreview.hidden)return;
-      previewNode=node;
-      const victim=b.units.find(value=>value.id===(intent.target??intent.targets?.[0]));
-      const title=unit.name+(victim?' → '+victim.name:'');
-      const face=el('article',undefined,{class:'forge-preview','aria-label':intent.card.name});
-      renderCardFace(face,intent.card,unit.stackDefinitions||{});
-      face.querySelector('[popover]')?.addEventListener('toggle',event=>{
-        if(event.newState==='closed')queuePreviewHide();
-      });
-      intentPreview.replaceChildren(el('p',title,{class:'battle-intent-preview-title'}),face);
-      intentPreview.hidden=false;
-      const rect=node.getBoundingClientRect();
-      const margin=8,gap=8;
-      const width=intentPreview.offsetWidth;
-      const below=innerHeight-rect.bottom-margin-gap,above=rect.top-margin-gap;
-      const useBelow=below>=intentPreview.scrollHeight||below>=above;
-      intentPreview.style.maxHeight=Math.max(0,useBelow?below:above)+'px';
-      intentPreview.style.left=Math.max(margin,Math.min(innerWidth-width-margin,rect.left+rect.width/2-width/2))+'px';
-      intentPreview.style.top=(useBelow?rect.bottom+gap:rect.top-gap-intentPreview.offsetHeight)+'px';
-      intentPreview.scrollTop=0;
+      if(dragging)return;
+      hoverNode=node;
+      renderForecast(pairFor(entry));
     };
-    node.addEventListener('pointerenter',show);
-    node.addEventListener('focus',show);
-    node.addEventListener('pointerleave',queuePreviewHide);
-    node.addEventListener('blur',queuePreviewHide);
-    node.addEventListener('click',event=>{event.stopPropagation();hideIntentPreview();openBattleCard(intent.card,unit);});
-    node.addEventListener('dragstart',hideIntentPreview);
-    node.addEventListener('keydown',event=>{if(event.key==='Escape')hideIntentPreview();});
+    const leave=()=>{
+      if(hoverNode!==node)return;
+      hoverNode=null;
+      renderForecast(null);
+    };
+    node.addEventListener('pointerenter',event=>{if(event.pointerType!=='touch')show();});
+    node.addEventListener('pointerleave',leave);
+    node.addEventListener('pointerdown',event=>{
+      if(event.pointerType==='touch'){
+        show();
+        node.setPointerCapture(event.pointerId);
+      }
+    });
+    for(const type of ['pointerup','pointercancel','lostpointercapture']){
+      node.addEventListener(type,event=>{if(event.pointerType==='touch')leave();});
+    }
+    node.addEventListener('focus',()=>{if(node.matches(':focus-visible'))show();});
+    node.addEventListener('blur',leave);
+    node.addEventListener('click',event=>{
+      event.stopPropagation();
+      if(!node.onclick)openBattleCard(entry.intent.card,entry.unit);
+    });
   };
   for(const entry of fieldView.nodes)bindIntentPreview(entry);
   const nav=el('nav',undefined,{class:'battle-session-nav','aria-label':'전투 중 세션 메뉴'});
@@ -3416,7 +4426,7 @@ function battlePanel(){
   cameraActions.append(mobileBattleDisclosure('카메라',fieldView.tools),fieldView.tools);
   fieldActions.append(cameraActions,battleDialoguePanel());
   stage.append(fieldView.frame,links,fieldActions,forecast);
-  board.append(topbar,nav,stage,intentPreview);
+  board.append(topbar,nav,stage);
   board.addEventListener('click',event=>{
     for(const toggle of board.querySelectorAll('.battle-mobile-toggle[aria-expanded=true]')){
       if(!toggle.parentElement.contains(event.target))toggle.setAttribute('aria-expanded','false');
@@ -3424,6 +4434,7 @@ function battlePanel(){
   });
   board.addEventListener('keydown',event=>{
     if(event.key!=='Escape')return;
+    renderForecast(null);
     const toggle=event.target.closest('.battle-session-nav,.battle-camera-actions')?.querySelector('.battle-mobile-toggle[aria-expanded=true]');
     if(toggle){toggle.setAttribute('aria-expanded','false');toggle.focus();}
   });
@@ -3438,6 +4449,7 @@ function battlePanel(){
     if(u.scribeRecord?.through>=b.round)tags.push('녹음 중 · 체력 '+u.scribeRecord.hp+' · 정신력 '+u.scribeRecord.mind);
     if(u.whiteMaze?.through>=b.round)tags.push('하얀 복도 · '+(u.whiteMaze.through-b.round)+'라운드');
     if(u.redBleed)tags.push('출혈 · 위력 '+u.redBleed.power+' · 횟수 '+u.redBleed.count);
+    tags.push('속도 '+(u.speed??5));
     if(!u.enemy)tags.push('정신력 '+u.mind+' · 위력 '+signed(mentalPower(u.mind)),'행동량 '+(u.actionLimit??baseActions));
     if(u.coverCount)tags.push('원호 방어 '+u.coverCount);
     for(const name of u.passiveNames||[])tags.push('패시브 · '+name);
@@ -3584,6 +4596,11 @@ function battlePanel(){
     result.append(el('span',latest.at(-1)),button('전투 기록',()=>activity.showModal()));
     fieldActions.append(result);
   }
+  const judgmentArt=(entry,pose)=>battleArt(b.units.find(unit=>unit.id===entry.id)||entry,pose,entry.form);
+  const cinematic=battleCinematic({...fieldView,board},judgmentArt);
+  board.addEventListener('battle-playback-end',()=>queueMicrotask(flushRemoteRender));
+  if(b.judgments?.length)menuItems.append(button('지난 판정 다시 보기',()=>openBattleJudgments(b.judgments,cinematic,effectSentence)));
+  queueBattleJudgments(b,cinematic,effectSentence);
   if(b.poses?.length){
     const frames=b.poses.map(event=>{
       const unit=b.units.find(entry=>entry.id===event.id);
@@ -3627,12 +4644,13 @@ function battlePanel(){
     };
     const nodes=new Map(fieldView.nodes.map(entry=>[entry.intent.id||'enemy',entry]));
     for(const entry of localNodes)nodes.set(entry.intent.id,entry);
-    const positionOf=id=>id===self?.id?linkPosition:b.units.find(unit=>unit.id===id)?.pos;
+    const positionOf=id=>id===self?.id?linkPosition:b.allyActions?.find(action=>action.attacker===id)?.pos??b.units.find(unit=>unit.id===id)?.pos;
     const anchored=new Set();
     const replies=new Map();
     for(const entry of nodes.values()){
       if(entry.unit.enemy)continue;
-      const action=entry.intent,from=centerOf(entry.node);
+      const action=entry.intent,position=positionOf(entry.unit.id);
+      const from=position!==entry.unit.pos?centerOf(fieldView.tiles[position])||centerOf(entry.node):centerOf(entry.node);
       const opposing=nodes.get(action.actionLink||(action.clash?(action.foeIntent||'enemy'):''));
       if(opposing){
         const other=centerOf(opposing.node);
@@ -3648,8 +4666,11 @@ function battlePanel(){
       }else if(action.targetTile!=null)arrow(from,centerOf(fieldView.tiles[action.targetTile]),'outgoing');
       else for(const id of action.targets||[])arrow(from,centerOf(fieldView.tiles[positionOf(id)]),'outgoing');
     }
-    for(const [id,entry] of nodes)if(entry.unit.enemy&&!anchored.has(id)&&entry.intent.reachable)
-      arrow(centerOf(entry.node),replies.get(id)||centerOf(fieldView.tiles[positionOf(entry.intent.target)]),'incoming');
+    for(const [id,entry] of nodes)if(entry.unit.enemy&&!anchored.has(id)){
+      const to=positionOf(entry.intent.target);
+      if((entry.intent.reachable||intentCanClash(entry.intent,entry.unit))&&gridCardHasReach(entry.intent.card,entry.unit.pos,to,b.walls))
+        arrow(centerOf(entry.node),replies.get(id)||centerOf(fieldView.tiles[to]),'incoming');
+    }
   }
   const scheduleLinks=()=>{if(!linkFrame)linkFrame=requestAnimationFrame(drawActionLinks);};
   battleLayoutObserver=new ResizeObserver(scheduleLinks);
@@ -3704,7 +4725,10 @@ function battlePanel(){
   const planned=self.plan;
   const draftKey=b.round+':'+self.id+(collapsed?':collapsed':crisis?':crisis':'');
   if(!battleDraft||battleDraft.key!==draftKey){
-    battleDraft={key:draftKey,card:planned?.card??(planned?'':null),targetTile:planned?.targetTile??null,pos:planned?.pos??self.pos,targets:planned?.targets??[],clash:!!planned?.clash,stance:planned?.stance||(planned?.clash?'clash':'unopposed'),copyId:planned?.copyId||'',vow:planned?.vow||self.crisisVow||''};
+    battleDraft={key:draftKey,card:planned?.card??(planned?'':null),handChoice:planned?.handChoice??null,targetTile:planned?.targetTile??null,pos:planned?.pos??self.pos,targets:planned?.targets??[],clash:!!planned?.clash,stance:planned?.stance||(planned?.clash?'clash':'unopposed'),copyId:planned?.copyId||'',vow:planned?.vow||self.crisisVow||''};
+    battleDraft.foeIntent=planned?.foeIntent||'';
+    battleDraft.actionLink=planned?.actionLink||'';
+    battleDraft.tagSelections=planned?.tagSelections;
     battleDraft.autoTargets=[...(planned?.autoTargets||[])];
     battleDraft.autoTargetTile=planned?.autoTargetTile??null;
   }
@@ -3713,7 +4737,7 @@ function battlePanel(){
   const realHand=self.hand, auxHand=self.auxHand||[], battleCards=[...realHand,...auxHand];
   const freeActions=Number(battleCards.some(card=>card.freeAction));
   const slotCount=Math.max(1,actionLimit+freeActions);
-  const actionFields=({card=null,targets=[],clash=false,stance,foeIntent='',copyId='',targetTile=null,actionLink=''}={})=>({card,targets,clash,foeIntent,actionLink,stance:stance||(clash?'clash':'unopposed'),copyId,targetTile});
+  const actionFields=({card=null,handChoice=null,targets=[],clash=false,stance,foeIntent='',copyId='',targetTile=null,actionLink='',tagSelections}={})=>({card,handChoice,targets,clash,foeIntent,actionLink,stance:stance||(clash?'clash':'unopposed'),copyId,targetTile,tagSelections});
   const draft=editable?battleDraft:{...planned};
   draft.slots??=(draft.cards||[draft]).map(actionFields);
   draft.slots.length=Math.min(draft.slots.length,slotCount);
@@ -3725,6 +4749,15 @@ function battlePanel(){
   }
   const slotChoices=()=>draft.slots.map((slot,index)=>index===draft.slot?actionFields(draft):slot);
   const otherCards=()=>slotChoices().filter((_,i)=>i!==draft.slot);
+  function projectedCards(slots){
+    let active=self.cardAdjustments;
+    return slots.map(slot=>{
+      const original=battleCards.find(card=>card.id===slot.card);
+      const {card,used}=projectBattleCard(original,active,b.round);
+      active=spendBattleCardChanges(active,used);
+      return card;
+    });
+  }
   const queue=el('div',undefined,{class:'battle-action-queue','aria-label':'예약한 카드 순서'});
   const queueSlots=draft.slots.map((_,index)=>button('',()=>{
     draft.slots[draft.slot]=actionFields(draft);
@@ -3742,23 +4775,37 @@ function battlePanel(){
   emptyHand.hidden=true;
   hand.append(handTitle,handRows,emptyHand);
   const handItems=[];
+  let touchCardDrag=null,lastTouchCard=null;
   for(const [cards,aux] of [[realHand,false],[auxHand,true]]){
-    const selection=[{id:'',name:'이동만 / 대기'},...cards.filter(card=>cardUsable(self,card)),...cards.filter(card=>!cardUsable(self,card))];
-    for(const [index,card] of selection.entries()){
+    const zone=aux?'aux':'hand';
+    const entries=cards.map((card,index)=>({card,key:zone+':'+index,locked:!aux&&self.sealedHighest?.round===b.round&&self.sealedHighest.index===index}));
+    entries.sort((a,c)=>Number(a.locked||!cardUsable(self,a.card,b.round))-Number(c.locked||!cardUsable(self,c.card,b.round)));
+    const selection=[{card:{id:'',name:'이동만 / 대기'},key:'pass'},...entries];
+    for(const [index,{card,key,locked}] of selection.entries()){
       const label=el('button',undefined,{type:'button',class:'battle-skill',disabled:!editable||!!card.id&&!cardUsable(self,card)});
       label.dataset.kind=card.role||'pass';
       label.dataset.card=card.id;
+      label.dataset.handChoice=key;
+      if(locked)label.dataset.locked='true';
       label.draggable=editable&&!!card.id;
+      const selectForDrag=()=>{
+        if(draft.handChoice===key)return;
+        Object.assign(draft,actionFields({card:card.id,handChoice:key}));
+        moveMode=false;
+        refresh();
+      };
       label.ondragstart=event=>{
-        if(label.disabled||!card.id){event.preventDefault();return;}
-        if(draft.card!==card.id){Object.assign(draft,actionFields({card:card.id}));moveMode=false;refresh();}
+        if(label.disabled||!card.id||touchCardDrag){event.preventDefault();return;}
+        selectForDrag();
         event.dataTransfer.setData('application/x-conceptterra-action',card.id);
         event.dataTransfer.effectAllowed='link';
       };
       const art=state.profile.cards.find(entry=>entry.id===card.id)?.image;
-      label.onclick=()=>{
-        const next=draft.card===card.id?null:card.id;
-        Object.assign(draft,actionFields({card:next}));
+      if(editable&&card.id)bindTouchCardDrag(label,card.name,selectForDrag);
+      label.onclick=event=>{
+        if(event.detail&&lastTouchCard===label){lastTouchCard=null;return;}
+        const next=draft.handChoice===key?null:card.id;
+        Object.assign(draft,actionFields({card:next,handChoice:next===null?null:key}));
         moveMode=false;
 
         refresh();
@@ -3773,13 +4820,14 @@ function battlePanel(){
       if(self.cardMarks?.[card.id])label.append(el('small','피해 표식 '+self.cardMarks[card.id],{class:'tag'}));
       if(card.power){
         const range=gridCardRangeLabel(card);
-        const stance=card.role==='guard'?(card.clash?'합 가능':'자동 엄호'):card.role==='counter'?'자동 반격':card.role==='evade'?'자동 회피':
+        const stance=card.role==='guard'?(card.clash?'합 가능':'자동 엄호'):card.role==='counter'?'자동 반격':card.role==='evade'?'자동 회피':card.role==='defense'?'효과 발동':
           card.clash&&card.role!=='assist'?'합 가능':'합 불가';
         const meta=el('span',undefined,{class:'compact-card-meta'});
         meta.append(el('span','사거리 ',{class:'compact-range-label'}),document.createTextNode(range),
           el('span',undefined,{class:'compact-card-stance'}));
         meta.lastChild.append(el('span',' · ',{class:'compact-card-separator','aria-hidden':'true'}),document.createTextNode(stance));
-        label.append(el('strong',cardHitPowers(card).length>1?cardHitPowers(card).length+'타':card.power,{class:'compact-card-power'}),meta);
+        if(card.role!=='defense')label.append(el('strong',cardHitPowers(card).length>1?cardHitPowers(card).length+'타':card.power,{class:'compact-card-power'}));
+        label.append(meta);
       }
       const direction=index-(selection.length-1)/2;
       label.style.setProperty('--fan-position',String(Math.max(-3,Math.min(3,direction))));
@@ -3787,7 +4835,11 @@ function battlePanel(){
       const item=el('div',undefined,{class:'battle-hand-item'});
       item.append(label);
       if(card.id){
-        const detail=button('상세',()=>openBattleCard(card,self));
+        const detail=button('상세',()=>{
+          const slots=slotChoices();
+          if(draft.handChoice!==key)slots[draft.slot]={card:card.id,handChoice:key};
+          openBattleCard(projectedCards(slots)[draft.slot]||card,self);
+        });
         detail.className='battle-hand-detail';
         detail.setAttribute('aria-label',card.name+' 상세');
         item.append(detail);
@@ -3881,7 +4933,53 @@ function battlePanel(){
     moveMode=false;
     refresh();
   });
-  setup.append(moveInfo,tileMode,clashLabel,foeIntentLabel,copyLabel);
+  const tagPicker=el('div',undefined,{class:'stack battle-card-tag-picker'});
+  setup.append(moveInfo,tileMode,clashLabel,foeIntentLabel,copyLabel,tagPicker);
+  function renderTagPicker(card){
+    tagPicker.replaceChildren();
+    tagPicker.hidden=true;
+    if(!editable)return;
+    const zones={hand:realHand,deck:self.piles?.deck||[],grave:[...(self.piles?.grave||[])].reverse(),
+      ...self.tagCardZones,field:card?[card]:[]};
+    for(const [index,effect] of (card?.effects||[]).entries()){
+      if(effect.kind!=='changeCardTags'||effect.cardOrder!=='manual')continue;
+      tagPicker.hidden=false;
+      const allowed=effect.cardZone==='any'?Object.keys(zones).filter(zone=>zone!=='library'):[effect.cardZone];
+      const values=[];
+      const options=[['','선택 안 함']];
+      const matches=c=>(effect.cardFilter!=='specific'||[c.id,c.tagOrigin,c.shareOrigin].includes(effect.selectedCardId))&&
+        (effect.cardFilter!=='named'||c.name===effect.selectedCardName)&&
+        (!effect.selectedCardTag||c.cardTags?.includes(effect.selectedCardTag));
+      for(const zone of allowed){
+        const pile=zones[zone]||[];
+        const prefix=zone==='hand'?'hand':zone==='auxHand'?'aux':null;
+        const available=prefix?pile.filter((_,i)=>!slotChoices().some(slot=>slot.handChoice===prefix+':'+i)):pile;
+        const counts=new Map(),ordinals=new Map();
+        for(const c of available)counts.set(c.id,(counts.get(c.id)||0)+1);
+        for(const c of available){
+          const ordinal=ordinals.get(c.id)||0;
+          ordinals.set(c.id,ordinal+1);
+          if(!matches(c))continue;
+          const count=counts.get(c.id);
+          values.push({zone,id:c.id,ordinal,count});
+          options.push([String(values.length),cardSelectionZones[zone]+' · '+c.name+(count>1?' · '+(ordinal+1)+'번째':'')]);
+        }
+      }
+      const selected=draft.tagSelections?.[index];
+      const selectedIndex=values.findIndex(choice=>choice.zone===selected?.zone&&
+        (choice.zone==='field'||choice.id===selected.id&&choice.ordinal===selected.ordinal&&choice.count===selected.count));
+      if(selected&&selectedIndex<0)delete draft.tagSelections[index];
+      const picker=select(undefined,options,selectedIndex<0?'':String(selectedIndex+1));
+      picker.disabled=!values.length;
+      picker.onchange=()=>{
+        const selections=draft.tagSelections??={};
+        if(picker.value)selections[index]=values[Number(picker.value)-1];
+        else delete selections[index];
+      };
+      tagPicker.append(field('직접 선택 · '+effect.changedCardTags.join(', ')+' '+(effect.cardTagMode==='remove'?'제거':'부여'),picker));
+      if(!values.length)tagPicker.append(note('설정한 구역에 조건과 일치하는 카드가 없어요.'));
+    }
+  }
   if(crisis)setup.prepend(vowLabel);
   const planning=el('div',undefined,{class:'battle-planning-controls'});
   planning.append(queue,setup,direct);
@@ -3891,7 +4989,7 @@ function battlePanel(){
   else controls.prepend(button('확정 취소 · 수정',()=>send('unplan')));
   clash.onchange=()=>{
     draft.stance=clash.value;draft.clash=draft.stance!=='unopposed';
-    if(battleCards.find(card=>card.id===draft.card)?.role==='guard'){
+    if(projectedCards(slotChoices())[draft.slot]?.role==='guard'){
       if(draft.clash)draft.targets=[];
       draft.actionLink=draft.clash?(draft.foeIntent||'enemy'):'';
     }
@@ -3906,7 +5004,7 @@ function battlePanel(){
     if(editable&&signature!==localSignature){
       localSignature=signature;
       for(const entry of localNodes){
-        if(entry.node===previewNode)hideIntentPreview();
+        if(hoverNode===entry.node){hoverNode=null;renderForecast(null);}
         entry.node.remove();
       }
       localNodes=[];
@@ -3914,14 +5012,15 @@ function battlePanel(){
       if(token){
         token.querySelector('.battle-draft-nodes')?.remove();
         const row=el('div',undefined,{class:'battle-intent-nodes battle-draft-nodes'});
+        const projected=projectedCards(slots);
         for(const [index,slot] of slots.entries()){
-          const card=battleCards.find(value=>value.id===slot.card);
+          const card=projected[index];
           if(!card)continue;
           const node=el('button',String(index+1),{type:'button',class:'battle-intent-node allied','aria-label':'내 행동 '+(index+1)+' · '+card.name,draggable:'true'});
           node.onpointerdown=event=>event.stopPropagation();
           const chooseSlot=()=>{draft.slots[draft.slot]=actionFields(draft);draft.slot=index;Object.assign(draft,slot);};
           node.onclick=event=>{event.stopPropagation();chooseSlot();refresh();};
-          node.ondragstart=event=>{event.stopPropagation();chooseSlot();event.dataTransfer.setData('application/x-conceptterra-action',card.id);event.dataTransfer.effectAllowed='link';};
+          node.ondragstart=event=>{chooseSlot();refresh();event.dataTransfer.setData('application/x-conceptterra-action',card.id);event.dataTransfer.effectAllowed='link';};
           row.append(node);
           const entry={unit:self,node,intent:{...slot,id:'draft:'+index,card}};
           localNodes.push(entry);
@@ -3933,6 +5032,82 @@ function battlePanel(){
     scheduleLinks();
   }
   const dropTargets=new WeakMap();
+  const dropTargetFor=element=>{
+    const target=element?.closest('[data-intent-id],[data-unit-id],[data-tile]');
+    return dropTargets.has(target)?target:null;
+  };
+  const targetAt=(x,y)=>dropTargetFor(document.elementFromPoint(x,y));
+  let dragTarget=null;
+  function previewDrop(target){
+    if(dragTarget===target)return;
+    dragTarget=target;
+    renderForecast(dropTargets.get(target)?.preview()||null);
+  }
+  function endDragPreview(){
+    dragging=false;
+    dragTarget=null;
+    renderForecast(null);
+  }
+  function bindTouchCardDrag(label,name,selectForDrag){
+    label.classList.add('touch-target-card');
+    label.addEventListener('pointerdown',event=>{
+      if(event.pointerType!=='touch'||!event.isPrimary||label.disabled||touchCardDrag)return;
+      lastTouchCard=null;
+      touchCardDrag={id:event.pointerId,label,x:event.clientX,y:event.clientY};
+      label.setPointerCapture(event.pointerId);
+    });
+    const owns=event=>touchCardDrag?.id===event.pointerId&&touchCardDrag.label===label;
+    label.addEventListener('pointermove',event=>{
+      if(!owns(event))return;
+      const drag=touchCardDrag;
+      if(!drag.ghost){
+        if(label.disabled||Math.abs(event.clientY-drag.y)<9||Math.abs(event.clientY-drag.y)<=Math.abs(event.clientX-drag.x))return;
+        dragging=true;
+        hoverNode=null;
+        renderForecast(null);
+        drag.previous=actionFields(draft);
+        drag.moveMode=moveMode;
+        selectForDrag();
+        drag.ghost=el('div',name,{class:'battle-touch-card-ghost','aria-hidden':'true'});
+        board.append(drag.ghost);
+        label.classList.add('touch-card-dragging');
+      }
+      event.preventDefault();
+      drag.ghost.style.left=event.clientX+'px';
+      drag.ghost.style.top=event.clientY+'px';
+      const target=targetAt(event.clientX,event.clientY);
+      if(target!==drag.target){
+        previewDrop(target);
+        drag.target?.classList.remove('touch-card-drop-target');
+        target?.classList.add('touch-card-drop-target');
+        drag.target=target;
+      }
+    },{passive:false});
+    const finish=(event,drop)=>{
+      if(!owns(event))return;
+      const drag=touchCardDrag;
+      touchCardDrag=null;
+      if(!drag.ghost)return;
+      endDragPreview();
+      drag.ghost.remove();
+      drag.target?.classList.remove('touch-card-drop-target');
+      label.classList.remove('touch-card-dragging');
+      lastTouchCard=label;
+      if(drop){
+        event.preventDefault();
+        const target=targetAt(event.clientX,event.clientY);
+        if(dropTargets.get(target)?.apply())return;
+      }
+      Object.assign(draft,drag.previous);
+      moveMode=drag.moveMode;
+      refresh();
+      if(drop)status.textContent='그곳에 카드를 놓을 수 없어요. 대상과 사거리를 확인하세요.';
+    };
+    label.addEventListener('pointerup',event=>finish(event,true));
+    label.addEventListener('pointercancel',event=>finish(event,false));
+    label.addEventListener('lostpointercapture',event=>finish(event,false));
+    label.addEventListener('contextmenu',event=>{if(touchCardDrag?.label===label)event.preventDefault();});
+  }
   let lastDrop=null;
   board.addEventListener('click',event=>{
     const target=event.target.closest('[data-intent-id],[data-unit-id],[data-tile]');
@@ -3941,18 +5116,37 @@ function battlePanel(){
     }
     lastDrop=null;
   },true);
+  const actionDrag='application/x-conceptterra-action';
+  board.addEventListener('dragstart',event=>{
+    if(!event.dataTransfer.types.includes(actionDrag))return;
+    dragging=true;
+    hoverNode=null;
+    renderForecast(null);
+  });
+  board.addEventListener('dragend',endDragPreview);
   board.addEventListener('dragover',event=>{
-    if(event.dataTransfer.types.includes('application/x-conceptterra-action')&&event.target.closest('[data-tile]')){
-      event.preventDefault();event.dataTransfer.dropEffect='link';
+    if(!event.dataTransfer.types.includes(actionDrag))return;
+    dragging=true;
+    const target=dropTargetFor(event.target);
+    previewDrop(target);
+    if(target){
+      event.preventDefault();
+      event.dataTransfer.dropEffect=forecast.hidden?'none':'link';
     }
   });
+  board.addEventListener('dragleave',event=>{
+    const bounds=board.getBoundingClientRect();
+    if(event.clientX<bounds.left||event.clientX>=bounds.right||event.clientY<bounds.top||event.clientY>=bounds.bottom)
+      previewDrop(null);
+  });
   board.addEventListener('drop',event=>{
-    if(!event.dataTransfer.getData('application/x-conceptterra-action'))return;
-    const target=event.target.closest('[data-intent-id],[data-unit-id],[data-tile]');
+    if(!event.dataTransfer.getData(actionDrag))return;
+    const target=dropTargetFor(event.target);
+    endDragPreview();
     if(target){
       event.preventDefault();
       lastDrop={target,at:performance.now()};
-      dropTargets.get(target)?.();
+      dropTargets.get(target).apply();
     }
   });
 
@@ -3962,18 +5156,23 @@ function battlePanel(){
     const reserved=id=>others.filter(slot=>slot.card===id).length;
     const handCount=id=>realHand.filter(card=>card.id===id).length;
     const playableCount=id=>battleCards.filter(card=>card.id===id).length-Number(self.sealedHighest?.round===b.round&&self.sealedHighest.id===id);
-    for(const control of handRows.querySelectorAll('.battle-skill')){
+    const handControls=[...handRows.querySelectorAll('.battle-skill')];
+    const selectedKey=draft.handChoice??handControls.find(control=>control.dataset.card===draft.card&&!control.dataset.locked)?.dataset.handChoice;
+    for(const control of handControls){
       const id=control.dataset.card,choice=battleCards.find(card=>card.id===id);
-      control.setAttribute('aria-pressed',String(id===(editable?draft.card:draft.card||'')));
+      const key=control.dataset.handChoice;
+      control.setAttribute('aria-pressed',String(id===draft.card&&key===selectedKey));
       const paid=others.filter(slot=>slot.card&&!battleCards.find(card=>card.id===slot.card)?.freeAction).length;
-      control.disabled=!editable||!!id&&(!choice?.freeAction&&paid>=actionLimit||!cardUsable(self,choice)||reserved(id)>=playableCount(id));
+      control.disabled=!editable||!!id&&(control.dataset.locked==='true'||others.some(slot=>slot.handChoice===key)||!choice?.freeAction&&paid>=actionLimit||!cardUsable(self,choice,b.round)||reserved(id)>=playableCount(id));
     }
     queueSlots.forEach((button,index)=>{
       const name=battleCards.find(card=>card.id===slots[index].card)?.name;
       button.textContent=(index+1)+'번 · '+(name||'비어 있음');
       button.setAttribute('aria-pressed',String(index===draft.slot));
     });
-    const card=battleCards.find(c=>c.id===draft.card);
+    const projected=projectedCards(slots);
+    const card=projected[draft.slot];
+    renderTagPicker(card);
     const tileCapable=gridCanAimTile(card)&&(!collapsed||card?.target==='tile');
     const aimOnClick=tileCapable&&['splash','tile'].includes(card?.target);
     const targetingTile=card?.target==='tile'||tileCapable&&draft.targetTile!=null;
@@ -3998,15 +5197,16 @@ function battlePanel(){
     const tileGroups=targetingTile?gridTileGroups(card,{...self,pos},center,b.units,b.walls):null;
     const candidatesFor=choice=>{
       if(!choice||choice.target==='tile'||choice.role==='counter')return [];
-      if(collapsed&&choice.role!=='guard')return collapseTargets(choice,{...self,pos},b.units,b.walls);
+      if(collapsed&&choice.role!=='guard')return collapseTargets(gridRandomTarget(choice)?{...choice,target:'area'}:choice,{...self,pos},b.units,b.walls);
       return b.units.filter(u=>u.hp>0&&gridCardHasReach(choice,pos,targetPos(u),b.walls)&&
         (choice.role==='guard'?!u.enemy&&u.id!==self.id:choice.target==='self'?u.id===self.id:
-          choice.targetSide==='any'?(!choice.allyAttack||u.id!==self.id):choice.targetSide==='ally'?u.enemy===self.enemy&&(choice.includeSelf||u.id!==self.id):u.enemy));
+          choice.targetSide==='any'?(!choice.allyAttack||choice.includeSelf||u.id!==self.id):choice.targetSide==='ally'?u.enemy===self.enemy&&(choice.includeSelf||u.id!==self.id):u.enemy));
     };
     const candidates=candidatesFor(card);
     const targetLimit=gridTargetLimit(card);
-    const manual=!collapsed&&!targetingTile&&(guarding||targetLimit);
-    const chosen=new Set(manual?draft.targets.filter(id=>guarding||candidates.some(u=>u.id===id)):collapsed&&guarding?[]:candidates.map(u=>u.id));
+    const randomTarget=gridRandomTarget(card);
+    const manual=!randomTarget&&!collapsed&&!targetingTile&&(guarding||targetLimit);
+    const chosen=new Set(randomTarget?[]:manual?draft.targets.filter(id=>guarding||candidates.some(u=>u.id===id)):collapsed&&guarding?[]:candidates.map(u=>u.id));
     const primary=targetingTile?tileGroups.primary:card?.splash&&candidates.find(u=>chosen.has(u.id));
     const secondary=targetingTile?tileGroups.secondary:gridSplashTargets(card,self,primary,b.units);
     const splashCenter=targetingTile?center:primary?.pos;
@@ -4018,17 +5218,17 @@ function battlePanel(){
     const target=b.units.find(unit=>unit.id===intent?.target);
     if(intent?.id){draft.foeIntent=intent.id;foeIntent.value=intent.id;}
     const clashTaken=others.some(slot=>slot.clash&&(!intent?.id||slot.foeIntent===intent.id));
-    const incoming=intent?.reachable&&!intent.card.support&&target&&foe&&gridCardHasReach(intent.card,foe.pos,targetPos(target),b.walls);
+    const incoming=intentCanClash(intent,foe)&&target&&gridCardHasReach(intent.card,foe.pos,pos,b.walls);
     const guardClashAllowed=(choice,scheduled,legal=candidates)=>{
       const attacker=b.units.find(unit=>unit.id===(scheduled?.attacker||'enemy'));
       const victim=b.units.find(unit=>unit.id===scheduled?.target);
-      return !collapsed&&choice.clash&&attacker?.hp>0&&victim?.hp>0&&scheduled.reachable&&!scheduled.card.support&&
+      return !collapsed&&choice.clash&&attacker?.hp>0&&victim?.hp>0&&intentCanClash(scheduled,attacker)&&
         gridCardHasReach(scheduled.card,attacker.pos,targetPos(victim),b.walls)&&
         gridCardHasReach(scheduled.card,attacker.pos,pos,b.walls)&&
         (victim.id===self.id||!scheduled.card.unredirectable&&legal.includes(victim));
     };
-    const canClash=!targetingTile&&!collapsed&&card?.clash&&!clashTaken&&(guarding?guardClashAllowed(card,intent):
-      !['assist','counter','evade'].includes(card.role)&&incoming&&chosen.has(foe?.id)&&(!intent.card.unredirectable||intent.target===self.id));
+    const canClash=!randomTarget&&!targetingTile&&!collapsed&&card?.clash&&!clashTaken&&(guarding?guardClashAllowed(card,intent):
+      !['assist','counter','evade','defense'].includes(card.role)&&incoming&&chosen.has(foe?.id)&&(!intent.card.unredirectable||intent.target===self.id));
     if(editable){
       draft.targets=manual?[...chosen]:[];
       const canIntercept=canClash&&intent.target!==self.id&&
@@ -4038,6 +5238,13 @@ function battlePanel(){
       if(!canClash||draft.stance==='intercept'&&!canIntercept||guarding&&draft.stance==='clash'&&clash.options[1].disabled){
         draft.clash=false;
         draft.stance='unopposed';
+      }
+      const movedToMeet=pos!==self.pos&&!draft.actionLink&&draft.targets.includes(foe?.id);
+      if(canClash&&!guarding&&(draft.actionLink===(intent.id||'enemy')||movedToMeet)&&
+        (intent.target===self.id||canIntercept)){
+        draft.actionLink=intent.id||'enemy';
+        draft.clash=true;
+        draft.stance=intent.target===self.id?'clash':'intercept';
       }
       if(guarding&&draft.clash)draft.actionLink=intent.id||'enemy';
     }
@@ -4052,14 +5259,13 @@ function battlePanel(){
     fieldView.overlay.replaceChildren();
     linkPosition=pos;
     updateActionLinks(slotChoices());
-    forecast.textContent=draft.clash?'합 예고 · '+card.name+' ↔ '+intent.card.name:recentClash?'직전 '+recentClash:'';
     const path=paths.get(pos)||[],point=gridPoint(pos);
     if(path.length)fieldView.tiles[pos].append(marker);
     else marker.remove();
     moveInfo.textContent='이동 '+gridTravelCost(path,terrain)+'/'+self.move+' · '+String.fromCharCode(65+point.x)+(point.y+1);
     const invalidSlot=slotChoices().findIndex((slot,index,choices)=>{
       if(!slot.card)return false;
-      const choice=battleCards.find(card=>card.id===slot.card);
+      const choice=projected[index];
       if(!cardUsable(self,choice))return true;
       if(choices.filter(other=>other.card===slot.card).length>playableCount(slot.card))return true;
       if(choice.effects.some(effect=>effect.kind==='copyChosen')&&
@@ -4070,13 +5276,14 @@ function battlePanel(){
       if(choice.role==='guard')return slot.clash?!guardClashAllowed(choice,b.intentQueue?intentQueue.find(item=>item.id===slot.foeIntent):b.intent,legal):
         slot.targets.some(id=>!legal.some(u=>u.id===id));
       if(!legal.length)return true;
-      if(!collapsed&&gridTargetLimit(choice)){
-        if(!slot.targets.length||slot.targets.some(id=>!legal.some(u=>u.id===id)))return true;
+      if(!collapsed&&!gridRandomTarget(choice)&&gridTargetLimit(choice)){
+        if(!slot.targets.length||slot.targets.length>gridTargetLimit(choice)||slot.targets.some(id=>!legal.some(u=>u.id===id)))return true;
       }
       if(!slot.clash)return false;
       if(b.intentQueue){
         const scheduled=b.intentQueue.find(item=>item.id===slot.foeIntent);
-        return !scheduled?.reachable||scheduled.card.support||!slot.targets.includes(scheduled.attacker);
+        const attacker=findUnit(scheduled?.attacker);
+        return !intentCanClash(scheduled,attacker)||!gridCardHasReach(scheduled.card,attacker.pos,pos,b.walls)||!slot.targets.includes(scheduled.attacker);
       }
       return !incoming||clashTaken&&index===draft.slot;
     });
@@ -4087,7 +5294,7 @@ function battlePanel(){
     const names=countering?'반격 대기':guarding?(designated?.name||'자동 엄호'):candidates.filter(u=>chosen.has(u.id)).map(u=>u.name).join(', ');
     if(!editable)status.textContent='행동 확정 · '+(selected.map(slot=>battleCards.find(card=>card.id===slot.card)?.name).filter(Boolean).join(' → ')||'이동만 / 대기')+(awaiting.length?' · 대기 '+awaiting.length+'명':' · 라운드 진행 대기');
     else if(invalidSlot>=0&&invalidSlot!==draft.slot)status.textContent=(invalidSlot+1)+'번 카드의 대상 또는 선택을 확인하세요.';
-    else if(draft.card===null)status.textContent=compactBattleScreen.matches?'카드나 이동할 칸을 고르세요.':'손패에서 카드를 고르세요. 이동할 칸도 선택할 수 있어요.';
+    else if(draft.card===null)status.textContent='손패에서 카드를 고르세요. 이동할 칸도 선택할 수 있어요.';
     else if(!actionLimit&&!freeActions)status.textContent='행동량 0 · 카드를 사용할 수 없어요. 이동하거나 대기하세요.';
     else if(!card)status.textContent='이동할 칸을 선택하거나 현재 위치에서 대기하세요.';
     else if(requiresCopy&&!copy.value)status.textContent=copy.options.length>1?'손패에서 복제할 카드를 고르세요.':'복제할 다른 카드가 손패에 없어요.';
@@ -4103,17 +5310,44 @@ function battlePanel(){
     else if(card.splash)status.textContent=primary
       ?'주 대상 '+primary.name+(secondary.length?' · 예상 부 대상 '+secondary.map(unit=>unit.name).join(', '):' · 범위 안에 부 대상 없음')
       :'주 사거리 안에서 대상이나 빈 칸을 눌러 광역 중심을 지정하세요.';
+    else if(randomTarget&&candidates.length)status.textContent='행동 시 사거리 안에서 무작위로 최대 '+targetLimit+'명 지정';
     else if(automatic&&candidates.length)status.textContent=card.target==='self'?'자신에게 사용':'예상 자동 표적 · '+names+' · 행동 시 다시 계산';
     else if(!candidates.length)status.textContent=tileCapable?'사거리 안의 칸을 지정할 수 있어요.':'사거리 안에 대상이 없어요. 이동할 칸이나 카드를 바꿔 보세요.';
-    else if(manual)status.textContent=chosen.size?'대상 '+chosen.size+'/'+card.target+' · '+names:'카드나 행동 노드를 대상에게 끌어다 놓으세요. 최대 '+card.target+'명';
+    else if(manual)status.textContent=chosen.size?'대상 '+chosen.size+'/'+card.target+' · '+names:'대상을 누르거나 카드를 끌어다 놓으세요. 최대 '+card.target+'명';
     else status.textContent=(card.target==='area'?'광역 대상 · ':'자신에게 사용 · ')+names;
 
-    const pickUnit=(unit,intentNode)=>{
-      const choice=candidates.find(candidate=>candidate.id===unit.id);
-      if(!editable||!card)return false;
+    const canAddUnit=unit=>!!(editable&&card&&!randomTarget&&(guarding||targetLimit)&&candidates.includes(unit)&&
+      (guarding||targetLimit===1||chosen.size<targetLimit||chosen.has(unit.id)));
+    const scheduledClash=(unit,scheduled)=>{
+      if(!scheduled||others.some(slot=>slot.clash&&(!scheduled.id||slot.foeIntent===scheduled.id)))return false;
+      if(guarding)return guardClashAllowed(card,scheduled);
+      const victim=victimOf(scheduled);
+      return unit.enemy&&!collapsed&&card.clash&&!['assist','counter','evade','defense'].includes(card.role)&&intentCanClash(scheduled,unit)&&
+        victim?.hp&&(!scheduled.card.unredirectable||victim.id===self.id)&&
+        gridCardHasReach(scheduled.card,unit.pos,pos,b.walls);
+    };
+    const moveClashIntent=unit=>pos!==self.pos&&unit.enemy?
+      (intentQueue.length?intentQueue:[intent]).find(action=>(action?.attacker||'enemy')===unit.id&&scheduledClash(unit,action)):null;
+    const previewUnit=(unit,scheduled)=>{
+      if(!editable||!card||randomTarget)return null;
+      scheduled??=moveClashIntent(unit);
+      const victim=scheduled&&victimOf(scheduled);
+      if(guarding&&scheduled?!(victim&&(victim.id===self.id||candidates.includes(victim))):!canAddUnit(unit))return null;
+      const clash=!!scheduledClash(unit,scheduled);
+      return {left:{unit:self,intent:{card}},right:scheduled&&{unit,intent:scheduled,target:victim},
+        target:guarding&&scheduled?victim:unit,clash,intercept:clash&&victim?.id!==self.id};
+    };
+    const previewTile=tile=>{
+      if(!editable||!tileCapable||!legalTile(card,tile))return null;
+      const {primary,secondary}=gridTileGroups(card,{...self,pos},tile,b.units,b.walls);
+      return {left:{unit:self,intent:{card}},target:primary,targets:[primary,...secondary].filter(Boolean),centerTile:tile};
+    };
+    const pickUnit=(unit,intentNode,drop=false)=>{
+      if(!editable||!card||randomTarget)return false;
+      intentNode??=moveClashIntent(unit);
       if(intentNode&&guarding){
         const protectedUnit=b.units.find(value=>value.id===intentNode.target);
-        if(guardClashAllowed(card,intentNode)&&!others.some(slot=>slot.clash&&(!intentNode.id||slot.foeIntent===intentNode.id))){
+        if(scheduledClash(unit,intentNode)){
           draft.targets=[];draft.actionLink=intentNode.id||'enemy';draft.foeIntent=intentNode.id||'';
           draft.clash=true;draft.stance=protectedUnit.id===self.id?'clash':'intercept';refresh();return true;
         }
@@ -4121,9 +5355,9 @@ function battlePanel(){
           draft.targets=protectedUnit.id===self.id?[]:[protectedUnit.id];draft.actionLink=intentNode.id||'enemy';draft.clash=false;draft.stance='unopposed';refresh();return true;
         }
       }
-      if(!choice||!(guarding||targetLimit))return false;
+      if(!canAddUnit(unit))return false;
       const ids=new Set(draft.targets.filter(id=>candidates.some(candidate=>candidate.id===id)));
-      if(!intentNode&&ids.has(unit.id)&&draft.targetTile==null&&draft.stance==='unopposed')ids.delete(unit.id);
+      if(!drop&&!intentNode&&ids.has(unit.id)&&draft.targetTile==null&&draft.stance==='unopposed')ids.delete(unit.id);
       else if(guarding||targetLimit===1){ids.clear();ids.add(unit.id);}
       else if(ids.size<targetLimit||ids.has(unit.id))ids.add(unit.id);
       else return false;
@@ -4131,10 +5365,8 @@ function battlePanel(){
       draft.targetTile=null;
       draft.stance='unopposed';draft.clash=false;draft.foeIntent='';draft.actionLink=intentNode?(intentNode.id||'enemy'):'';
       if(intentNode){
-        const victim=b.units.find(value=>value.id===intentNode.target);
-        const already=others.some(slot=>slot.clash&&(!intentNode.id||slot.foeIntent===intentNode.id));
-        if(unit.enemy&&!already&&card.clash&&!['guard','assist','counter'].includes(card.role)&&intentNode.reachable&&!intentNode.card.support&&
-            victim?.hp&&(!intentNode.card.unredirectable||victim.id===self.id)&&gridCardHasReach(intentNode.card,unit.pos,pos,b.walls)){
+        const victim=victimOf(intentNode);
+        if(scheduledClash(unit,intentNode)){
           draft.stance=victim.id===self.id?'clash':'intercept';
           draft.clash=true;
           draft.foeIntent=intentNode.id||'';
@@ -4143,36 +5375,43 @@ function battlePanel(){
       refresh();
       return true;
     };
-    const pickCenter=tile=>{
+    const pickCenter=(tile,drop=false)=>{
       if(!editable||!tileCapable||!legalTile(card,tile))return false;
-      draft.targetTile=center===tile?null:tile;
+      draft.targetTile=!drop&&center===tile?null:tile;
       draft.targets=[];draft.stance='unopposed';draft.clash=false;draft.foeIntent='';draft.actionLink='';
       refresh();
       return true;
     };
     for(const {node,intent:scheduled,unit} of fieldView.nodes){
       node.setAttribute('aria-pressed',String(draft.clash&&(scheduled.id?scheduled.id===draft.foeIntent:unit.id==='enemy')));
-      node.onclick=guarding&&card.clash&&editable&&unit.enemy?event=>{
-        if(pickUnit(unit,scheduled))event.stopPropagation();
+      node.onclick=editable&&card&&unit.enemy?event=>{
+        if(pickUnit(unit,scheduled)){
+          event.preventDefault();
+          event.stopPropagation();
+          if(hoverNode===node&&!dragging)renderForecast(pairFor({node,intent:scheduled,unit}));
+        }else openBattleCard(scheduled.card,unit);
       }:null;
-      dropTargets.set(node,()=>{
-        if(!pickUnit(unit,scheduled)){
-          if(editable&&card?.target==='tile'&&legalTile(card,unit.pos)){draft.targetTile=unit.pos;refresh();}
-          else node.focus();
-        }
+      dropTargets.set(node,{
+        apply:()=>pickUnit(unit,scheduled,true)||card?.target==='tile'&&pickCenter(unit.pos,true),
+        preview:()=>previewUnit(unit,scheduled)||(card?.target==='tile'?previewTile(unit.pos):null)
       });
     }
     for(const [id,token] of fieldView.tokens){
       const unit=b.units.find(value=>value.id===id);
       token.onclick=event=>{
         event.stopPropagation();
+        if(chooseBoardTarget(unit.pos,unit))return;
         inspect(unit);
       };
-      dropTargets.set(token,()=>{
-        if(!pickUnit(unit)){
-          if(editable&&card?.target==='tile'&&legalTile(card,unit.pos)){draft.targetTile=unit.pos;refresh();}
-        }
+      dropTargets.set(token,{
+        apply:()=>pickUnit(unit,null,true)||tileCapable&&pickCenter(unit.pos,true),
+        preview:()=>previewUnit(unit)||previewTile(unit.pos)
       });
+    }
+    function chooseBoardTarget(position,unit){
+      if(aimOnClick)return !moveMode&&
+        (card.target==='splash'&&unit&&pickUnit(unit)||pickCenter(position));
+      return !!(manual&&unit&&pickUnit(unit));
     }
     fieldView.tiles.forEach((tile,i)=>{
       const targetUnit=manual?(candidates.find(u=>targetPos(u)===i)||(designated?.pos===i?designated:null)):null;
@@ -4194,14 +5433,18 @@ function battlePanel(){
       tile.setAttribute('aria-disabled',String(!inspected&&(!editable||(!canAimTile&&!canChooseMove&&!targetUnit))));
       const position=gridPoint(i),coord=String.fromCharCode(65+position.x)+(position.y+1);
       const occupant=targetUnit||inspected;
-      tile.setAttribute('aria-label',coord+(occupant?' · '+occupant.name:'')+(isChosen?(targetingTile?' · 광역 중심':primary?' · 주 대상':automatic?' · 예상 자동 표적':' · 선택된 대상'):secondaryTarget?' · 예상 부 대상':canChooseMove?' · 이동 가능':canAimTile?' · 광역 중심 지정 가능':targetUnit?' · 대상 지정 가능':''));
-      dropTargets.set(tile,()=>{
-        if(card?.target==='splash'&&inspected&&pickUnit(inspected))return;
-        if(canAimTile&&pickCenter(i))return;
-        if(editable&&targetUnit&&!tileCapable)pickUnit(targetUnit);
+      tile.setAttribute('aria-label',coord+(occupant?' · '+occupant.name:'')+(isChosen?(targetingTile?' · 광역 중심':primary?' · 주 대상':automatic?' · 예상 자동 표적':' · 선택된 대상'):secondaryTarget?' · 예상 부 대상':canChooseMove?' · 이동 가능':targetUnit?' · 대상 지정 가능':canAimTile?' · 광역 중심 지정 가능':''));
+      dropTargets.set(tile,{
+        apply:()=>{
+          if(card?.target==='splash'&&inspected&&pickUnit(inspected,null,true))return true;
+          if(canAimTile&&pickCenter(i,true))return true;
+          return !!(editable&&targetUnit&&!tileCapable&&pickUnit(targetUnit,null,true));
+        },
+        preview:()=>(card?.target==='splash'&&inspected&&previewUnit(inspected))||
+          previewTile(i)||(targetUnit&&!tileCapable&&previewUnit(targetUnit))
       });
       tile.onclick=()=>{
-        if(aimOnClick&&!moveMode&&(card.target==='splash'&&inspected&&pickUnit(inspected)||pickCenter(i)))return;
+        if(chooseBoardTarget(i,inspected))return;
         if(canChooseMove){draft.pos=i;refresh();return;}
         if(inspected)inspect(inspected);
       };
@@ -4280,29 +5523,32 @@ async function paperHeartbeat(){
       intel:!!(paperIntel?.isConnected&&paperIntel.open),activity});
     if(state!==old)return;
     state=next;
-    if(next.battle?.round!==old.battle.round||next.battle?.phase!==old.battle.phase){battleDraft=null;render();}
-    else paperVisuals();
+    applyRemoteState(old);
   }catch{if(activity)paperActivity=true;}
   finally{paperSending=false;}
 }
 const cardListPositions=new Map();
 function battleEditControls(){
   const pending=state.pendingEdits||[];
-  const own=state.battle.units.find(unit=>unit.id===state.me);
-  if(!own?.hp&&(!state.manager||!pending.length))return null;
-  const box=section('전투 중 변경',note('캐릭터·카드·덱을 저장한 뒤 적용을 요청하세요. GM이 승인하면 현재 전투에 반영돼요.'));
+  const battle=state.battle;
+  const betweenBattles=battle?.phase!=='planning';
+  const canRequest=state.canRequestEdit;
+  if(!canRequest&&(!state.manager||!pending.length))return null;
+  const box=section('캐릭터 변경 요청',note(betweenBattles?
+    '저장한 변경 사항을 GM에게 보낼 수 있어요. 다음 전투에서 사용합니다. 여정 덱 변경은 카드 · 덱에서 따로 요청하세요.':
+    '캐릭터·카드·덱을 저장한 뒤 적용을 요청하세요. GM이 승인하면 현재 전투에 반영돼요.'));
   box.classList.add('battle-edits');
-  if(own?.hp&&tab!=='battle')box.append(button(pending.some(edit=>edit.actor===state.me)?
-    '변경 적용 요청 갱신':'GM에게 변경 적용 요청',()=>send('requestEdit')));
+  if(canRequest&&(tab!=='battle'||betweenBattles))box.append(button(pending.some(edit=>edit.actor===state.me)?
+    '변경 적용 요청 갱신':'GM에게 변경 적용 요청',()=>send('requestEdit',{battleId:battle?.id||null})));
   if(state.manager)for(const edit of pending){
     const row=el('div',undefined,{class:'stack'});
     row.append(el('strong',edit.name+'의 적용 요청'),note('덱 '+edit.cardNames.join(', ')+' · 패시브 '+(edit.passiveNames.join(', ')||'없음')));
     const actions=el('div',undefined,{class:'row'});
-    actions.append(button('승인하고 즉시 적용',()=>send('reviewEdit',{id:edit.id,approve:true}),true),
+    actions.append(button(edit.next?'다음 전투용 승인':'승인하고 즉시 적용',()=>send('reviewEdit',{id:edit.id,approve:true}),true),
       button('반려',()=>send('reviewEdit',{id:edit.id,approve:false})));
     row.append(actions);box.append(row);
   }
-  return tab==='battle'&&(!state.manager||!pending.length)?null:box;
+  return tab==='battle'&&!betweenBattles&&(!state.manager||!pending.length)?null:box;
 }
 
 
@@ -4345,8 +5591,10 @@ function syncPassiveVisuals(){
     if(!key)continue;
     const popups=el('div',undefined,{class:'battle-passive-popups','aria-live':'polite'});
     popups.dataset.events=key;
-    for(const event of show)popups.append(el('small',event.name+(event.detail?' · '+event.detail:''),
-      {class:'battle-passive-popup '+event.tone}));
+    for(const event of show){
+      const icon=event.tone.startsWith('stack-')?(event.icon||keywordIcon(event.name))+' ':'';
+      popups.append(el('small',icon+event.name+(event.detail?' · '+event.detail:''),{class:'battle-passive-popup '+event.tone}));
+    }
     token.append(popups);
   }
   if(events.length)passiveVisualTimer=setTimeout(syncPassiveVisuals,Math.min(...events.map(event=>event.at+5000))-now);
@@ -4388,25 +5636,50 @@ function battleDialoguePanel(){
     const speakerField=field('화자',speaker);
     root.append(el('summary','전투 채팅'),history,speakerField,dialogueForm('전투 채팅 대사','전투 중 대사 입력',speaker));
     battleDialogue={root,history,speaker,speakerField,lastId:null};
+    root.addEventListener('toggle',()=>{
+      if(root.open)restoreBattleChatScroll();
+    });
   }
-  const {root,history}=battleDialogue;
-  battleDialogue.speakerField.hidden=!state.manager;
-  if(state.manager)dialogueSpeakerOptions(battleDialogue.speaker);
+  const {root,history,speaker,speakerField}=battleDialogue;
+  speakerField.hidden=!state.manager;
+  const speakerKey=JSON.stringify([state.manager,state.storyOpening?.id,state.dialogueFoes]);
+  if(state.manager&&speakerKey!==battleDialogue.speakerKey){
+    dialogueSpeakerOptions(speaker);
+    battleDialogue.speakerKey=speakerKey;
+  }
   const entries=(state.dialogue||[]).slice(-12);
   const lastId=entries.at(-1)?.id||'';
   if(battleDialogue.lastId!==lastId){
-    const follow=history.scrollHeight-history.clientHeight-history.scrollTop<18;
-    const top=history.scrollTop;
+    rememberBattleChatScroll();
     history.replaceChildren(...entries.map(entry=>{
-      const row=el('li');
+      const row=el('li',undefined,{'data-message-id':entry.id});
       row.append(el('strong',entry.name),document.createTextNode(' · '+entry.message));
       return row;
     }));
     if(!entries.length)history.append(el('li','아직 대사가 없어요.'));
-    history.scrollTop=follow?history.scrollHeight:top;
+    restoreBattleChatScroll();
     battleDialogue.lastId=lastId;
   }
   return root;
+}
+function rememberBattleChatScroll(){
+  if(!battleDialogue?.root.open||!battleDialogue.root.isConnected)return;
+  const {history}=battleDialogue;
+  const bounds=history.getBoundingClientRect();
+  const rows=[...history.children].filter(row=>row.getBoundingClientRect().bottom>bounds.top);
+  battleDialogue.scroll={
+    follow:history.scrollHeight-history.clientHeight-history.scrollTop<18,
+    rows:rows.map(row=>[row.dataset.messageId,row.getBoundingClientRect().top-bounds.top])
+  };
+}
+function restoreBattleChatScroll(){
+  if(!battleDialogue?.root.open||!battleDialogue.root.isConnected)return;
+  const {history,scroll}=battleDialogue;
+  if(!scroll||scroll.follow){history.scrollTop=history.scrollHeight;return;}
+  const offsets=new Map(scroll.rows);
+  const anchor=[...history.children].find(row=>offsets.has(row.dataset.messageId));
+  history.scrollTop=anchor?history.scrollTop+anchor.getBoundingClientRect().top-
+    history.getBoundingClientRect().top-offsets.get(anchor.dataset.messageId):0;
 }
 function paperLocksNavigation(){
   return state?.battle?.phase==='planning'&&!!state.battle.paper;
@@ -4572,22 +5845,88 @@ function journeyDownloadButton(){
   return download;
 }
 function updateStoryOpening(){
-  const opening=state.storyOpening;
-  const key=JSON.stringify([opening,state.canManageStory,state.dialogueCheckPlayers]);
+  const opening=state.storyOpening, finale=state.storyFinale;
+  const key=JSON.stringify([opening,finale,state.canManageStory,state.dialogueCheckPlayers,state.storyMode]);
   if(dialogue.storyKey===key)return;
   dialogue.storyKey=key;
-  dialogue.story.hidden=!opening;
+  const peaceful=state.storyMode?.lastPeaceful;
+  dialogue.story.hidden=opening?opening.reading:!peaceful&&!finale;
   dialogue.story.replaceChildren();
-  if(!opening)return;
   const content=dialogue.story;
+  if(opening?.tunnel){
+    content.append(el('strong','터널 안에서 무엇을 할까요?'));
+    if(opening.tunnel.canChoose){
+      const choices=el('div',undefined,{class:'row'});
+      for(const option of opening.tunnel.options)choices.append(button(option.label,
+        ()=>send('storyTunnel',{id:opening.id,choice:option.id})));
+      content.append(choices);
+    }
+    if(opening.tunnel.waiting.length)content.append(note('행동을 고르는 승객 · '+opening.tunnel.waiting.join(', ')));
+    if(state.canManageStory)content.append(button('남은 행동 없이 진행',()=>send('storyTunnel',{id:opening.id,choice:'finish'})));
+    return;
+  }
+  if(finale){
+    const endingNames={true:'진 엔딩',normal:'노말 엔딩',pacifist:'불살 엔딩'};
+    const proceed=label=>button(label,()=>send('storyFinaleAdvance',{phase:finale.phase,step:finale.step}),true);
+    if(finale.phase==='complete'){
+      content.append(el('strong',endingNames[finale.ending]));
+    }else if(finale.phase==='answer'){
+      if(finale.canAnswer){
+        if(finale.virtues.length){
+          const answer=formFor('storyAnswer',(_,data)=>({belief:data.get('belief'),virtue:data.get('virtue')}));
+          const belief=area('belief','',240);belief.required=true;
+          const virtue=select('virtue',finale.virtues,finale.virtues[0][0]);
+          answer.append(field('끝까지 지킬 신념',belief),field('이번 여정에서 얻은 미덕',virtue),submit('페이퍼 마스크에게 대답'));
+          content.append(answer);
+        }
+        content.append(button('침묵한다',()=>send('storyAnswer',{})));
+      }
+      if(finale.waiting.length){
+        content.append(note('아직 답하지 않은 승객 · '+finale.waiting.join(', ')));
+        if(state.canManageStory)content.append(button('대답 마감',()=>{
+          if(confirm('아직 답하지 않은 승객을 침묵으로 기록하고 진행할까요?'))
+            send('storyFinaleAdvance',{phase:finale.phase,step:finale.step,closeAnswers:true});
+        }));
+      }else if(state.canManageStory)content.append(proceed('일행의 대답을 전한다'));
+    }else if(finale.canResist||state.canManageStory){
+      content.append(proceed(finale.phase==='resist'?finale.action:'이루다 1팀의 신호를 바라본다'));
+    }
+    return;
+  }
+  if(!opening){
+    if(!peaceful)return;
+    const complete=state.storyMode.index===state.storyMode.length;
+    content.append(note(complete?'전투 없이 마지막 장면을 마쳤어요.':'전투 없이 이 장면을 통과했어요.'));
+    if(state.canManageStory&&!complete)content.append(button('다음 장면 준비',()=>{selectedBattleMode='story';switchTab('battle');},true));
+    return;
+  }
   if(opening.choice){
     const {name,label,action,defy}=opening.choice;
     content.append(note(name+' · '+label+(defy?' · '+action:'')));
     if(defy)content.append(note('GM이 이 행동에 응답할 수 있어요. 대화하거나 능력치 판정을 요청한 뒤 진행하세요.'));
-    if(state.canManageStory)content.append(button('전투 시작',()=>send('storyContinue',{id:opening.id}),true));
+    if(state.canManageStory){
+      if(opening.masks){
+        for(const [mask,label,proposal] of [
+          ['paper','페이퍼 마스크','회수 장치에 들어가라는 제안'],
+          ['book','북 마스크','내면에서 목소리를 가려낼 메모']
+        ]){
+          const decision=opening.masks[mask];
+          content.append(note(label+' · '+proposal+(decision?(decision==='accept'?' · 수락':' · 거절'):'')));
+          if(!decision){
+            const choices=el('div',undefined,{class:'row'});
+            choices.append(button(label+' 제안 수락',()=>send('storyMask',{id:opening.id,mask,decision:'accept'})),
+              button(label+' 제안 거절',()=>send('storyMask',{id:opening.id,mask,decision:'refuse'})));
+            content.append(choices);
+          }
+        }
+        if(!opening.masks.paper||!opening.masks.book)return;
+      }
+      if(!opening.choice.peaceful)content.append(button('전투 시작',()=>send('storyContinue',{id:opening.id}),!defy));
+      if(opening.choice.peaceful||defy)content.append(button('전투 없이 진행',
+        ()=>send('storyContinue',{id:opening.id,peaceful:true}),true));
+    }
   }else if(opening.reading){
-    if(state.canManageStory)content.append(button('다음 대사',()=>send('storyAdvance',{id:opening.id,cursor:opening.cursor}),true));
-    else content.append(note('GM이 다음 대사를 넘길 때까지 기다려 주세요.'));
+    return;
   }else if(!opening.mode&&state.canManageStory){
     const choose=formFor('storyConfigureChoice',(_,data)=>({id:opening.id,mode:data.get('mode'),chooser:data.get('chooser')}));
     const mode=select('mode',[['vote','승객 투표'],['individual','개인 선택']],'vote');
@@ -4630,23 +5969,21 @@ function updateStoryOpening(){
     }
   }else content.append(note('승객의 선택을 기다리고 있어요.'));
 }
-function dialoguePanel(){
+function dialoguePanel({preserveStory=false,preserveChecks=false}={}){
   if(!dialogue){
     const stage=el('div',undefined,{class:'dialogue-stage'});
     const portraits=el('div',undefined,{class:'dialogue-portraits','aria-hidden':'true'});
     const speaker=el('strong','대화');
-    const words=el('p','첫 대사를 입력해 이야기를 시작하세요.');
+    const words=el('span','첫 대사를 입력해 이야기를 시작하세요.',{class:'dialogue-words'});
     const line=el('div',undefined,{class:'dialogue-line'});
-    const reading=el('div',undefined,{'aria-live':'polite','aria-atomic':'true'});
-    const pageCount=el('span',undefined,{class:'dialogue-page-count'});
-    const prev=button('이전',()=>stepDialoguePage(-1));
-    const next=button('다음',()=>stepDialoguePage(1));
-    const pager=el('div',undefined,{class:'dialogue-page-nav','aria-label':'대사 읽기'});
-    pager.append(prev,pageCount,next);
-    pager.hidden=true;
+    const reading=button('',advanceDialogue);
+    reading.className='dialogue-reading';
+    reading.setAttribute('aria-description','클릭하거나 Enter를 눌러 대사를 넘깁니다.');
+    const live=el('div',undefined,{'aria-live':'polite','aria-atomic':'true'});
     const story=el('div',undefined,{class:'stack story-dialogue-controls'});
     reading.append(speaker,words);
-    line.append(reading,pager,story);
+    live.append(reading);
+    line.append(live,story);
     stage.append(portraits);
     const speakerSelect=select('dialogueSpeaker',[],'');
     const controls=el('div',undefined,{class:'dialogue-gm-controls'});
@@ -4656,12 +5993,11 @@ function dialoguePanel(){
       if(!speakerSelect.value||!portrait.files.length)return;
       const selected=speakerSelect.value;
       try{
-        const image=await imageData(portrait.files[0],maxPortraitDataLength,maxPortraitSide,.93);
-        if(await send('dialogueEnemyArt',{speaker:selected,image}))portrait.value='';
+        if(await send('dialogueEnemyArt',{speaker:selected,portraitFile:portrait.files[0]}))portrait.value='';
       }catch(error){errors.textContent=error.message;}
     });
     const portraitControl=el('div',undefined,{class:'row'});
-    portraitControl.append(field('선택한 적의 스탠딩',portrait),register);
+    portraitControl.append(field('선택한 적의 스탠딩 (파일당 50MB)',portrait),register);
     controls.append(portraitControl);
     speakerSelect.onchange=()=>{portraitControl.hidden=!(state.dialogueFoes||[]).some(foe=>foe.id===speakerSelect.value);};
     const form=dialogueForm('대사','대사를 입력하세요',speakerSelect);
@@ -4722,7 +6058,8 @@ function dialoguePanel(){
     });
     historyToggle.setAttribute('aria-controls',transcript.id);
     historyToggle.setAttribute('aria-expanded','false');
-    chatTools.append(historyToggle,openCompose);
+    const reportButton=button('전투 통계',openBattleReport);
+    chatTools.append(historyToggle,openCompose,reportButton);
     const dock=el('div',undefined,{class:'dialogue-dock'});
     dock.append(transcript,chatTools,line);
     const checkTools=el('div',undefined,{class:'row'});
@@ -4748,8 +6085,8 @@ function dialoguePanel(){
     menu.append(el('summary','세션 메뉴'),menuItems);
     const root=el('section',undefined,{class:'dialogue-screen','aria-label':'세션 대화'});
     root.append(stage,dock,menu,composeDialog);
-    dialogue={root,stage,line,story,pager,prev,next,pageCount,checks,checkTools,rewardGrant,checkHistory,composeDialog,
-      checkSummary,checkArchive,download,publicStory,inventory,portraits,speaker,words,history,historyToggle,
+    dialogue={root,stage,line,story,reading,checks,checkTools,rewardGrant,checkHistory,composeDialog,
+      checkSummary,checkArchive,download,publicStory,inventory,portraits,speaker,words,history,historyToggle,reportButton,
       controls,speakerSelect,portraitControl,actors:new Map(),latest:null,page:0,pages:[]};
   }
   const {root,history}=dialogue;
@@ -4760,8 +6097,9 @@ function dialoguePanel(){
   const theme=state.dialogueTheme||battleStageArt[battle?.encounter?.id]||'dialogue-train';
   const backdrop=customArt?artUrl('board','battle.'+customArt,battle.id):'/battle-stage/'+theme+'-background.webp';
   dialogue.stage.style.setProperty('--dialogue-backdrop','url('+JSON.stringify(backdrop)+')');
-  updateStoryOpening();
+  if(!preserveStory)updateStoryOpening();
   controls.hidden=!state.manager;
+  dialogue.reportButton.hidden=!state.battleReport;
   dialogue.rewardGrant.hidden=!state.canGrantRewards;
   const seated=state.roster.some(player=>player.id===state.me);
   dialogue.download.hidden=!state.manager&&!seated;
@@ -4770,7 +6108,7 @@ function dialoguePanel(){
   const items=(state.storyInventory||[]).map(item=>item.name+' ×'+item.quantity);
   dialogue.inventory.hidden=!seated&&!state.trainShop?.locked&&!items.length;
   dialogue.inventory.textContent=['잔향 조각 '+(state.trainShop?.balance||0)+'개','덱 수정권 '+(state.trainShop?.permits||0)+'장',...items].join(' · ');
-  updateDialogueChecks();
+  if(!preserveChecks)updateDialogueChecks();
   const foes=state.manager&&!state.storyOpening?state.dialogueFoes||[]:[];
   const menu=JSON.stringify([state.manager,foes]);
   if(dialogue.foeMenu!==menu){
@@ -4784,7 +6122,11 @@ function dialoguePanel(){
   const openingId=state.storyOpening?.id;
   const openingChanged=dialogue.openingId!==openingId;
   dialogue.openingId=openingId;
-  if(latest?.id===dialogue.latest&&!openingChanged)return root;
+  if(latest?.id===dialogue.latest&&!openingChanged){
+    updateDialogueAdvance(messages);
+    return root;
+  }
+  const previousLatest=messages.findIndex(entry=>entry.id===dialogue.latest);
   const following=dialogue.entryId===dialogue.latest&&dialogue.page===dialogue.pages.length-1;
   const current=messages.findIndex(entry=>entry.id===dialogue.entryId);
   const followHistory=history.scrollHeight-history.clientHeight-history.scrollTop<18;
@@ -4800,20 +6142,40 @@ function dialoguePanel(){
   if(!messages.length)history.append(el('li','아직 대사가 없어요.'));
   history.scrollTop=followHistory?history.scrollHeight:top;
   const keep=current>=0&&!following&&!openingChanged;
-  showDialoguePage(messages,keep?current:messages.length-1,keep?dialogue.page:0);
+  const next=previousLatest>=0?Math.min(previousLatest+1,messages.length-1):messages.length-1;
+  showDialoguePage(messages,keep?current:next,keep?dialogue.page:0);
   return root;
 }
-function stepDialoguePage(direction){
+function updateDialogueAdvance(messages){
+  const opening=state.storyOpening;
+  const unread=dialogue.page+1<dialogue.pages.length||dialogue.entryId!==messages.at(-1)?.id;
+  const canAdvance=!!(dialogue.entryId&&(unread||opening?.reading&&state.canManageStory)&&!dialogue.advancing);
+  dialogue.reading.setAttribute('aria-disabled',String(!canAdvance));
+  dialogue.reading.tabIndex=canAdvance||document.activeElement===dialogue.reading?0:-1;
+}
+async function advanceDialogue(){
+  if(dialogue.reading.getAttribute('aria-disabled')==='true')return;
   const messages=state.dialogue||[];
   const index=messages.findIndex(entry=>entry.id===dialogue.entryId);
   if(index<0)return;
-  const nextPage=dialogue.page+direction;
-  if(nextPage<0&&index>0)showDialoguePage(messages,index-1,Infinity);
-  else if(nextPage>=dialogue.pages.length&&index<messages.length-1)showDialoguePage(messages,index+1,0);
-  else showDialoguePage(messages,index,nextPage);
+  if(dialogue.page+1<dialogue.pages.length){
+    showDialoguePage(messages,index,dialogue.page+1);
+  }else if(index<messages.length-1){
+    showDialoguePage(messages,index+1,0);
+  }else if(state.storyOpening?.reading&&state.canManageStory){
+    const {id,cursor}=state.storyOpening;
+    dialogue.advancing=true;
+    updateDialogueAdvance(messages);
+    try{
+      await send('storyAdvance',{id,cursor});
+    }finally{
+      dialogue.advancing=false;
+      updateDialogueAdvance(state.dialogue||[]);
+    }
+  }
 }
 function showDialoguePage(messages,index,page){
-  const {root,line,pager,prev,next,pageCount,portraits,speaker,words,actors}=dialogue;
+  const {root,line,portraits,speaker,words,actors}=dialogue;
   const entry=messages[index];
   const changed=dialogue.entryId!==entry?.id;
   if(changed)dialogue.pages=entry?dialoguePages(entry.message):[];
@@ -4823,11 +6185,9 @@ function showDialoguePage(messages,index,page){
   dialogue.page=Math.max(0,Math.min(lastPage,page));
   speaker.textContent=entry?.name||'대화';
   words.textContent=dialogue.pages[dialogue.page]||(entry?'':'첫 대사를 입력해 이야기를 시작하세요.');
-  pager.hidden=messages.length<=1&&lastPage<1;
-  prev.disabled=index<1&&dialogue.page===0;
-  next.disabled=isLatest&&dialogue.page>=lastPage;
-  pageCount.textContent=lastPage>0?(dialogue.page+1)+' / '+(lastPage+1):'';
-  line.dataset.readingEarlier=String(!isLatest||!!state.storyOpening&&entry?.actor?.startsWith('story:')&&dialogue.page<lastPage);
+  updateDialogueAdvance(messages);
+  line.scrollTop=0;
+  line.dataset.readingEarlier=String(!isLatest||!!(state.storyOpening||state.storyFinale||state.storyMode?.lastPeaceful)&&dialogue.page<lastPage);
   dialogue.historyToggle.textContent=isLatest?'대화 기록':'대화 기록 · 새 대사';
   if(!changed)return;
   const cast=new Map();
@@ -4847,7 +6207,7 @@ function showDialoguePage(messages,index,page){
     if(!node.firstChild||node.dataset.art!==(art||'')||node.dataset.name!==actorEntry.name){
       const fallback=el('span',Array.from(actorEntry.name)[0]||'?',{class:'dialogue-placeholder'});
       if(art){
-        const image=el('img',undefined,{src:art,alt:'',class:art.includes('/dark-halo-standing.png')?'dark-halo-portrait':undefined});
+        const image=el('img',undefined,{src:art,alt:'',class:art.includes('/dark-halo-')?'dark-halo-portrait':undefined});
         image.onerror=()=>image.replaceWith(fallback);
         node.replaceChildren(image);
       }else node.replaceChildren(fallback);
@@ -4864,8 +6224,56 @@ function showDialoguePage(messages,index,page){
     actors.get(entry?.actor)?.firstElementChild?.animate([{transform:'translateY(0)'},{transform:'translateY(-14px)',offset:0.38},{transform:'translateY(0)'}],{duration:360,easing:'ease-out'});
   }
 }
-let currentStoryOpening;
+let currentStoryOpening, inStoryFinale=false, remoteRenderPending=false;
+const remoteRenderIgnored=new Set(['revision','collectionRevision','editedCardId','importDiagnostics','dialogue','savedAt','conceptCardReference']);
+const openedDisclosures=new WeakSet();
+const activePointers=new Set();
+const popoversSupported=typeof HTMLElement.prototype.showPopover==='function';
+
+function editingSessionView(){
+  const focused=document.activeElement;
+  return activePointers.size>0||
+    !!document.querySelector('dialog[open]')||
+    !!panel.querySelector('.judgment-map')||
+    popoversSupported&&!!panel.querySelector(':popover-open')||
+    panel.contains(focused)&&focused.matches('textarea, select, input:not([type=hidden]), [contenteditable=true]')||
+    [...panel.querySelectorAll('details[open]:not(.battle-dialogue)')].some(node=>openedDisclosures.has(node))||
+    [...panel.querySelectorAll('.battle-mobile-toggle[aria-expanded=true]')].some(node=>node.getClientRects().length)||
+    !!panel.querySelector('.battle-intent-preview:not([hidden]), .battle-card-tag-picker:not([hidden])')||
+    [...panel.querySelectorAll('input[type=file]')].some(node=>node.files?.length)||
+    tab!=='battle'&&draftDirty;
+}
+function flushRemoteRender(){
+  if(remoteRenderPending&&!busy&&!paperSending&&!document.hidden&&!editingSessionView())render();
+}
+function applyRemoteState(previous){
+  const before=previous.battle, after=state.battle;
+  if(before?.id!==after?.id||before?.round!==after?.round||before?.phase!==after?.phase)battleDraft=null;
+  syncBattleMusic(after,state.battleMusic);
+  if(tab==='battle'&&battleDialogue?.root.isConnected){
+    battleDialoguePanel();
+    syncBattleSpeech();
+    syncPassiveVisuals();
+  }
+  paperVisuals();
+  const accessChanged=['me','manager','canManageStory','canGrantRewards','canSetBattleMusic'].some(key=>state[key]!==previous[key]);
+  if(accessChanged||paperBlocksTab(tab)){render();return;}
+  // The dialogue screen updates its existing DOM, including its open composer.
+  if(tab==='dialogue'&&dialogue?.root.parentNode===panel&&
+    currentStoryOpening===state.storyOpening?.id&&inStoryFinale===!!state.storyFinale){
+    const focused=document.activeElement;
+    const preserveStory=dialogue.story.contains(focused)||draftDirty&&!!dialogue.story.querySelector('form:not([hidden])');
+    const preserveChecks=[dialogue.checks,dialogue.checkArchive].some(node=>node.contains(focused));
+    dialoguePanel({preserveStory,preserveChecks});
+    remoteRenderPending=preserveStory||preserveChecks;
+    return;
+  }
+  const viewChanged=Object.keys({...previous,...state}).some(key=>!remoteRenderIgnored.has(key)&&JSON.stringify(state[key])!==JSON.stringify(previous[key]));
+  if(tab==='dialogue'||viewChanged)remoteRenderPending=true;
+  if(remoteRenderPending&&!editingSessionView())render();
+}
 function render(){
+  remoteRenderPending=false;
   syncBattleMusic(state?.battle,state?.battleMusic);
   if(!state)return;
   battleSpriteObserver?.disconnect();
@@ -4875,6 +6283,8 @@ function render(){
     else if(tab==='dialogue'&&state.battle?.phase==='planning')tab='battle';
     currentStoryOpening=state.storyOpening?.id;
   }
+  if(state.storyFinale&&!inStoryFinale)tab='dialogue';
+  inStoryFinale=!!state.storyFinale;
   if(!state.canManageStory){
     for(const reader of document.querySelectorAll('[data-story-private][open]'))reader.close();
   }
@@ -4902,19 +6312,35 @@ function render(){
     return;
   }
   if(dialogue?.composeDialog.open)dialogue.composeDialog.close();
+  if(tab==='battle'){
+    displayedBattleTurn=battleTurn(state.battle);
+    rememberBattleChatScroll();
+  }
   panel.replaceChildren(tab==='battle'?battlePanel():tab==='character'?character():cards());
-  if(tab==='battle'){syncBattleSpeech();syncPassiveVisuals();}
+  if(tab==='battle'){restoreBattleChatScroll();syncBattleSpeech();syncPassiveVisuals();}
   if(tab==='battle'&&state.storyOpening&&state.battle)
     panel.prepend(button('대화창에서 장면 진행',openDialogue,true));
   paperVisuals();
-  if(!studio&&state.battle?.phase==='planning'){
+  if(!studio&&!panel.querySelector('.battle-dummy')){
     const editControls=battleEditControls();
     if(editControls)panel.prepend(editControls);
   }
   for(const list of panel.querySelectorAll('.card-list-scroll'))list.scrollTop=cardListPositions.get(list.ariaLabel)||0;
 }
 for(const x of document.querySelectorAll('#tabs button'))x.onclick=()=>switchTab(x.dataset.tab);
-compactBattleScreen.addEventListener('change',()=>{if(tab==='battle'&&state?.battle)render();});
+compactBattleScreen.addEventListener('change',()=>{
+  if(tab!=='battle'||!state?.battle)return;
+  remoteRenderPending=true;
+  flushRemoteRender();
+});
+panel.addEventListener('click',event=>{
+  const details=event.target.closest?.('summary')?.parentElement;
+  if(details?.tagName==='DETAILS')openedDisclosures.add(details);
+},true);
+panel.addEventListener('pointerdown',event=>activePointers.add(event.pointerId),true);
+for(const event of ['pointerup','pointercancel'])document.addEventListener(event,event=>activePointers.delete(event.pointerId),true);
+window.addEventListener('blur',()=>activePointers.clear());
+for(const event of ['close','toggle','focusout'])document.addEventListener(event,()=>setTimeout(flushRemoteRender,0),true);
 try{
   state=await request();render();
   setInterval(paperHeartbeat,3000);
@@ -4926,17 +6352,15 @@ try{
     const before=state;
     try{
       const next=await request();
-      if(busy||state!==before)return;
-      if(next.revision!==state.revision||next.collectionRevision!==state.collectionRevision||next.manager!==state.manager||next.canSetBattleMusic!==state.canSetBattleMusic||next.canGrantRewards!==state.canGrantRewards||next.canManageStory!==state.canManageStory||JSON.stringify(next.unlockedBattleMusic)!==JSON.stringify(state.unlockedBattleMusic)||JSON.stringify(next.roster)!==JSON.stringify(state.roster)||JSON.stringify(next.saveSlots)!==JSON.stringify(state.saveSlots)){
-        const chatChanged=next.dialogue?.at(-1)?.id!==state.dialogue?.at(-1)?.id;
-        const sameBattle=chatChanged&&['battle','roster','pendingEdits','saveSlots','profile','manager','canManageStory','storyOpening'].every(key=>JSON.stringify(next[key])===JSON.stringify(state[key]));
-        const newRound=next.battle?.round!==state.battle?.round||next.battle?.phase!==state.battle?.phase;
+      if(busy||paperSending||state!==before)return;
+      const updated=next.revision!==before.revision||next.collectionRevision!==before.collectionRevision||
+        ['manager','canManageStory','canGrantRewards','canSetBattleMusic','roster','saveSlots','unlockedBattleMusic']
+          .some(key=>JSON.stringify(next[key])!==JSON.stringify(before[key]));
+      if(updated){
         state=next;
-        syncBattleMusic(state.battle,state.battleMusic);
-        if(newRound)battleDraft=null;
-        if(tab==='battle'&&sameBattle&&battleDialogue?.root.isConnected){battleDialoguePanel();syncBattleSpeech();paperVisuals();}
-        else if(tab==='battle'||!draftDirty||paperBlocksTab(tab)){draftDirty=false;render();}
+        applyRemoteState(before);
       }
+      flushRemoteRender();
     }catch{}
   },2300);
 }catch(err){

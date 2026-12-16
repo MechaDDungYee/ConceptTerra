@@ -1,3 +1,12 @@
+export const fleshCardBleeding={
+  fleshScratch:{self:4},
+  fleshThread:{self:4,hit:4,transfers:1},
+  fleshNail:{self:6,hit:3,transfers:1},
+  fleshToss:{self:6,hit:10,transfers:1,heal:12},
+  fleshFrenzy:{self:8,hit:8,transfers:2}
+};
+const fleshSelfBleed=id=>'[사용 시] 자신에게 출혈 위력 '+fleshCardBleeding[id].self+' · 횟수 2.';
+const fleshHitBleed=id=>'[적중 시] 대상에게 출혈 위력 '+fleshCardBleeding[id].hit+' · 횟수 2.';
 export const enemyCardNotes={
   reap:'사거리 안의 승객 한 명에게 2d6+2 위력의 공격을 가합니다. 상대가 이 행동에 합을 걸면 합 결과에 따라 타격을 처리합니다.',
   commuteAsk:'적중하면 지연을 최대 3까지 쌓습니다. 승객이 이 카드에 합을 걸면 승객의 합 위력이 3 감소하고 근무 증명이 1 증가합니다.',
@@ -20,11 +29,11 @@ export const enemyCardNotes={
   mazeFold:'대상의 정신력이 70 미만이면 위력이 4 증가하며, 적중 시 정신력을 10 감소시킵니다.',
   mazeDust:'자신과 대상 사이의 빈 칸에 흰 벽을 설치합니다. 벽은 다음 라운드까지 유지됩니다.',
   mazeConverge:'전장을 공격합니다. 백색 미궁에 걸린 생존 승객 수에 4를 곱한 만큼 적중 대상의 정신력을 감소시킵니다.',
-  fleshScratch:'자신의 붉은 소양감이 없으면 1을 얻고, 이미 있으면 현재 수치를 두 배로 만듭니다.',
-  fleshThread:'적중 시 자신에게 쌓인 출혈 위력의 일부를 대상에게 넘기고, 넘긴 양만큼 체력을 회복합니다.',
-  fleshNail:'두 차례 타격하며 적중할 때마다 출혈을 넘깁니다. 이미 출혈 중인 대상에게 각 타격의 위력이 3 증가합니다.',
-  fleshToss:'적중 시 출혈 위력 6을 부여하고 자신의 체력을 12 회복한 뒤 출혈 전가를 추가로 처리합니다.',
-  fleshFrenzy:'소양감이 4 이상일 때 예고합니다. 적중하면 출혈 전가를 두 번 시도합니다. 전가에 실패하면 라운드 종료에 자기 출혈 피해를 추가로 받고 소양감이 절반으로 줄어듭니다.',
+  fleshScratch:fleshSelfBleed('fleshScratch')+' 붉은 소양감이 없으면 1을 얻고, 이미 있으면 두 배로 늘립니다.',
+  fleshThread:fleshSelfBleed('fleshThread')+' '+fleshHitBleed('fleshThread')+' 자신의 남은 출혈 위력 절반(올림)을 추가로 넘기고, 넘긴 만큼 체력을 회복합니다.',
+  fleshNail:fleshSelfBleed('fleshNail')+' 2타. '+fleshHitBleed('fleshNail')+' 타격마다 자신의 남은 출혈 위력 절반(올림)을 추가로 넘기고, 넘긴 만큼 체력을 회복합니다. 이미 출혈 중인 대상에게 위력 +3.',
+  fleshToss:fleshSelfBleed('fleshToss')+' '+fleshHitBleed('fleshToss')+' 자신의 체력을 '+fleshCardBleeding.fleshToss.heal+' 회복하고, 남은 자기 출혈 위력 절반(올림)을 추가로 넘겨 그만큼 체력을 회복합니다.',
+  fleshFrenzy:fleshSelfBleed('fleshFrenzy')+' 붉은 소양감 4 이상일 때 예고합니다. '+fleshHitBleed('fleshFrenzy')+' 자신의 남은 출혈 위력 절반(올림)을 넘기고, 넘긴 만큼 체력을 회복하는 효과를 2회 처리합니다. 전가하지 못하면 역화가 일어나 라운드 종료에 자기 출혈 피해가 한 번 더 들어오고 소양감이 절반으로 줄어듭니다.',
   scribeRecord:'적중 당시 대상의 체력과 위치를 기록합니다. 기록은 2라운드 동안 남고, 대상의 정신력이 즉시 4 감소합니다.',
   scribeSuture:'전장 테이프를 기준으로 조건을 만족하면 자신의 체력을 최대 35 복구합니다. 살아 있는 유닛을 각자의 기록 위치 쪽으로 한 칸 이동시킵니다.',
   scribeType:'적중 대상이 보유한 활성 키워드 종류마다 고정 피해를 2씩 추가합니다.',

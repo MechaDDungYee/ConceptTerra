@@ -169,7 +169,44 @@
     }
   ],
   "conceptTools": [],
-  "cards": [],
+  "cards": [
+    {
+      "id": "nahilux-scattered-ecstasy",
+      "name": "환락의 허수아비",
+      "role": "defense",
+      "range": "1~4",
+      "target": 1,
+      "targetFaction": "enemy",
+      "power": "0",
+      "notes": "적 하나를 현재 환락 횟수만큼의 허수아비로 2라운드 동안 나눈다. 합산 체력을 절반 이상 줄이면 원본이 즉시 복귀하고 현재 환락 × 10의 방어막 관통 고정 피해와 환락 채무를 받는다. 시간 초과 시 허수아비에게 실제로 입힌 체력 피해의 1/5만큼 고정 체력 피해와 정신력 피해를 입힌다.",
+      "effects": [
+        {
+          "kind": "splitUnit",
+          "when": "use",
+          "to": "target",
+          "amount": 1,
+          "amountExpr": {
+            "type": "stackValue",
+            "subject": "self",
+            "metric": "count",
+            "tag": "환락"
+          },
+          "unitName": "환락의 허수아비",
+          "unitRounds": 2,
+          "unitClock": "freeze",
+          "unitPattern": "idle",
+          "unitActions": 0,
+          "splitHealth": "divide",
+          "splitThreshold": 50,
+          "splitStack": "환락",
+          "splitReward": 10,
+          "splitDebt": 33,
+          "unitTag": "환락 채무",
+          "splitFailureDivisor": 5
+        }
+      ]
+    }
+  ],
   "stacks": [
     {
       "name": "환락",
@@ -298,15 +335,25 @@
       "holdCount": 3,
       "description": "이번 라운드에 사용한 강제 발동 횟수. 라운드가 시작되면 초기화된다.",
       "effects": []
+    },
+    {
+      "name": "환락 채무",
+      "stackAxesMode": "count",
+      "classification": "negative",
+      "holdCount": 1,
+      "description": "전투 종료까지 최대 체력이 33% 감소한다.",
+      "effects": []
     }
   ],
-  "collectionCardIds": [],
+  "collectionCardIds": [
+    "nahilux-scattered-ecstasy"
+  ],
   "deck": [
     "strike",
     "strike",
     "guard",
     "guard",
-    "hold",
+    "nahilux-scattered-ecstasy",
     "hold",
     "shot",
     "rush",

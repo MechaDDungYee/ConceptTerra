@@ -1,2 +1,3 @@
 dist/
 *.sqlite*
+.local-data/

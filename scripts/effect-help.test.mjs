@@ -1,8 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { enemyCardNotes } from '../worker/enemy-intel.js';
+import {bossCardBlocks} from '../worker/boss-card-blocks.js';
 import {readFileSync} from 'node:fs';
 import {basicStacks, effects, newEffects} from '../public/rules.js';
-import {cardBodyKeywordTraits,cardKeywordPattern,encounterKeywordTraits,explainCardEffect} from '../public/effect-help.js';
+import {cardBodyKeywordTraits,cardKeywordPattern,encounterKeywordTraits,explainCardEffect,splitEffectClauses} from '../public/effect-help.js';
 
 test('each selectable card effect has its own rules explanation',()=>{
   const descriptions=new Set();
@@ -37,47 +39,58 @@ test('published custom effect labels share the standard unique effect explanatio
   for(const [,effectKind,traitKind,publicLabel] of (worker+'\n'+rules).matchAll(/(?:gameEffect\('[^']+','(\w+:\w+)'[^)]*\)|kind:'(\w+:\w+)')[^\r\n]*?publicLabel:'([^']+)'/g)){
     descriptions.push([{kind:effectKind??traitKind,publicLabel}]);
   }
-  for(const [,catalogue,rows] of worker.matchAll(/const (brightCards|conceptEncounterCards|railCards|judgeCards|collectorCards)=Object\.fromEntries\(\[\r?\n([\s\S]*?)\r?\n\]\.map/g)){
-    const prefix={brightCards:'bright',railCards:'rail',judgeCards:'judge',collectorCards:'collector'}[catalogue];
-    for(const [,id,publicLabel] of rows.matchAll(/^\s*\['(\w+)'[^\r\n]*,'([^']+)'\]/gm)){
-      descriptions.push([{kind:prefix?prefix+':'+id:undefined,publicLabel},id]);
-    }
-  }
-  assert.ok(descriptions.length>=100);
+  for(const prefix of Object.values(prefixes))assert.ok(descriptions.some(([effect])=>effect.kind?.startsWith(prefix+':')),prefix);
   for(const [effect,cardId] of descriptions){
     assert.equal(explainCardEffect(effect),'이 효과는 고유한 효과입니다.',effect.kind??cardId);
   }
 });
 
 test('encounter card body links use encounter-specific rules',()=>{
-  const worker=readFileSync(new URL('../worker/game.js',import.meta.url),'utf8');
   const expected={
     commuteAsk:['지연','합','합','근무 증명'],
     commuteWatch:['지연'],
-    commuteLedger:['지연','속박'],
-    clapStanding:['박수','정신력 환급 표식'],
-    clapScorn:['박수','박수','고정 피해','해방의 틈'],
-    mazeLamp:['입구 각인','백색 미궁'],
-    mazeSill:['미궁','고정 피해'],
-    fleshFrenzy:['소양감','역화'],
+    commuteLedger:['지연','지연'],
+    clapStanding:['박수'],
+    clapScorn:['박수','박수','박수','고정 피해','해방의 틈'],
+    mazeLamp:['미궁','백색 미궁'],
+    mazeSill:['백색 미궁','고정 피해'],
+    fleshScratch:['출혈','소양감'],
+    fleshThread:['출혈','출혈','출혈'],
+    fleshNail:['출혈','출혈','출혈','출혈'],
+    fleshToss:['출혈','출혈','출혈'],
+    fleshFrenzy:['출혈','소양감','출혈','출혈','역화','출혈','소양감'],
     scribeOver:['녹음','테이프 엉킴'],
-    censusBlank:['빈칸','이름 봉인'],
+    censusBlank:['빈칸'],
     pitTwotone:['마젠타','고정 피해','시안','출혈'],
-    pitDrag:['부식 지대','용해'],
-    pitReflux:['용해','경직'],
-    railPierce:['대상 변경 불가','방어막 관통','조준선'],
-    judgeNail:['대상 변경 불가','표식','보호막'],
-    collectOverdue:['미수금','봉인'],
+    pitDrag:['부식 지대','부식 지대','용해'],
+    pitReflux:['용해','용해'],
+    railPierce:['보호막','조준선'],
+    judgeNail:['표식','보호막'],
+    collectOverdue:['미수금'],
     blissWhisper:['세뇌','황홀한 빛'],
   };
-  const bodies=new Map([...worker.matchAll(/^\s*\['(\w+)'[^\r\n]*,'([^']+)'\]/gm)]
-    .map(([,id,body])=>[id,body]));
   for(const [id,names] of Object.entries(expected)){
-    assert.ok(bodies.has(id),id);
+    const body=enemyCardNotes[id];
+    assert.ok(body,id);
     const traits={...encounterKeywordTraits,...basicStacks,...cardBodyKeywordTraits(id)};
-    assert.deepEqual([...bodies.get(id).matchAll(cardKeywordPattern(Object.keys(traits)))]
+    assert.deepEqual([...body.matchAll(cardKeywordPattern(Object.keys(traits)))]
       .map(([name])=>name),names,id);
     for(const name of names)assert.ok(traits[name].description,name);
   }
   assert.equal(cardBodyKeywordTraits('otherCard')['지연'],undefined);
+});
+
+
+test('boss card rows use a named executable effect or an existing editor block',()=>{
+  for(const [id,blocks] of Object.entries(bossCardBlocks)){
+    for(const block of blocks){
+      assert.ok(Object.hasOwn(effects,block.kind)||block.kind.startsWith('encounter:')&&block.blockLabel,id);
+      assert.notEqual(explainCardEffect(block),'이 효과는 고유한 효과입니다.',id);
+    }
+  }
+});
+test('effect clauses preserve grouped values and names with middle dots',()=>{
+  assert.deepEqual(splitEffectClauses('아군 · 「연격 · 삼첩보」 지급 · (시전자 · 2칸) · 최대 1회'),
+    ['아군','「연격 · 삼첩보」 지급','(시전자 · 2칸)','최대 1회']);
+  assert.deepEqual(splitEffectClauses('대상에게 출혈 2 부여'),['대상에게 출혈 2 부여']);
 });

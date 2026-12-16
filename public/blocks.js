@@ -1,4 +1,7 @@
-import {stackClasses,stackClassScanMetrics,combatScanConditions,combatScanResults,damageRecordDirections,damageRecordResources,damageRecordPeriods,damageMemoryModes,maxDamageRecord,maxDamageMemoryName,maxFlowDepth,maxFlowRepeat,maxExpressionDepth,maxMathTerms,flowMathTerms,flowArithmetic,flowComparisons,flowStats,effectConditions,
+import {bossEncounterValueLabels} from './rules.js';
+import {maxBattleNumber,randomEffectRecipients} from './rules.js';
+import {keywordGainConditions,keywordGainModes,keywordGainRecipients,describeKeywordGain} from './rules.js';
+import {effectDistanceOrigins,stackClasses,stackClassScanMetrics,combatScanConditions,combatScanResults,damageRecordDirections,damageRecordResources,damageRecordPeriods,damageMemoryModes,maxDamageRecord,maxDamageMemoryName,maxFlowDepth,maxFlowRepeat,maxExpressionDepth,maxMathTerms,flowMathTerms,flowArithmetic,flowComparisons,flowStats,powerCoefficientStats,effectConditions,
   keywordOwnedZones,keywordScanModes,keywordScanPeriods,stackScanScopes,stackScanMetrics,flagConditions,diceConditions,maxDiceTotal,hitResultTests,flowGates,maxGateInputs,timings} from './rules.js';
 
 const create=(name,content,cls)=>{
@@ -99,31 +102,42 @@ export function describeCombatScan(test,comparison=true){
   return subject+' · '+combatScanResults[test.result]+' '+flowComparisons[test.op]+' '+
     (test.thresholdExpr?describeValue(test.thresholdExpr):test.threshold);
 }
-export function describeValue(node){
+export function describeValue(node,{powerBase,group=true}={}){
   if(node.type==='number')return String(node.value);
   if(node.type==='percent')return node.value+'%';
-  if(node.type==='stat')return flowStats[node.stat];
+  if(node.type==='stat')return flowStats[node.stat]??bossEncounterValueLabels[node.stat];
+  if(node.type==='abilityValue')return '자신의 '+powerCoefficientStats[node.stat];
+  if(node.type==='powerBase')return powerBase??'기본 주사위·고정 위력';
+  if(node.type==='powerCoefficient')return powerCoefficientStats[node.stat]+' × '+node.rate+'%';
   if(node.type==='stackValue')return (node.subject==='self'?'자신':'대상')+'의 '+node.tag+(node.metric==='power'?' 위력':' 횟수');
   if(node.type==='damageRecord')return (node.subject==='self'?'자신의 ':'대상의 ')+describeDamageRecord(node.damage);
-  const terms=flowMathTerms(node).map(describeValue);
+  const terms=flowMathTerms(node).map(term=>describeValue(term,{powerBase}));
   const op=flowArithmetic[node.op];
   if(['min','max'].includes(node.op))return op+'('+terms.join(', ')+')';
-  return '('+terms.join(' '+op+' ')+')';
+  const expression=terms.join(' '+op+' ');
+  return group?'('+expression+')':expression;
 }
 
 export function describeTest(node){
   if(node.type==='hitResult')return hitResultTests[node.result];
   if(node.type==='condition'&&Object.hasOwn(combatScanConditions,node.condition))return describeCombatScan(node);
+  if(node.type==='condition'&&Object.hasOwn(keywordGainConditions,node.condition))return describeKeywordGain(node);
   if(node.type==='condition'&&node.condition?.startsWith('keywordOwned'))return (node.scope==='named'?node.names:stackScanScopes[node.scope||'allies'])+' 중 '+keywordOwnedZones[node.zone||'active']+'에 '+(node.tag||'키워드')+' 카드 '+(node.minimum??1)+'장 이상 보유'+(node.condition==='keywordOwned'?'한 대상 있음':'한 인원 '+flowComparisons[node.op||'gte']+' '+(node.thresholdExpr?describeValue(node.thresholdExpr):node.threshold));
   if(node.type==='condition'&&node.condition==='keywordScan')return (node.scope==='named'?node.names:stackScanScopes[node.scope||'allies'])+' 중 '+keywordScanPeriods[node.period||'round']+' '+(node.tag||'키워드')+' 카드 '+(node.minimum??1)+'회 이상 사용한 인원 '+flowComparisons[node.op||'gte']+' '+(node.thresholdExpr?describeValue(node.thresholdExpr):node.threshold);
   if(node.type==='condition'&&node.condition==='stackScan')return (node.scope==='named'?node.names:stackScanScopes[node.scope||'allies'])+' 중 '+(node.tag||'중첩')+' '+stackScanMetrics[node.metric||'count']+' '+(node.minimum??1)+' 이상인 인원 '+flowComparisons[node.op||'gte']+' '+(node.thresholdExpr?describeValue(node.thresholdExpr):node.threshold);
   if(node.type==='condition'){
     const subject=node.subject==='self'?'자신':'카드 대상';
     const threshold=flagConditions.includes(node.condition)?'':' '+node.threshold;
-    return subject+' · '+(node.tag||effectConditions[node.condition])+threshold;
+    const origin=['near','far'].includes(node.condition)&&node.distanceOrigin&&node.distanceOrigin!=='relative'?
+      ' · '+effectDistanceOrigins[node.distanceOrigin]+' 기준':'';
+    return subject+' · '+(node.tag||effectConditions[node.condition])+threshold+origin;
   }
   if(node.type==='not')return 'NOT ('+describeTest(node.test)+')';
   if(node.type==='gate')return node.gate.toUpperCase()+' ('+node.inputs.map(describeTest).join(', ')+')';
+  if(node.type==='chance'){
+    const threshold=node.threshold.type==='percent'?node.threshold.value+'%':describeValue(node.threshold)+' %';
+    return '확률 눈금 '+flowComparisons[node.op]+' '+threshold;
+  }
   if(node.type==='compare')return describeValue(node.left)+' '+flowComparisons[node.op]+' '+describeValue(node.right);
   return '('+describeTest(node.left)+(node.type==='and'?' 그리고 ':' 또는 ')+describeTest(node.right)+')';
 }
@@ -132,22 +146,26 @@ export function describeFlow(flow=[]){
     '['+(step.branch==='then'?'만약 ':'아니면 · ')+describeTest(step.test)+'] ').join('');
 }
 
-const valueTypes={number:'고정값',percent:'비율값 (%)',stat:'전투 값',damageRecord:'피해 기록 값',stackValue:'중첩 수치',math:'연산'};
+const simpleValueTypes={number:'고정값',percent:'비율값 (%)',stat:'전투 값',abilityValue:'능력치값',damageRecord:'피해 기록 값',stackValue:'중첩 수치'};
+const valueTypes={...simpleValueTypes,math:'연산'};
 const unitValue=(unit,current)=>({type:unit==='percent'?'percent':'number',value:['number','percent'].includes(current?.type)?current.value:unit==='percent'?50:1});
-const testTypes={compare:'두 값 비교',condition:'전투 조건',gate:'논리 게이트',not:'NOT · 조건 뒤집기'};
+const chanceComparisons={lte:'이하 (≤)',lt:'미만 (<)',gte:'이상 (≥)',gt:'초과 (>)',eq:'같음 (=)',ne:'다름 (≠)'};
+const testTypes={compare:'두 값 비교',chance:'확률 판정',condition:'전투 조건',gate:'논리 게이트',not:'NOT · 조건 뒤집기'};
 const newGate=(gate='and',first=compare())=>({type:'gate',gate,inputs:[first,compare()]});
-function upgradeTest(node){
+export function upgradeTest(node){
   if(node.type==='and'||node.type==='or')return {type:'gate',gate:node.type,inputs:[upgradeTest(node.left),upgradeTest(node.right)]};
   if(node.type==='gate')return {...node,inputs:node.inputs.map(upgradeTest)};
   if(node.type==='not')return {...node,test:upgradeTest(node.test)};
   return structuredClone(node);
 }
 const newValue=(type,current)=>type==='math'?math(current?.type==='math'?flowMathTerms(current)[0]:current):type==='stat'?stat('selfHp'):
+  type==='abilityValue'?{type,stat:'strength'}:
   type==='stackValue'?{type,subject:'self',metric:'count',tag:'출혈'}:
   type==='damageRecord'?{type,subject:'self',damage:{direction:'taken',resource:'hp',period:'round'}}:unitValue(type,current);
 function newTest(type,current){
   switch(type){
     case 'compare': return compare();
+    case 'chance': return {type,op:'lte',threshold:literal(50)};
     case 'condition': return {type,condition:'criticalHit',subject:'self',threshold:1};
     case 'not': return {type,test:current||compare()};
     default: return newGate('and',current||compare());
@@ -185,7 +203,7 @@ export function blockWorkspace(config){
     }
   }
   function leaf(row,when){
-    return {kind:'action',widget:makeEffect(row,when),expr:row.amountExpr?structuredClone(row.amountExpr):null,numberExprs:structuredClone(row.numberExprs||{})};
+    return {kind:'action',widget:makeEffect(row,when,testEditor,numberSocket),expr:row.amountExpr?structuredClone(row.amountExpr):null,numberExprs:structuredClone(row.numberExprs||{})};
   }
   const buildControl=kind=>kind==='if'?{kind,id:++serial,test:compare(),then:[],else:[]}:
     {kind,id:++serial,count:2,then:[]};
@@ -206,6 +224,8 @@ export function blockWorkspace(config){
       if(isAction(node)){
         const row=readEffect(node.widget);
         const numberExprs={...node.numberExprs};
+        if(!row.delayWhen)delete numberExprs.delayRounds;
+        if(!randomEffectRecipients.includes(row.to))delete numberExprs.recipientCount;
         if(!row.stackAxes||row.consumeAmount==='all'){delete numberExprs.axisCount;delete numberExprs.axisPower;}
         if(node.widget.querySelector('[name=durationCap]')?.closest('label')?.hidden)delete numberExprs.durationCap;
         return [{...row,when,...(Object.keys(numberExprs).length?{numberExprs}:{}),...(flow.length?{flow}:{}),...(node.expr&&row.consumeAmount!=='all'?{amountExpr:node.expr}:{})}];
@@ -235,14 +255,7 @@ export function blockWorkspace(config){
     status.textContent=(events[when]||timings[when])+' 블록을 선택했어요.';
     changed();
   }
-  const checksHit=test=>test?.type==='hitResult'||!!test&&[test.left,test.right,test.test,...(test.inputs||[])].some(checksHit);
-  const hasHitBranch=node=>isControl(node)&&
-    (checksHit(node.test)||[...node.then,...(node.else||[])].some(hasHitBranch));
-  const compatibleTiming=(hat,when)=>eventAvailable(when)&&!hats.some(other=>other!==hat&&other.when===when)&&
-    (when==='hit'||!hat.body.some(hasHitBranch))&&actionsFor(hat.body).every(node=>{
-      const row=readEffect(node.widget);
-      return available(row.kind,when,row);
-    });
+  const compatibleTiming=(hat,when)=>eventAvailable(when)&&!hats.some(other=>other!==hat&&other.when===when);
   function changeTiming(hat,when){
     if(!compatibleTiming(hat,when))return false;
     hat.when=when;
@@ -289,10 +302,6 @@ export function blockWorkspace(config){
       if(actionsFor([node]).some(child=>!available(readEffect(child.widget).kind,hat.when,readEffect(child.widget)))){
         status.textContent=messages.compatible;return;
       }
-    }
-    if(hat.when!=='hit'&&hasHitBranch(node)){
-      status.textContent='적중 결과 조건은 적중 시 이벤트 안에 연결하세요.';
-      return;
     }
     const childDepth=node=>isControl(node)?1+Math.max(0,...[...node.then,...(node.else||[])].map(childDepth)):0;
     if(depth+childDepth(node)>maxFlowDepth){status.textContent=messages.tooDeep;return;}
@@ -355,19 +364,31 @@ export function blockWorkspace(config){
     slot.setAttribute('aria-pressed',String(selected));
     return dropZone(slot,['action','control','move'],payload=>place(payload,coords));
   }
-  function valueEditor(node,update,depth=0){
+  function valueEditor(node,update,depth=0,power=false){
+    const options=power?{powerBase:'기본 주사위·고정 위력',powerCoefficient:'능력치 계수',abilityValue:'능력치값',number:'고정값',
+      percent:'비율값 (%)',...(depth<maxExpressionDepth?{math:'연산'}:{})}:
+      depth<maxExpressionDepth?valueTypes:simpleValueTypes;
+    const make=(type,current)=>type==='powerBase'?{type}:type==='powerCoefficient'?{type,stat:'strength',rate:50}:newValue(type,current);
     const field=create('div',null,'block-reporter');
     const replace=value=>{
       update(value);
-      const next=valueEditor(value,update,depth);
+      const next=valueEditor(value,update,depth,power);
       field.replaceWith(next);
       onChange();
       return next;
     };
-    field.append(choose('수치 블록 종류',depth<maxExpressionDepth?valueTypes:{number:'고정값',percent:'비율값 (%)',stat:'전투 값',damageRecord:'피해 기록 값',stackValue:'중첩 수치'},node.type,type=>replace(newValue(type,node))));
+    field.append(choose('수치 블록 종류',options,node.type,type=>replace(make(type,node))));
     if(node.type==='number'||node.type==='percent'){
-      field.append(number(node.type==='percent'?'비율값 (%)':'숫자 블록 값',node.value,-10000,10000,value=>{node.value=value;onChange();}));
+      field.append(number(node.type==='percent'?'비율값 (%)':'숫자 블록 값',node.value,-maxBattleNumber,maxBattleNumber,value=>{node.value=value;onChange();}));
       if(node.type==='percent')field.append(create('small','연산식에서 50%는 0.5로 계산해요.'));
+    }else if(node.type==='powerBase'){
+      field.append(create('small','이 타격의 기본 주사위 합계와 고정 보정값을 읽습니다.'));
+    }else if(node.type==='abilityValue'){
+      field.append(choose('읽어올 능력치',powerCoefficientStats,node.stat,value=>{node.stat=value;onChange();}));
+    }else if(node.type==='powerCoefficient'){
+      const rate=number('능력치 계수 (%)',node.rate,-10000,10000,value=>{node.rate=value;onChange();});
+      rate.step='any';
+      field.append(choose('계수를 곱할 능력치',powerCoefficientStats,node.stat,value=>{node.stat=value;onChange();}),rate,create('span','%'));
     }else if(node.type==='stackValue'){
       field.append(choose('중첩을 읽을 유닛',{self:'자신',target:'대상'},node.subject,value=>{node.subject=value;onChange();}),
         choose('중첩 수치 기준',{count:'횟수',power:'위력'},node.metric,value=>{node.metric=value;onChange();}),
@@ -392,7 +413,7 @@ export function blockWorkspace(config){
         line.append(create('span',String(index+1)),valueEditor(term,value=>{
           terms[index]=value;
           if(!node.terms)node[index===0?'left':'right']=value;
-        },depth+1),remove);
+        },depth+1,power),remove);
         list.append(line);
       });
       const add=action('＋ 항 추가',()=>{
@@ -406,7 +427,7 @@ export function blockWorkspace(config){
     return dropZone(field,['value','unit'],payload=>{
       if(payload.type==='unit'){replace(unitValue(payload.unit,node));return;}
       if(payload.kind==='math'&&depth>=maxExpressionDepth)return;
-      replace(newValue(payload.kind));
+      if(Object.hasOwn(options,payload.kind))replace(make(payload.kind));
     });
   }
   function numberSocket(control,expression,assign){
@@ -426,15 +447,15 @@ export function blockWorkspace(config){
   function testEditor(node,update,when,depth=0){
     const field=create('div',null,'block-test');
     const replace=value=>{update(value);field.replaceWith(testEditor(value,update,when,depth));onChange();};
-    const safeTest=type=>newTest(type,depth<maxExpressionDepth-1&&['condition','compare','hitResult'].includes(node.type)?node:null);
-    const options=depth<maxExpressionDepth?testTypes:{compare:testTypes.compare,condition:testTypes.condition};
+    const safeTest=type=>newTest(type,depth<maxExpressionDepth-1&&['condition','compare','chance','hitResult'].includes(node.type)?node:null);
+    const options=depth<maxExpressionDepth?testTypes:{compare:testTypes.compare,chance:testTypes.chance,condition:testTypes.condition};
     const type=node.type==='hitResult'?'condition':node.type;
     field.append(choose('조건 블록 종류',options,type,type=>replace(safeTest(type))));
     if(type==='condition'){
       const isResult=node.type==='hitResult';
       const conditions={...effectConditions,...combatScanConditions,stackScan:'특정 중첩을 가진 대상 수',keywordScan:'특정 키워드 카드를 사용한 대상 수',keywordOwned:'특정 키워드 카드를 보유한 대상 있음',keywordOwnedCount:'특정 키워드 카드를 보유한 대상 수'};delete conditions[''];
       delete conditions.payActions;
-      if(when==='hit')for(const [result,label] of Object.entries(hitResultTests))conditions['hit:'+result]=label;
+      for(const [result,label] of Object.entries(hitResultTests))conditions['hit:'+result]=label;
       const current=isResult?'hit:'+node.result:node.condition;
       field.append(choose('전투 조건',conditions,current,condition=>{
         replace(condition.startsWith('hit:')?{type:'hitResult',result:condition.slice(4)}:
@@ -473,6 +494,15 @@ export function blockWorkspace(config){
           names.placeholder='예: 이루어도, 이루어질';names.setAttribute('aria-label','대상 이름을 쉼표로 구분');
           names.oninput=()=>set('names',names.value);field.append(names);
         }
+      }else if(!isResult&&Object.hasOwn(keywordGainConditions,node.condition)){
+        const mode=node.keywordGainMode||'any', recipient=node.keywordGainRecipient||'any';
+        field.append(choose('획득할 키워드 범위',keywordGainModes,mode,keywordGainMode=>replace({...node,keywordGainMode})));
+        if(mode==='specific')field.append(stackSelect(node.keywordGainTag,tag=>{node.keywordGainTag=tag;onChange();}));
+        field.append(choose('키워드를 받을 대상',keywordGainRecipients,recipient,keywordGainRecipient=>replace({...node,keywordGainRecipient})));
+        if(recipient==='named'){
+          const name=create('input');name.type='text';name.value=node.keywordGainName||'';name.placeholder='대상 유닛 이름';
+          name.setAttribute('aria-label','대상 유닛 이름');name.oninput=()=>{node.keywordGainName=name.value;onChange();};field.append(name);
+        }
       }else if(!isResult){
         field.append(choose('조건을 검사할 대상',{self:'자신',target:'카드 대상'},node.subject,subject=>{node.subject=subject;onChange();}));
         if(!flagConditions.includes(node.condition)){
@@ -480,12 +510,19 @@ export function blockWorkspace(config){
           const threshold=number('조건 기준값',node.threshold,dice?1:0,dice?maxDiceTotal:100,value=>{node.threshold=value;onChange();});
           field.append(threshold,numberSocket(threshold,node.thresholdExpr,expr=>{node.thresholdExpr=expr;}));
         }
+        if(['near','far'].includes(node.condition))field.append(choose('거리 기준',effectDistanceOrigins,
+          node.distanceOrigin||'relative',value=>{node.distanceOrigin=value;onChange();}));
         if(node.condition==='stack')field.append(stackSelect(node.tag,tag=>{node.tag=tag;onChange();}));
         if(node.condition==='cardUsed'){
           field.append(choose('조건 카드',{'':'카드 선택',...cardChoices},node.conditionCardId||'',id=>{node.conditionCardId=id;onChange();}));
           field.lastChild.required=true;
         }
       }
+    }else if(node.type==='chance'){
+      field.append(create('span','무작위 확률 눈금 (0.01~100%)'),
+        choose('확률 비교 연산자',chanceComparisons,node.op,value=>{node.op=value;onChange();}),
+        valueEditor(node.threshold,value=>{node.threshold=value;}),
+        create('small','수식 결과가 30이면 기준은 30%예요. 30% 확률로 발동하려면 이하를 사용하세요.'));
     }else if(node.type==='compare'){
       field.append(valueEditor(node.left,value=>{node.left=value;}),
         choose('비교 연산자',flowComparisons,node.op,value=>{node.op=value;onChange();}),
@@ -651,5 +688,5 @@ export function blockWorkspace(config){
   root.append(tools,status,canvas);
   renderTools();
   renderCanvas();
-  return {node:root,rows,refreshTools:renderTools};
+  return {node:root,rows,refreshTools:renderTools,powerEditor:(node,update)=>valueEditor(node,update,0,true)};
 }

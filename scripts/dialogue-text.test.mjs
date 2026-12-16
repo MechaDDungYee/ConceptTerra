@@ -17,4 +17,5 @@ test('dialogue pages split unbroken text without cutting joined emoji',()=>{
   const emoji='👨‍👩‍👧‍👦';
   assert.deepEqual(dialoguePages(emoji.repeat(70)),[emoji.repeat(64),emoji.repeat(6)]);
   assert.deepEqual(dialoguePages('짧은 대사.'),['짧은 대사.']);
+  assert.deepEqual(dialoguePages('문이 열렸다. 누가 있나요? 여기예요!'),['문이 열렸다.','누가 있나요?','여기예요!']);
 });

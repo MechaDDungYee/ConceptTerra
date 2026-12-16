@@ -1,14 +1,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
 import worker from '../dist/server/index.js';
 import {localDb} from './local-db.mjs';
+import {cardUsesAuxiliaryHand} from '../public/rules.js';
+import {gridPoint} from '../public/grid.js';
 import {jsonDiagnosticLines,jsonSyntaxMessage} from '../public/authoring-json.js';
 
-async function fixture(){
+async function fixture(BUCKET){
   const DB=localDb();
   async function send(path,body,cookie){
     const headers=cookie?{Cookie:cookie}:{};
-    const r=await worker.fetch(new Request('https://game.test'+path,{headers,...(body?{method:'POST',body:JSON.stringify(body)}:{})}),{DB});
+    const r=await worker.fetch(new Request('https://game.test'+path,{headers,...(body?{method:'POST',body:JSON.stringify(body)}:{})}),{DB,BUCKET});
     return {status:r.status,body:await r.json(),cookie:r.headers.getSetCookie().map(header=>header.split(';')[0]).join('; ')||undefined};
   }
   const host=await send('/api/rooms',{title:'빈 객차',name:'방장'});
@@ -61,7 +64,8 @@ test('a saved collection follows the browser into a new room and the exact deck 
   const unrelated=await f.send('/api/rooms',{title:'다른 브라우저',name:'방장'});
   const other=await f.send('/api/rooms/'+unrelated.body.code+'/game',undefined,unrelated.cookie);
   assert.deepEqual(other.body.profile.cards,[]);
-  assert.equal(other.body.profile.deck.length,10);
+  assert.equal(other.body.profile.deck.filter(id=>!cardUsesAuxiliaryHand(other.body.defaults.find(card=>card.id===id))).length,10);
+  assert.equal(other.body.profile.deck.filter(id=>id==='burn').length,1);
 });
 
 test('cards save and execute more than 64 effect blocks',async()=>{
@@ -78,6 +82,520 @@ test('cards save and execute more than 64 effect blocks',async()=>{
   await f.act('plan',{card:card.id,targets:[]});
   await f.act('round');
   assert.ok(livingForm(f).mind>=70);
+});
+
+test('ability value blocks work in authored effect amounts and comparison conditions',async()=>{
+  const f=await fixture();
+  await f.act('profile',{name:'Ability test',country:'제4국',status:'하위층 시민',stats:[70,40,40,50,50,50]});
+  const ability=stat=>({type:'abilityValue',stat});
+  const effects=[{kind:'shield',when:'use',to:'self',amount:1,amountExpr:ability('hp'),
+    flow:[{kind:'if',id:1,branch:'then',test:{type:'compare',op:'eq',left:ability('strength'),right:{type:'number',value:70}}}]}];
+  await f.act('card',{card:{name:'Ability shield',role:'normal',power:'0',range:'0',target:'self',effects}});
+  const card=f.state.profile.cards[0];
+  assert.deepEqual(card.effects[0].amountExpr,ability('hp'));
+  assert.deepEqual(card.effects[0].flow[0].test.left,ability('strength'));
+  await f.act('start',{solo:true,bots:0});
+  configureBattle(f,(b,self)=>{
+    Object.assign(self,{hp:44,hand:[card.id],shield:0});
+    b.units.enemy.blockedRounds=2;
+  });
+  await f.act('plan',{card:card.id});
+  await f.act('round');
+  assert.equal(livingForm(f).shield,44);
+});
+
+test('defense cards activate effects without attacks, clashes or rolls',async()=>{
+  const f=await fixture();
+  await f.act('card',{card:{name:'수비 카드 검증',role:'defense',range:'1',target:1,power:'100',clash:true,
+    effects:[
+      {kind:'shield',when:'use',to:'self',amount:8},
+      {kind:'piercingFixedDamage',when:'unopposed',to:'target',amount:4},
+      {kind:'piercingFixedDamage',when:'hit',to:'target',amount:20},
+    ]}});
+  const card=f.state.profile.cards[0];
+  assert.equal(card.clash,false);
+  await f.act('start',{solo:true,bots:0});
+  configureBattle(f,(b,self)=>{
+    Object.assign(self,{pos:16,hand:[card.id],mind:50,shield:0});
+    Object.assign(b.units.enemy,{pos:17,hp:90,shield:0,blockedRounds:2,dodge:1});
+  });
+  await f.act('plan',{card:card.id,targets:['enemy']});
+  await f.act('round');
+  assert.equal(livingForm(f).shield,8);
+  assert.equal(livingForm(f,'enemy').hp,86);
+  const activation=f.state.battle.judgments.find(entry=>entry.card===card.name);
+  assert.deepEqual(activation.attempts,[]);
+  assert.equal(activation.leftSteps[0].activation,true);
+});
+
+test('effects and conditions can be stored under any registered event',async()=>{
+  const f=await fixture();
+  await f.act('card',{card:{name:'이벤트 자유 배치',role:'normal',range:'1',target:1,power:'20',effects:[
+    {kind:'shield',when:'enemyDied',to:'self',amount:6},
+    {kind:'damageFloor',when:'use',to:'self',amount:5},
+    {kind:'shield',when:'evadeSuccess',to:'self',amount:5},
+    {kind:'shield',when:'use',to:'self',amount:30,
+      flow:[{kind:'if',id:1,branch:'then',test:{type:'hitResult',result:'damage'}}]},
+  ]}});
+  const card=f.state.profile.cards[0];
+  assert.deepEqual(card.effects.map(effect=>effect.when),['enemyDied','use','evadeSuccess','use']);
+  await f.act('passive',{passive:{name:'턴 시작 위력 효과',effects:[{kind:'basePower',when:'use',to:'self',amount:2}]}});
+  await f.act('start',{solo:true,bots:0});
+  configureBattle(f,(b,self)=>{
+    Object.assign(self,{pos:16,hand:[card.id],shield:0,mind:50});
+    Object.assign(b.units.enemy,{pos:17,hp:10,shield:0,blockedRounds:2});
+    b.units.second={...structuredClone(b.units.enemy),id:'second',hp:80,pos:19};
+  });
+  await f.act('plan',{card:card.id,targets:['enemy']});
+  await f.act('round');
+  assert.equal(livingForm(f,'enemy').hp,0,JSON.stringify(f.state.battle.log));
+  assert.equal(livingForm(f).shield,6,JSON.stringify(f.state.battle.log));
+});
+
+test('current health and mind can change immediately by fixed values and maximum-based percentages',async()=>{
+  const f=await fixture();
+  await f.act('card',{card:{name:'현재 수치 변경',role:'defense',power:'0',range:'0',target:'self',effects:[
+    {kind:'modifyUnitStat',when:'use',to:'self',unitStat:'hp',unitStatMode:'percent',unitStatPercentBasis:'maximum',amount:-20},
+    {kind:'modifyUnitStat',when:'use',to:'self',unitStat:'mind',unitStatMode:'set',amount:45},
+    {kind:'modifyUnitStat',when:'use',to:'self',unitStat:'strength',unitStatMode:'add',amount:15,unitRounds:2}
+  ]}});
+  const id=f.state.profile.cards[0].id;
+  await f.act('start',{solo:true,bots:0,mode:'custom',encounter:'wingedCatDummy'});
+  configureBattle(f,(b,self)=>Object.assign(self,{hp:30,maxHp:100,mind:70,shield:50,hand:[id]}));
+  await f.act('plan',{card:id});
+  await f.act('round');
+  assert.equal(livingForm(f).hp,10);
+  assert.equal(livingForm(f).maxHp,100);
+  assert.equal(livingForm(f).shield,50);
+  assert.equal(livingForm(f).mind,45);
+  assert.equal(livingForm(f).stats[0],65);
+});
+
+test('card vanish cancels the reserved instance and leaves another copy in hand',async()=>{
+  const f=await fixture();
+  await f.act('card',{card:{name:'예약 제거',role:'defense',power:'0',range:'0',target:'self',effects:[
+    {kind:'vanishCards',when:'use',to:'self',amount:1,cardZone:'planned',cardFilter:'specific',selectedCardId:'draw'}
+  ]}});
+  const id=f.state.profile.cards[0].id;
+  await f.act('start',{solo:true,bots:0,mode:'custom',encounter:'wingedCatDummy'});
+  assert.equal(livingForm(f,'enemy').name,'윙드캣 인형');
+  assert.equal(livingForm(f,'enemy').hp,99999);
+  assert.equal(f.state.battle.intent.reachable,false);
+  configureBattle(f,(b,self)=>Object.assign(self,{baseActions:2,hand:[id,'draw','draw'],deck:[]}));
+  await f.act('plan',{cards:[{card:id,handChoice:'hand:0'},{card:'draw',handChoice:'hand:2'}]});
+  await f.act('round');
+  const self=JSON.parse(f.DB.prepare('SELECT state FROM game_states WHERE room_code = ?').bind(f.host.body.code).first().state).battle.units[f.state.me];
+  assert.equal(self.exile.filter(card=>card==='draw').length,1);
+  assert.equal(self.hand.filter(card=>card==='draw').length,1);
+  assert.ok(!f.state.battle.log.some(line=>line.endsWith('· 잉여 기록')&&!line.includes('카드 소멸')));
+  assert.equal(livingForm(f,'enemy').hp,99999);
+});
+
+test('vanishing the enemy intent prevents its attack without dealing damage',async()=>{
+  const f=await fixture();
+  await f.act('card',{card:{name:'예고 소멸',role:'defense',power:'0',range:'0',target:'self',effects:[
+    {kind:'vanishCards',when:'use',to:'allEnemies',amount:1,cardZone:'planned',vanishOwnerName:'존속의 집행체'}
+  ]}});
+  const id=f.state.profile.cards[0].id;
+  await f.act('start',{solo:true,bots:0});
+  configureBattle(f,(b,self)=>{
+    Object.assign(self,{pos:16,hand:[id],speed:25});
+    Object.assign(b.units.enemy,{pos:17,speed:1});
+    b.intent.reachable=true;
+  });
+  const hp=livingForm(f).hp;
+  await f.act('plan',{card:id});
+  await f.act('round');
+  assert.ok(f.state.battle.log.some(line=>line.includes('카드 소멸 · 징수의 손')));
+  assert.equal(livingForm(f).hp,hp);
+});
+
+test('story summoners spawn distinct reinforcements that act and stop returning after their summoner dies',async()=>{
+  for(const [encounter,name,minion,attack] of [
+    ['guest01','빈 접시의 시종','식탁의 빈자리','옷자락 붙잡기'],
+    ['maze01','병동 호출원','빈 침대의 발소리','메아리의 두드림'],
+    ['flesh01','배수조 알지기','붉은 손톱 유생','유생의 깨물기']
+  ]){
+    const f=await fixture();
+    await f.act('start',{solo:true,bots:0,mode:'custom',encounter});
+    configureBattle(f,(b,self)=>{
+      Object.assign(self,{hp:100,maxHp:100,mind:70,pos:17});
+      Object.assign(b.units.enemy,{pos:18,blockedRounds:6});
+    });
+    await f.act('plan',{});
+    await f.act('round');
+    const caller=f.state.battle.units.find(u=>u.name===name);
+    const troops=f.state.battle.units.filter(u=>u.name.startsWith(minion));
+    assert.ok(caller?.enemy&&caller.hp>0,encounter);
+    assert.equal(troops.length,2);
+    assert.ok(troops.every(u=>u.enemy&&u.summon.owner===caller.id));
+    configureBattle(f,(b,self)=>{
+      self.pos=17;
+      b.units[caller.id].hp=0;
+      b.units[troops[0].id].pos=16;
+    });
+    await f.act('plan',{});
+    await f.act('round');
+    assert.ok(f.state.battle.log.some(line=>line.includes(attack)),encounter);
+    if(f.state.battle.phase!=='finished'){
+      await f.act('plan',{});
+      await f.act('round');
+    }
+    assert.ok(!f.state.battle.units.some(u=>u.name.startsWith(minion)&&u.hp>0),encounter);
+  }
+});
+
+test('base attacks and direct or ongoing damage are not clipped to old numerical ceilings',async()=>{
+  for(const [kind,extra] of [
+    ['base',{power:'20000',baseDamageType:'piercingFixedHp'}],
+    ['fixedDamage',{amount:20000}],
+    ['piercingFixedDamage',{amount:1,amountExpr:{type:'number',value:20000}}],
+    ['poison',{amount:20000,dotRounds:1}],
+    ['drain',{amount:20000}]
+  ]){
+    const f=await fixture();
+    const base=kind==='base';
+    await f.act('card',{card:{name:'대형 피해 시험',role:base?'normal':'defense',range:'1~3',target:1,power:'0',
+      ...(base?extra:{}),effects:base?[]:[{kind,when:'use',to:'target',...extra}]}});
+    const id=f.state.profile.cards[0].id;
+    await f.act('start',{solo:true,bots:1});
+    configureBattle(f,(b,self)=>{
+      Object.assign(self,{pos:16,hand:[id],mind:50});
+      Object.assign(b.units.enemy,{pos:17,hp:30000,maxHp:30000,shield:0,blockedRounds:4});
+      Object.assign(b.units.bot0,{pos:18,mind:100,blockedRounds:4});
+      if(kind==='drain'){
+        self.library[id].targetSide='ally';
+        self.library[id].allyAttack='ally';
+      }
+    });
+    await f.act('plan',{card:id,targets:kind==='drain'?['bot0']:['enemy']});
+    await f.act('round');
+    if(kind==='drain')assert.equal(livingForm(f,'bot0').mind,0);
+    else assert.equal(livingForm(f,'enemy').hp,10000,kind);
+  }
+});
+
+test('focused area damage uses large fixed and calculated values to defeat shielded targets',async()=>{
+  for(const damage of [{amount:5000},{amount:1,amountExpr:{type:'number',value:5000}}]){
+    const f=await fixture();
+    await f.act('card',{card:{name:'광역 고피해 시험',role:'defense',power:'0',range:'0',target:'self',effects:[
+      {kind:'focusedAreaDamage',when:'use',to:'self',...damage}
+    ]}});
+    const id=f.state.profile.cards[0].id;
+    await f.act('start',{solo:true,bots:0});
+    configureBattle(f,(b,self)=>{
+      Object.assign(self,{pos:16,hand:[id]});
+      Object.assign(b.units.enemy,{pos:17,hp:3500,maxHp:3500,shield:6000,blockedRounds:4});
+      b.units.extra={...structuredClone(b.units.enemy),id:'extra',name:'두 번째 적',pos:27};
+    });
+    await f.act('plan',{card:id,targets:[f.state.me]});
+    await f.act('round');
+    assert.equal(livingForm(f,'enemy').hp,0);
+    assert.equal(livingForm(f,'extra').hp,0);
+    assert.equal(f.state.battle.result,'승리');
+  }
+});
+
+test('Nahilux concentrates actual area damage without applying the outgoing bonus twice',async()=>{
+  const f=await fixture();
+  const response=await worker.fetch(new Request('https://game.test/authoring/nahilux-full.json'),{DB:f.DB});
+  await f.act('characterImport',{file:await response.json()});
+  await f.act('start',{solo:true,bots:0});
+  configureBattle(f,(b,self)=>{
+    Object.assign(self,{pos:16,stacks:{환락:2, '환락 타이머':1},eventCombatModifiers:{allDamageBonus:50}});
+    Object.assign(b.units.enemy,{pos:17,hp:100,maxHp:100,shield:40,blockedRounds:4});
+    b.units.extra={...structuredClone(b.units.enemy),id:'extra',name:'두 번째 적',pos:27,hp:7};
+  });
+  await f.act('plan',{});
+  await f.act('round');
+  assert.equal(livingForm(f,'extra').hp,0);
+  assert.equal(livingForm(f,'enemy').hp,33);
+  assert.equal(livingForm(f,'enemy').shield,40);
+  assert.ok(f.state.battle.log.some(line=>line.includes('광역 피해 합산 37')));
+});
+
+test('Nahilux split restores the original on half loss or two-round timeout',async()=>{
+  for(const [strike,success] of [[50,true],[20,false]]){
+    const f=await fixture();
+    const response=await worker.fetch(new Request('https://game.test/authoring/nahilux-full.json'),{DB:f.DB});
+    const file=await response.json();
+    await f.act('characterImport',{file});
+    const split=f.state.profile.cards.find(card=>card.name==='환락의 허수아비').id;
+    await f.act('card',{card:{name:'허수아비 시험 공격',role:'defense',power:'0',range:'1~4',target:1,
+      effects:[{kind:'piercingFixedDamage',when:'use',to:'target',amount:strike}]}});
+    const attack=f.state.profile.cards.find(card=>card.name==='허수아비 시험 공격').id;
+    await f.act('start',{solo:true,bots:0});
+    configureBattle(f,(b,self)=>{
+      Object.assign(self,{pos:16,hand:[split,attack],deck:['draw','strike','guard','hold'],mind:50,
+        passives:[],stacks:{환락:2},stackRuns:{환락:[{count:2,power:1}]}});
+      Object.assign(b.units.enemy,{pos:17,hp:60,maxHp:100,mind:50,shield:15,blockedRounds:3});
+    });
+    await f.act('plan',{card:split,targets:['enemy']});
+    await f.act('round');
+    const clones=f.state.battle.units.filter(unit=>unit.name.startsWith('환락의 허수아비'));
+    assert.equal(clones.length,2);
+    assert.ok(!livingForm(f,'enemy'));
+    const target=clones.find(unit=>unit.pos!==16);
+    await f.act('plan',{card:attack,targets:[target.id]});
+    await f.act('round');
+    const foe=livingForm(f,'enemy');
+    assert.ok(foe,JSON.stringify(f.state.battle.log));
+    assert.equal(foe.hp,success?40:60);
+    assert.equal(foe.maxHp,success?67:100);
+    assert.equal(foe.mind,50);
+    assert.equal(foe.shield,success?15:7);
+    assert.equal(foe.stacks['환락 채무']||0,success?1:0);
+  }
+});
+
+test('unit stat, healing and damage ceilings share event and lifetime handling',async()=>{
+  const f=await fixture();
+  await f.act('card',{card:{name:'전투 규칙 시험',role:'defense',power:'0',range:'1',target:1,effects:[
+    {kind:'modifyUnitStat',when:'use',to:'self',amount:2,unitStat:'movement',unitRounds:2},
+    {kind:'healingCeiling',when:'use',to:'self',amount:70,unitRounds:2,unitUses:1},
+    {kind:'heal',when:'use',to:'self',amount:40},
+    {kind:'damageCeiling',when:'use',to:'self',amount:10,unitDamageDirection:'outgoing',unitDamageFilter:'ratio',
+      unitOverflow:'shield',unitUses:1,unitRounds:2},
+    {kind:'damage',when:'use',to:'target',amount:50,amountMode:'percent',ratioBasis:'hpMax'},
+    {kind:'mind',when:'use',to:'self',amount:1,repeatWhen:'turnStart',repeatRounds:1,repeatUses:1},
+  ]}});
+  const id=f.state.profile.cards[0].id;
+  await f.act('start',{solo:true,bots:0});
+  configureBattle(f,(b,self)=>{
+    Object.assign(self,{hand:[id],pos:16,hp:50,maxHp:100,mind:50});
+    Object.assign(b.units.enemy,{pos:17,hp:100,maxHp:100,shield:0,blockedRounds:3});
+  });
+  await f.act('plan',{card:id,targets:['enemy']});
+  await f.act('round');
+  const self=livingForm(f), enemy=livingForm(f,'enemy');
+  assert.equal(self.hp,70);
+  assert.equal(self.move,4);
+  assert.equal(self.mind,52);
+  assert.equal(enemy.hp,90);
+  assert.equal(enemy.shield,40);
+  await f.act('plan',{card:''});
+  await f.act('round');
+  assert.equal(livingForm(f).move,2);
+});
+
+test('an authored summoned unit takes the configured card action and expires',async t=>{
+  t.mock.method(Math,'random',()=>0.99);
+  const f=await fixture();
+  await f.act('card',{card:{name:'개체의 타격',role:'normal',power:'4',range:'1~3',target:1,effects:[]}});
+  const attack=f.state.profile.cards[0].id;
+  await f.act('card',{card:{name:'개체 생성',role:'defense',power:'0',range:'0',target:'self',effects:[
+    {kind:'summonUnit',when:'use',to:'self',amount:1,unitName:'시험 개체',unitHp:23,
+      unitStats:{strength:60},unitPattern:'cycle',unitCards:[attack],unitActions:2,unitRounds:2},
+  ]}});
+  const trigger=f.state.profile.cards.find(card=>card.name==='개체 생성').id;
+  await f.act('start',{solo:true,bots:0});
+  configureBattle(f,(b,self)=>{
+    Object.assign(self,{hand:[trigger],pos:16,mind:50});
+    Object.assign(b.units.enemy,{pos:9,hp:100,maxHp:100,shield:0,blockedRounds:3});
+  });
+  await f.act('plan',{card:trigger});
+  await f.act('round');
+  assert.equal(f.state.battle.units.find(unit=>unit.name==='시험 개체 1').maxHp,23);
+  assert.equal(livingForm(f,'enemy').hp,100);
+  await f.act('plan',{card:''});
+  await f.act('round');
+  assert.equal(livingForm(f,'enemy').hp,90,JSON.stringify(f.state.battle.log));
+  assert.equal(f.state.battle.units.find(unit=>unit.name==='시험 개체 1').hp,0);
+});
+
+test('excluded units can freeze or advance their timed effects and then return',async()=>{
+  for(const clock of ['freeze','flow']){
+    const f=await fixture();
+    await f.act('card',{card:{name:'일시 제외',role:'defense',power:'0',range:'1',target:1,effects:[
+      {kind:'suspendUnit',when:'use',to:'target',amount:1,unitRounds:1,unitClock:clock,unitTag:'시험'},
+    ]}});
+    const id=f.state.profile.cards[0].id;
+    await f.act('start',{solo:true,bots:0});
+    configureBattle(f,(b,self)=>{
+      Object.assign(self,{hand:[id],pos:16,mind:50});
+      Object.assign(b.units.enemy,{pos:17,hp:100,shield:8,blockedRounds:2,
+        shieldSlots:[{amount:8,key:'시험',temporary:false,through:1}],defenseSkip:0});
+    });
+    await f.act('plan',{card:id,targets:['enemy']});
+    await f.act('round');
+    assert.equal(livingForm(f,'enemy').shield,clock==='freeze'?8:0);
+  }
+});
+
+test('mental basic damage preserves either clash setting through card edits',async()=>{
+  const f=await fixture();
+  const original={name:'정신력 피해 합 검증',role:'normal',range:'1',target:1,power:'6',effects:[]};
+  await f.act('card',{card:{...original,baseDamageType:'mind',clash:true}});
+  const id=f.state.profile.cards[0].id;
+  assert.equal(f.state.profile.cards[0].clash,true);
+  await f.act('card',{card:{...original,id,baseDamageType:'mind',clash:false}});
+  assert.equal(f.state.profile.cards.find(card=>card.id===id).clash,false);
+  await f.act('card',{card:{...original,id,baseDamageType:'mind',clash:true}});
+  assert.equal(f.state.profile.cards.find(card=>card.id===id).clash,true);
+});
+
+test('basic damage types split independent ratios and respect shields and resistance',async()=>{
+  const f=await fixture();
+  const types=[
+    ['both',100,100,0,0,30,30,0],['both',40,60,0,0,12,18,0],
+    ['mind',0,0,10,50,0,5,0],['fixedMind',0,0,10,50,0,20,0],
+    ['piercingMind',0,0,10,50,0,15,10],['piercingFixedMind',0,0,10,50,0,30,10],
+    ['hp',0,0,10,0,15,0,0],['fixedHp',0,0,10,0,20,0,0],
+    ['piercingHp',0,0,10,0,25,0,10],['piercingFixedHp',0,0,10,0,30,0,10],
+  ];
+  for(const [index,[baseDamageType,hpDamagePercent,mindDamagePercent]] of types.entries()){
+    await f.act('card',{card:{name:'피해 유형 '+index,power:'30',range:'1',target:1,role:'normal',effects:[],
+      baseDamageType,hpDamagePercent,mindDamagePercent}});
+  }
+  await f.act('start',{solo:true,bots:0});
+  for(const [index,[,,,shield,mindGuard,lostHp,lostMind,leftShield]] of types.entries()){
+    const card=f.state.profile.cards.find(card=>card.name==='피해 유형 '+index);
+    configureBattle(f,(b,self)=>{
+      Object.assign(self,{hand:[card.id],mind:50,pos:16});
+      Object.assign(b.units.enemy,{pos:17,hp:300,maxHp:300,mind:100,shield,shieldSlots:undefined,
+        blockedRounds:2,reduce:5,combat:{mindGuard}});
+      if(card.baseDamageType==='both')b.units.enemy.reduce=0;
+    });
+    await f.act('plan',{card:card.id,targets:['enemy']});
+    await f.act('round');
+    const foe=livingForm(f,'enemy');
+    assert.deepEqual([300-foe.hp,100-foe.mind,foe.shield],[lostHp,lostMind,leftShield],card.name);
+  }
+});
+
+test('range recipients distinguish inside, outside and ignored range for each faction',async()=>{
+  const f=await fixture();
+  const targets=['alliesInside','alliesOutside','alliesIgnoreRange','enemiesInside','enemiesOutside','enemiesIgnoreRange'];
+  const effects=targets.map((to,index)=>({kind:'stack',when:'use',to,amount:1,tag:'범위검증 '+index,
+    recipientDistance:2,recipientRange:index===0?'main':'distance',
+    recipientDistanceOrigin:to.endsWith('IgnoreRange')?'tile':'caster'}));
+  await f.act('card',{card:{name:'범위 대상 검증',role:'defense',power:'0',target:'self',range:'0~2',effects}});
+  const card=f.state.profile.cards[0];
+  assert.deepEqual(card.effects.map(effect=>effect.to),targets);
+  await f.act('start',{solo:true,bots:0});
+  configureBattle(f,(b,self)=>{
+    Object.assign(self,{hand:[card.id],pos:16,mind:50,stacks:{}});
+    Object.assign(b.units.enemy,{pos:8,blockedRounds:2,stacks:{}});
+    b.units.farEnemy={...structuredClone(b.units.enemy),id:'farEnemy',pos:19};
+    b.units.nearAlly={...structuredClone(self),id:'nearAlly',pos:18,hand:[],blockedRounds:2,bot:true};
+    b.units.farAlly={...structuredClone(b.units.nearAlly),id:'farAlly',pos:22};
+  });
+  await f.act('plan',{card:card.id});
+  await f.act('round');
+  const tags=id=>Object.keys(livingForm(f,id).stacks).filter(tag=>tag.startsWith('범위검증')).sort();
+  assert.deepEqual(tags('nearAlly'),['범위검증 0','범위검증 2']);
+  assert.deepEqual(tags('farAlly'),['범위검증 1','범위검증 2']);
+  assert.deepEqual(tags('enemy'),['범위검증 3','범위검증 5']);
+  assert.deepEqual(tags('farEnemy'),['범위검증 4','범위검증 5']);
+  assert.deepEqual(tags(f.state.me),[]);
+});
+
+test('random recipients sample distinct living units by faction and range using calculated counts',async()=>{
+  const f=await fixture();
+  const count={type:'math',op:'add',terms:[{type:'stat',stat:'round'},{type:'number',value:1}]};
+  const effect=(to,tag,options={})=>({kind:'stack',when:'use',to,amount:1,tag,...options});
+  const effects=[
+    effect('random','무작위 하나'),
+    effect('random','무작위 전원',{recipientCount:20}),
+    effect('randomInRange','범위 내 하나',{recipientRange:'main'}),
+    effect('randomOutOfRange','범위 밖 둘',{recipientDistance:2,numberExprs:{recipientCount:count}}),
+    effect('randomInRange','가까운 아군',{recipientDistance:1,recipientDistanceFaction:'ally'}),
+    effect('random','무작위 없음',{recipientCount:0,recipientDistanceFaction:'any'})
+  ];
+  await f.act('card',{card:{name:'무작위 대상 검증',role:'defense',power:'0',target:'self',range:'0~2',effects}});
+  const card=f.state.profile.cards[0];
+  assert.deepEqual(card.effects[3].numberExprs.recipientCount,count);
+  assert.deepEqual(card.effects.map(row=>row.recipientCount),[1,20,1,1,1,0]);
+  await f.act('start',{solo:true,bots:0});
+  configureBattle(f,(b,self)=>{
+    Object.assign(self,{hand:[card.id],pos:16,stacks:{}});
+    Object.assign(b.units.enemy,{pos:18,blockedRounds:2,stacks:{}});
+    for(const [id,pos] of [['farA',19],['farB',20],['farC',21],['defeated',22]])
+      b.units[id]={...structuredClone(b.units.enemy),id,pos,...(id==='defeated'?{hp:0}:{})};
+    b.units.ally={...structuredClone(self),id:'ally',pos:17,hand:[],blockedRounds:2,bot:true};
+  });
+  await f.act('plan',{card:card.id});
+  await f.act('round');
+  const selected=(ids,tag)=>ids.map(id=>livingForm(f,id)?.stacks[tag]||0);
+  const enemies=['enemy','farA','farB','farC'];
+  assert.deepEqual(selected(enemies,'무작위 하나').sort(),[0,0,0,1]);
+  assert.deepEqual(selected(enemies,'무작위 전원'),[1,1,1,1]);
+  assert.deepEqual(selected(enemies,'범위 내 하나'),[1,0,0,0]);
+  assert.equal(livingForm(f,'enemy').stacks['범위 밖 둘'],undefined);
+  assert.deepEqual(selected(enemies.slice(1),'범위 밖 둘').sort(),[0,1,1]);
+  assert.deepEqual(selected([f.state.me,'ally'],'가까운 아군'),[0,1]);
+  assert.deepEqual(selected([...enemies,'ally',f.state.me],'무작위 없음'),[0,0,0,0,0,0]);
+  assert.deepEqual(selected(['ally','defeated',f.state.me],'무작위 전원'),[0,0,0]);
+});
+
+test('distance recipients can use the activation target or a designated empty tile',async()=>{
+  const f=await fixture();
+  const effect={kind:'piercingFixedDamage',when:'use',to:'nearby',recipientDistance:1,
+    recipientDistanceFaction:'enemy',amount:4};
+  const base={power:'0',range:'1~4',role:'defense'};
+  await f.act('card',{card:{...base,name:'발동 대상 기준',target:1,effects:[{...effect,recipientDistanceOrigin:'target'}]}});
+  await f.act('card',{card:{...base,name:'지정 타일 기준',target:'tile',splash:{range:'1'},effects:[{...effect,recipientDistanceOrigin:'tile'}]}});
+  await f.act('start',{solo:true,bots:0});
+  for(const [index,name] of ['발동 대상 기준','지정 타일 기준'].entries()){
+    const card=f.state.profile.cards.find(card=>card.name===name);
+    configureBattle(f,(b,self)=>{
+      Object.assign(self,{hand:[card.id],pos:16,mind:50});
+      Object.assign(b.units.enemy,{pos:17,hp:90,maxHp:90,shield:0,blockedRounds:2});
+      b.units.second={...structuredClone(b.units.enemy),id:'second',pos:19,name:'두 번째 표적'};
+      b.walls=[];
+    });
+    await f.act('plan',index?{card:card.id,targetTile:20}:{card:card.id,targets:['enemy']});
+    await f.act('round');
+    assert.deepEqual(['enemy','second'].map(id=>livingForm(f,id).hp),index?[90,86]:[86,90]);
+  }
+});
+
+test('probability conditions compare the rolled percentage with calculated thresholds',async t=>{
+  const f=await fixture();
+  const threshold={type:'math',op:'add',terms:[
+    {type:'stat',stat:'selfMind'},{type:'number',value:10}]};
+  const row=(index,op,amount,value=threshold)=>({kind:'shield',when:'use',to:'self',amount,
+    flow:[{kind:'if',id:index,branch:'then',test:{type:'chance',op,threshold:value}}]});
+  await f.act('card',{card:{name:'확률 검증',power:'0',range:'0',target:'self',role:'normal',effects:[
+    row(1,'lte',2),row(2,'lt',4),row(3,'gte',8),row(4,'gt',16),row(5,'eq',32),
+    row(6,'lte',64,{type:'percent',value:0}),row(7,'lte',1,{type:'percent',value:100}),
+  ]}});
+  const card=f.state.profile.cards[0];
+  assert.deepEqual(card.effects[0].flow[0].test.threshold,threshold);
+  await f.act('start',{solo:true,bots:0});
+  configureBattle(f,(b,self)=>{
+    Object.assign(self,{hand:[card.id],mind:40,shield:0});
+    b.units.enemy.blockedRounds=2;
+  });
+  t.mock.method(Math,'random',()=>0.49995);
+  await f.act('plan',{card:card.id});
+  await f.act('round');
+  assert.equal(livingForm(f).shield,43);
+});
+
+test('hit power blocks round-trip and use current resources and starting abilities per strike',async()=>{
+  const f=await fixture();
+  await f.act('profile',{name:'계수 검증',country:'제4국',status:'하위층 시민',stats:[70,40,40,50,50,50]});
+  const coefficient=(stat,rate)=>({type:'powerCoefficient',stat,rate});
+  const sum=(...terms)=>({type:'math',op:'add',terms});
+  const base={type:'powerBase'};
+  const hitPowerExpressions=[sum(base,coefficient('hp',20),coefficient('strength',20),coefficient('constitution',12.5)),
+    sum(base,coefficient('mind',6))];
+  const card={name:'계수 카드',role:'normal',target:1,range:'1~3',hitPowers:['1','2'],hitPowerExpressions,effects:[]};
+  await f.act('cardImport',{file:{format:'conceptterra-card-library',version:1,cards:[{...card,id:'coefficient-test'}]}});
+  const saved=f.state.profile.cards.find(row=>row.name===card.name);
+  assert.deepEqual(saved.hitPowerExpressions,hitPowerExpressions);
+  await f.act('start',{solo:true,bots:0});
+  configureBattle(f,(b,self)=>{
+    assert.equal(self.stats[0],70);
+    Object.assign(self,{hp:60,mind:50,pos:16,hand:[saved.id]});
+    self.combat.attackPower=0;
+    Object.assign(b.units.enemy,{pos:18,hp:500,maxHp:500,blockedRounds:3});
+  });
+  await f.act('plan',{card:saved.id,targets:['enemy']});
+  await f.act('round');
+  const rolls=f.state.battle.log.filter(line=>/타 위력 /.test(line)).map(line=>Number(line.match(/타 위력 (\d+)/)[1]));
+  assert.deepEqual(rolls,[32,5],JSON.stringify(f.state.battle.log));
 });
 
 test('planning events apply once at resolution and a marked card spends its mark on use',async()=>{
@@ -155,7 +673,8 @@ test('character files round-trip cards, decks and used stacks while preserving e
   assert.equal(destination.state.profile.stackTraits.find(stack=>stack.name==='시트 연결').holdCount,8);
   const importedCard=destination.state.profile.cards.find(card=>card.name==='시트 포함 카드');
   assert.ok(importedCard&&importedCard.id!==cardId);
-  assert.deepEqual(destination.state.profile.deck.slice(0,2),[importedCard.id,importedCard.id]);
+  assert.equal(exported.body.deck.length,11);
+  assert.deepEqual(destination.state.profile.deck,exported.body.deck.map(id=>id===cardId?importedCard.id:id));
   await destination.act('stackEdit',{name:'시트 연결',holdCount:4,effects:[]});
   await destination.act('characterImport',{file:exported.body});
   assert.equal(destination.state.profile.stackTraits.find(stack=>stack.name==='시트 연결').holdCount,4);
@@ -244,7 +763,69 @@ test('local accounts make characters and cards in a private studio for use in an
   assert.equal((await f.send(studio,undefined,login.cookie)).status,401);
 });
 
-test('clearing a studio sheet isolates deck and stacks from the account and other rooms',async()=>{
+test('original standing images survive account and character file round trips',async()=>{
+  const images=new Map();
+  const bucket={
+    async put(key,bytes,{httpMetadata}){
+      images.set(key,{bytes:Buffer.from(bytes),size:bytes.byteLength,httpMetadata});
+    },
+    async head(key){return images.get(key)||null;},
+    async get(key){
+      const image=images.get(key);
+      return image?{...image,body:image.bytes}:null;
+    }
+  };
+  const f=await fixture(bucket);
+  const studio='/api/studio';
+  const account=await f.send('/api/account/register',{username:'standingtest',password:'test-only-password'});
+  const cookie=account.cookie;
+  let current=(await f.send(studio,undefined,cookie)).body;
+  const edit=async(action,payload={})=>{
+    const result=await f.send(studio,{action,revision:current.revision,...payload},cookie);
+    assert.equal(result.status,200,JSON.stringify(result.body));
+    current=result.body;
+  };
+  const profile={name:'일러스트 검수',country:'제4국',status:'하위층 시민',stats:[50,50,50,50,50,50]};
+  await edit('profile',profile);
+  const original=await readFile(new URL('../public/battle-art/dark-halo-standing.png',import.meta.url));
+  const slots=['normal.idle','awakened.attack'];
+  for(const slot of slots){
+    const params=new URLSearchParams({portrait:1,action:'art',size:original.byteLength,revision:current.revision,slot});
+    const upload=await worker.fetch(new Request('https://game.test'+studio+'?'+params,{method:'POST',
+      headers:{Cookie:cookie},body:original}),{DB:f.DB,BUCKET:bucket});
+    assert.equal(upload.status,200);
+    current=await upload.json();
+  }
+  await edit('characterAccountSave');
+  const snapshot=(await f.send(studio,{action:'characterExport'},cookie)).body;
+  assert.deepEqual(Object.keys(snapshot.character.art),slots);
+  const {characters:[saved]}=(await f.send('/api/account/characters',undefined,cookie)).body;
+  const roomCookie=f.host.cookie+'; '+cookie;
+  const selected=await f.send(f.endpoint,{action:'characterAccountSelect',revision:0,id:saved.id},roomCookie);
+  assert.equal(selected.status,200);
+  assert.deepEqual(selected.body.profile.artSlots,slots);
+  const readArt=async(endpoint,view,slot,credentials)=>{
+    const response=await worker.fetch(new Request('https://game.test'+endpoint+'?'+new URLSearchParams({
+      unit:view.me,art:slot,v:view.profile.artVersion
+    }),{headers:{Cookie:credentials}}),{DB:f.DB,BUCKET:bucket});
+    assert.equal(response.status,200);
+    assert.equal(response.headers.get('Content-Type'),'image/png');
+    assert.deepEqual(Buffer.from(await response.arrayBuffer()),original);
+  };
+  for(const slot of slots)await readArt(f.endpoint,selected.body,slot,roomCookie);
+  await edit('characterSheetReset',{confirm:true});
+  await edit('characterImport',{file:snapshot});
+  for(const slot of slots)await readArt(studio,current,slot,cookie);
+
+  images.delete(snapshot.character.art['awakened.attack']);
+  await edit('profile',{...profile,name:'현재 시트'});
+  const unavailable=await f.send(studio,{action:'characterAccountSelect',revision:current.revision,id:saved.id},cookie);
+  assert.equal(unavailable.status,400);
+  assert.match(unavailable.body.error,/일러스트 원본을 찾을 수 없어요/);
+  assert.equal((await f.send(studio,undefined,cookie)).body.profile.name,'현재 시트');
+});
+
+test('new studio and room sheets isolate deck and stacks from saved characters',async()=>{
   const f=await fixture();
   const account=await f.send('/api/account/register',{username:'sheetreset',password:'test-only-password'});
   assert.equal(account.status,200,JSON.stringify(account.body));
@@ -267,7 +848,6 @@ test('clearing a studio sheet isolates deck and stacks from the account and othe
   const originalCards=draft.profile.cards.map(card=>card.id);
   const previousRevision=draft.revision;
   assert.equal((await post('characterSheetReset')).status,400);
-  assert.equal((await f.send(f.endpoint,{action:'characterSheetReset',revision:0,confirm:true},f.host.cookie+'; '+cookie)).status,403);
   await edit('characterSheetReset',{confirm:true});
   assert.equal(draft.profile.name,'');
   assert.deepEqual(draft.profile.stats,[50,50,50,50,50,50]);
@@ -296,7 +876,17 @@ test('clearing a studio sheet isolates deck and stacks from the account and othe
   assert.deepEqual((await other()).profile.customStacks,originalStacks);
   const roomState=await other();
   const roomCookie=f.host.cookie+'; '+cookie;
-  const selected=await f.send(f.endpoint,{action:'characterAccountSelect',id:isolated.id,revision:roomState.revision},roomCookie);
+  const initial=await f.send(f.endpoint,{action:'characterAccountSelect',id:stored.id,revision:roomState.revision},roomCookie);
+  assert.equal(initial.status,200,JSON.stringify(initial.body));
+  const fresh=await f.send(f.endpoint,{action:'characterSheetReset',revision:initial.body.revision,confirm:true},roomCookie);
+  assert.equal(fresh.status,200,JSON.stringify(fresh.body));
+  assert.equal(fresh.body.profile.name,'');
+  assert.equal(fresh.body.profile.accountCharacterId,undefined);
+  assert.deepEqual(fresh.body.profile.customStacks,[]);
+  assert.deepEqual(fresh.body.profile.deck,[]);
+  assert.deepEqual(draft.profile.deck,deck);
+  assert.deepEqual((await f.send('/api/account/characters',undefined,cookie)).body.characters,saved);
+  const selected=await f.send(f.endpoint,{action:'characterAccountSelect',id:isolated.id,revision:fresh.body.revision},roomCookie);
   assert.equal(selected.status,200,JSON.stringify(selected.body));
   const battle=await f.send(f.endpoint,{action:'start',revision:selected.body.revision,solo:true,bots:0},roomCookie);
   assert.equal(battle.status,200,JSON.stringify(battle.body));
@@ -304,6 +894,9 @@ test('clearing a studio sheet isolates deck and stacks from the account and othe
   const unit=savedBattle.battle.units[selected.body.me];
   assert.deepEqual(unit.configuredDeck,[...deck].sort());
   assert.ok(unit.stackDefinitions['새 시트 중첩']);
+  const active=await f.send(f.endpoint,{action:'characterSheetReset',revision:battle.body.revision,confirm:true},roomCookie);
+  assert.equal(active.status,403);
+  assert.equal((await other()).profile.accountCharacterId,isolated.id);
 });
 
 test('mid-battle edits only enter live combat after GM approval',async()=>{
@@ -337,6 +930,32 @@ test('mid-battle edits only enter live combat after GM approval',async()=>{
   assert.deepEqual(approved.body.pendingEdits,[]);
 });
 
+test('GM can review character changes after a battle ends and after clearing the battle',async()=>{
+  const f=await fixture();
+  await f.act('start',{mode:'custom',solo:true,bots:0});
+  const battleId=f.state.battle.id;
+  await f.act('requestEdit',{battleId});
+  const queued=f.state.pendingEdits[0].id;
+  configureBattle(f,b=>{b.units.enemy.hp=0;});
+  await f.act('plan');
+  await f.act('round');
+  assert.equal(f.state.battle.phase,'finished');
+  assert.equal(f.state.canRequestEdit,true);
+  assert.equal(f.state.pendingEdits[0].next,true);
+  assert.equal(f.state.pendingEdits[0].id,queued);
+  await f.act('reviewEdit',{id:queued,approve:true});
+  assert.deepEqual(f.state.pendingEdits,[]);
+  await f.act('requestEdit',{battleId});
+  const afterEnd=f.state.pendingEdits[0].id;
+  await f.act('reset');
+  assert.equal(f.state.battle,null);
+  assert.equal(f.state.canRequestEdit,true);
+  assert.equal(f.state.pendingEdits[0].id,afterEnd);
+  await f.act('reviewEdit',{id:afterEnd,approve:true});
+  await f.act('requestEdit');
+  assert.equal(f.state.pendingEdits[0].next,true);
+});
+
 test('card start effects trigger once per card type and base effects spend their own cost',async()=>{
   const f=await fixture();
   await f.act('card',{card:{name:'체력 계산',power:'0',role:'normal',target:'self',range:'0',effects:[
@@ -368,6 +987,94 @@ test('card start effects trigger once per card type and base effects spend their
   assert.equal(livingForm(f).shield,48);
   await f.act('round');
   assert.equal(livingForm(f).shield,53);
+});
+
+test('a named evade card fires directly before both unopposed and lost clash strikes',async()=>{
+  for(const isClash of [false,true]){
+    const f=await fixture();
+    await f.act('card',{card:{name:'즉시 회피 카드',power:'18',role:'evade',target:'self',range:'0',effects:[]}});
+    const evade=f.state.profile.cards[0].id;
+    await f.act('passive',{passive:{name:'피격 전 회피',effects:[{
+      kind:'autoPlayCard',when:isClash?'beforeLostClashStrike':'beforeUnopposedStrike',to:'self',
+      cardZone:'hand',cardFilter:'specific',selectedCardId:evade,autoCost:'free'
+    }]}});
+    await f.act('start',{solo:true,bots:0});
+    configureBattle(f,(b,self)=>{
+      Object.assign(self,{pos:16,hp:80,maxHp:80,mind:50,hand:[evade,'strike']});
+      b.units.enemy.pos=18;
+      b.walls=[];
+      b.intent={...b.intent,target:self.id,reachable:true,card:{...b.intent.card,power:'17',effects:[]}};
+    });
+    await f.act('plan',isClash?{card:'strike',targets:['enemy'],clash:true}:{cards:[]});
+    await f.act('round');
+    assert.equal(livingForm(f).hp,80);
+    assert.ok(f.state.battle.log.some(line=>line.includes('회피 18 대 타격 17 · 성공')));
+    assert.ok(f.state.battle.log.some(line=>line.includes('즉시 회피 카드 자동 발동')));
+  }
+});
+
+test('moving into both ranges enables a clash from a previously unreachable attack',async()=>{
+  const f=await fixture();
+  await f.act('start',{solo:true,bots:0});
+  configureBattle(f,(b,self)=>{
+    Object.assign(self,{pos:16,move:2,hand:['strike']});
+    b.units.enemy.pos=20;
+    b.walls=[];
+    b.intent={...b.intent,target:self.id,reachable:false,card:{...b.intent.card,power:'1',range:'1~3'}};
+  });
+  await f.act('plan',{card:'strike',pos:18,targets:['enemy'],clash:true});
+  await f.act('round');
+  assert.equal(livingForm(f).pos,18);
+  assert.ok(f.state.battle.judgments.some(entry=>entry.kind==='clash'));
+});
+
+test('shield damage modifiers change shield loss and retain proportional protection',async()=>{
+  const f=await fixture();
+  await f.act('card',{card:{name:'보호막 피해 실험',power:'10',role:'normal',target:1,range:'1~4',effects:[
+    {kind:'outgoingShieldDamage',when:'use',to:'self',amount:100,amountMode:'percent'}
+  ]}});
+  const [card]=f.state.profile.cards;
+  await f.act('start',{solo:true,bots:0});
+  configureBattle(f,(b,self)=>{
+    Object.assign(self,{pos:16,hand:[card.id],mind:50});
+    Object.assign(b.units.enemy,{pos:18,hp:50,maxHp:50,shield:10,shieldSlots:undefined,blockedRounds:2});
+    b.walls=[];
+  });
+  await f.act('plan',{card:card.id,targets:['enemy']});
+  await f.act('round');
+  assert.equal(livingForm(f,'enemy').shield,0);
+  assert.equal(livingForm(f,'enemy').hp,45);
+});
+
+test('dissolution ticks health and mind and reports a stack with its configured icon',async()=>{
+  const f=await fixture();
+  await f.act('stackCreate',{name:'시험 문양'});
+  await f.act('stackEdit',{name:'시험 문양',icon:'✷',effects:[]});
+  await f.act('card',{card:{name:'중첩 표시 실험',power:'0',role:'defense',target:'self',range:'0',effects:[
+    {kind:'stack',when:'use',to:'self',tag:'시험 문양',amount:2},
+    {kind:'remove',when:'unopposed',to:'self',tag:'시험 문양',amount:1}
+  ]}});
+  const [card]=f.state.profile.cards;
+  await f.act('start',{solo:true,bots:0});
+  configureBattle(f,(b,self)=>{
+    Object.assign(self,{hand:[card.id],hp:100,maxHp:100,mind:50,stacks:{용해:3}});
+    b.units.enemy.blockedRounds=2;
+  });
+  await f.act('plan',{card:card.id});
+  await f.act('round');
+  assert.equal(livingForm(f).hp,94);
+  assert.equal(livingForm(f).mind,44);
+  assert.ok(f.state.battle.passiveVisuals.some(event=>event.name==='시험 문양'&&event.icon==='✷'&&event.tone==='stack-gained'));
+});
+
+test('the bundled flesh theme supports the byte-range requests used by mobile audio',async()=>{
+  const request=(options)=>worker.fetch(new Request('https://game.test/battle-music/flesh.mp3',options),{});
+  const head=await request({method:'HEAD'});
+  assert.ok(Number(head.headers.get('Content-Length'))>1000);
+  const segment=await request({headers:{Range:'bytes=0-1'}});
+  assert.equal(segment.status,206);
+  assert.match(segment.headers.get('Content-Range'),/^bytes 0-1\/\d+$/);
+  assert.equal((await segment.arrayBuffer()).byteLength,2);
 });
 
 test('evasion keeps its roll through success, stops on failure, and triggers outcome blocks',async()=>{
@@ -796,10 +1503,6 @@ test('replayHit repeats only its own hit and effects before proceeding to the ne
     {kind:'shield',when:'hit',hitIndex:2,to:'self',amount:5,limit:{period:'turn',count:1}},
     {kind:'mind',when:'attackEnd',to:'self',amount:2}
   ]};
-  const invalid=await f.send(f.endpoint,{action:'card',collectionRevision:f.state.collectionRevision,card:{
-    ...card,effects:[{kind:'replayHit',when:'hit',to:'self',amount:1}]
-  }},f.host.cookie);
-  assert.equal(invalid.status,400);
   await f.act('card',{card});
   const id=f.state.profile.cards[0].id;
   await f.act('start',{solo:true,bots:0});
@@ -1673,6 +2376,7 @@ test('100 percent critical chance triggers critical effects without requiring ch
   await f.act('round');
   assert.equal(f.state.battle.units.find(u=>u.enemy).hp,39);
   assert.equal(f.state.battle.units.find(u=>u.id===f.state.me).mind,55);
+  assert.equal(f.state.battle.judgments.find(event=>event.left.id===f.state.me).leftSteps[0].impacts[0].critical,true);
 });
 
 function configureBattle(f,apply){
@@ -1780,6 +2484,12 @@ test('auto play supports exact original targets, round picks, stack totals, form
     [{autoTarget:'named',autoTargetNames:'세 번째 표적, 두 번째 표적'},[],'third'],
     [{autoTarget:'manual',autoTargetFallback:'nearest'},[], 'enemy'],
     [{autoTarget:'nearest',autoTargetStack:'표식',autoTargetStackTest:'inside',autoTargetStackMin:3,autoTargetStackMax:3},[],'second'],
+    [{autoTarget:'condition',autoTargetCondition:{type:'gate',gate:'and',inputs:[
+      {type:'compare',op:'gt',left:{type:'stat',stat:'targetMind'},right:{type:'number',value:30}},
+      {type:'compare',op:'lt',left:{type:'stat',stat:'targetMind'},right:{type:'number',value:60}},
+    ]}},[],'third'],
+    [{autoTarget:'condition',autoTargetCondition:{type:'compare',op:'lt',
+      left:{type:'stat',stat:'targetMind'},right:{type:'number',value:1}}},[],null],
     [{autoTarget:'manual'},[],null]
   ];
   for(const [settings,autoTargets,expected] of cases){
@@ -1849,6 +2559,24 @@ test('action payment conditions and effects share the action budget without char
   assert.ok(livingForm(f).hand.some(card=>card.id==='draw'));
 });
 
+test('volatile cards are exiled after play or at round end from either hand',async()=>{
+  const f=await fixture();
+  const base={power:'0',role:'normal',range:'0',target:'self',effects:[],cardTags:['휘발']};
+  for(const [name,role] of [['사용한 휘발','normal'],['손패의 휘발','normal'],['보조 패의 휘발','overload']])
+    await f.act('card',{card:{...base,name,role,cost:0}});
+  const cards=f.state.profile.cards;
+  const id=name=>cards.find(card=>card.name===name).id;
+  await f.act('start',{solo:true,bots:0});
+  configureBattle(f,(b,self)=>{
+    Object.assign(self,{hand:[id('사용한 휘발'),id('손패의 휘발')],auxHand:[id('보조 패의 휘발')],grave:[],exile:[]});
+    b.units.enemy.blockedRounds=2;
+  });
+  await f.act('plan',{card:id('사용한 휘발')});
+  await f.act('round');
+  assert.deepEqual(livingForm(f).piles.exile.map(card=>card.id).sort(),cards.map(card=>card.id).sort());
+  assert.ok(livingForm(f).piles.grave.every(card=>!cards.some(saved=>saved.id===card.id)));
+});
+
 test('changing tags in hand affects one copy and the ephemeral copy expires at round end',async()=>{
   const f=await fixture();
   const target={name:'같은 카드 두 장',power:'0',role:'normal',range:'0',target:'self',effects:[]};
@@ -1871,6 +2599,159 @@ test('changing tags in hand affects one copy and the ephemeral copy expires at r
   assert.deepEqual(expired.cardTags,['하루살이','연쇄']);
   assert.notEqual(expired.id,selectedCardId);
   assert.ok(f.state.battle.log.some(line=>line.includes('행동력 1 소모 (남은 0)')));
+});
+
+test('card transfer moves tagged originals and delivers independent copies to named allies',async()=>{
+  const f=await fixture();
+  const base={power:'0',role:'defense',range:'1',target:1};
+  for(const name of ['빼앗을 첫 카드','빼앗을 둘째 카드','사본 원본']){
+    await f.act('card',{card:{...base,name,cardTags:[name==='사본 원본'?'복제':'탈취'],effects:[]}});
+  }
+  const id=name=>f.state.profile.cards.find(card=>card.name===name).id;
+  const originals=['빼앗을 첫 카드','빼앗을 둘째 카드'].map(id);
+  const source=id('사본 원본');
+  await f.act('card',{card:{...base,name:'전리품 전달',effects:[
+    {kind:'transferCards',when:'use',to:'target',amount:2,cardZone:'deck',selectedCardTag:'탈취',
+      transferMode:'move',transferTo:'self',transferZone:'grave',transferTags:['전리품']},
+    {kind:'transferCards',when:'use',to:'target',amount:1,cardZone:'grave',cardFilter:'named',selectedCardName:'사본 원본',
+      transferMode:'copy',transferTo:'named',transferName:'받는 동료',transferZone:'deck',transferPosition:'back',transferTags:['사본']},
+  ]}});
+  const trigger=id('전리품 전달');
+  await f.act('start',{solo:true,bots:0});
+  configureBattle(f,(b,self)=>{
+    Object.assign(self,{pos:16,hand:[trigger],deck:['draw','strike','shot','guard'],grave:[]});
+    const library=structuredClone(self.library);
+    Object.assign(b.units.enemy,{pos:17,library,deck:[...originals],grave:[source],blockedRounds:2});
+    b.units.ally={...structuredClone(self),id:'ally',name:'받는 동료',pos:18,bot:true,blockedRounds:2,
+      hand:['draw','strike','shot','guard'],deck:['hold']};
+  });
+  await f.act('plan',{card:trigger,targets:['enemy']});
+  await f.act('round');
+  const row=f.DB.prepare('SELECT state FROM game_states WHERE room_code = ?').bind(f.host.body.code).first();
+  const units=JSON.parse(row.state).battle.units;
+  const moved=units[f.state.me].grave.map(id=>units[f.state.me].library[id]).filter(card=>card?.tagOrigin);
+  assert.deepEqual(moved.map(card=>card.tagOrigin).sort(),[...originals].sort());
+  assert.ok(moved.every(card=>card.cardTags.includes('전리품')));
+  assert.deepEqual(units.enemy.deck,[]);
+  assert.deepEqual(units.enemy.grave,[source]);
+  const copy=units.ally.library[units.ally.deck[0]];
+  assert.equal(copy.tagOrigin,source);
+  assert.deepEqual(copy.cardTags,['복제','사본']);
+  assert.deepEqual(units.enemy.library[source].cardTags,['복제']);
+});
+
+test('a transfer from an encounter deck takes the next card while preserving its rotation',async()=>{
+  const f=await fixture();
+  await f.act('card',{card:{name:'적의 다음 카드 탈취',power:'0',role:'defense',range:'1~3',target:1,effects:[
+    {kind:'transferCards',when:'use',to:'target',amount:1,cardZone:'deck',transferMode:'move',transferZone:'grave'},
+  ]}});
+  const trigger=f.state.profile.cards[0].id;
+  await f.act('start',{solo:true,bots:0,encounter:'judge01'});
+  let stolen,expectedNext,copiesBefore;
+  configureBattle(f,(b,self)=>{
+    Object.assign(self,{pos:16,hand:[trigger],deck:['draw','strike','shot','guard'],grave:[]});
+    Object.assign(b.units.enemy,{pos:17,blockedRounds:2});
+    stolen=b.foeDeck.cards[b.foeDeck.index];
+    copiesBefore=b.foeDeck.cards.filter(id=>id===stolen).length;
+    expectedNext=b.foeDeck.cards[(b.foeDeck.index+1)%b.foeDeck.cards.length];
+  });
+  await f.act('plan',{card:trigger,targets:['enemy']});
+  await f.act('round');
+  const row=f.DB.prepare('SELECT state FROM game_states WHERE room_code = ?').bind(f.host.body.code).first();
+  const battle=JSON.parse(row.state).battle;
+  assert.ok(livingForm(f).piles.grave.some(card=>card.tagOrigin===stolen));
+  assert.equal(battle.foeDeck.cards.filter(id=>id===stolen).length,copiesBefore-1);
+  assert.equal(battle.intent.card.id,expectedNext);
+});
+
+test('moving the active card sends the original to one destination at end of use',async()=>{
+  const f=await fixture();
+  await f.act('card',{card:{name:'발동한 원본 이동',power:'0',role:'defense',range:'0',target:'self',effects:[
+    {kind:'transferCards',when:'end',to:'self',amount:1,cardZone:'field',transferMode:'move',transferZone:'exile'},
+  ]}});
+  const trigger=f.state.profile.cards[0].id;
+  await f.act('start',{solo:true,bots:0});
+  configureBattle(f,(b,self)=>{
+    Object.assign(self,{hand:[trigger],deck:['draw','strike','shot','guard'],grave:[],exile:[]});
+    b.units.enemy.blockedRounds=2;
+  });
+  await f.act('plan',{card:trigger});
+  await f.act('round');
+  const unit=livingForm(f);
+  assert.equal(unit.piles.exile.filter(card=>card.tagOrigin===trigger).length,1);
+  assert.ok(!unit.piles.grave.some(card=>card.id===trigger||card.tagOrigin===trigger));
+});
+
+test('automatic play creates and moves an independently tagged copy',async()=>{
+  const f=await fixture();
+  const base={power:'0',role:'normal',range:'0',target:'self'};
+  await f.act('card',{card:{...base,name:'사본 원본',cardTags:['원본표식'],
+    effects:[{kind:'shield',when:'use',to:'self',amount:7}]}});
+  const original=f.state.profile.cards[0].id;
+  await f.act('card',{card:{...base,name:'복제 지령',effects:[
+    {kind:'autoPlayCard',when:'use',to:'self',cardZone:'hand',cardFilter:'specific',
+      selectedCardId:original,autoSource:'createCopy',autoCopyTags:['휘발','사본표식']},
+  ]}});
+  const trigger=f.state.profile.cards.find(card=>card.name==='복제 지령').id;
+  await f.act('start',{solo:true,bots:0});
+  configureBattle(f,(b,self)=>{
+    Object.assign(self,{hand:[trigger,original],deck:['draw','strike','shot','guard'],exile:[]});
+    b.units.enemy.blockedRounds=2;
+  });
+  await f.act('plan',{card:trigger});
+  await f.act('round');
+  const self=livingForm(f);
+  assert.deepEqual(self.hand.find(card=>card.id===original)?.cardTags,['원본표식']);
+  const copy=self.piles.exile.find(card=>card.tagOrigin===original);
+  assert.ok(copy);
+  assert.notEqual(copy.id,original);
+  assert.deepEqual(copy.cardTags,['원본표식','휘발','사본표식']);
+  assert.match(f.state.battle.log.join(' '),/사본 원본 자동 발동/);
+});
+
+test('direct card tag choices reject other piles and edit one copy in the chosen pile',async()=>{
+  const f=await fixture();
+  const base={power:'0',role:'normal',range:'0',target:'self'};
+  await f.act('card',{card:{...base,name:'보관 카드',effects:[]}});
+  const card=f.state.profile.cards[0].id;
+  await f.act('card',{card:{...base,name:'직접 태그',effects:[
+    {kind:'changeCardTags',when:'use',to:'self',cardZone:'grave',cardOrder:'manual',changedCardTags:['선택됨']},
+  ]}});
+  const trigger=f.state.profile.cards.find(card=>card.name==='직접 태그').id;
+  await f.act('start',{solo:true,bots:0});
+  configureBattle(f,(b,self)=>{
+    Object.assign(self,{hand:[trigger,card],deck:['draw','strike','shot','guard'],grave:[card,card]});
+    b.units.enemy.blockedRounds=2;
+  });
+  await assert.rejects(()=>f.act('plan',{card:trigger,tagSelections:{0:{zone:'hand',id:card,ordinal:0,count:1}}}),/구역/);
+  await f.act('plan',{cards:[{card:trigger,tagSelections:{0:{zone:'grave',id:card,ordinal:1,count:2}}}]});
+  await f.act('round');
+  const self=livingForm(f);
+  assert.ok(self.hand.some(entry=>entry.id===card&&!entry.cardTags?.length));
+  const copies=self.piles.grave.filter(entry=>entry.id===card||entry.tagOrigin===card);
+  assert.deepEqual(copies.map(entry=>entry.cardTags||[]),[['선택됨'],[]]);
+});
+
+test('combat observers see when another unit hits, is struck or dies',async()=>{
+  const f=await fixture();
+  await f.act('passive',{passive:{name:'전장 관찰',enabled:true,effects:[
+    {kind:'mind',when:'allyHit',to:'self',amount:2},
+    {kind:'mind',when:'enemyStruck',to:'self',amount:3},
+    {kind:'mind',when:'enemyDied',to:'self',amount:5},
+    {kind:'mind',when:'enemyHit',to:'self',amount:11},
+  ]}});
+  await f.act('start',{solo:true,bots:0});
+  configureBattle(f,(b,self)=>{
+    Object.assign(self,{pos:16,mind:40,hand:['hold']});
+    const foe=b.units.enemy;
+    Object.assign(foe,{pos:17,hp:1,blockedRounds:1});
+    const ally={...structuredClone(self),id:'ally',name:'아군',pos:18,hand:['strike'],passives:[],bot:false};
+    b.units.ally=ally;
+    b.plans.ally={card:'strike',pos:18,targets:[foe.id],stance:'unopposed'};
+  });
+  await f.act('plan',{card:''});
+  await f.act('round');
+  assert.equal(livingForm(f).mind,60);
 });
 
 test('awakening requires three consecutive rounds of the same vow and rejects form-locked cards',async()=>{
@@ -2037,8 +2918,8 @@ test('custom grid offsets gate targeting and hit effects use the saved power and
   assert.deepEqual(f.state.profile.cards[0].rangeShape,card.rangeShape);
   const save=card=>f.send(f.endpoint,{action:'card',collectionRevision:f.state.collectionRevision,card},f.host.cookie);
   assert.equal((await save({...card,rangeShape:{kind:'custom',cells:[[9,0]]}})).status,400);
-  assert.equal((await save({...card,effects:[{...card.effects[3],hitIndex:3}]})).status,400);
-  assert.equal((await save({...card,effects:[{...card.effects[0],when:'hit'}]})).status,400);
+  assert.equal((await save({...card,effects:[{...card.effects[3],hitIndex:4}]})).status,400);
+
   await f.act('start',{solo:true,bots:0});
   const position=pos=>configureBattle(f,(b,self)=>{
     Object.assign(self,{pos:16,hand:[id],mind:50});
@@ -2053,6 +2934,246 @@ test('custom grid offsets gate targeting and hit effects use the saved power and
   const enemy=livingForm(f,'enemy');
   assert.equal(enemy.hp,29); // (12 × 150% + 2) × 125%
   assert.deepEqual(enemy.stacks,{'2타 상처':6,'3타 상처':8,'카드 상처':4});
+});
+
+test('death ignores shields, respects lethal prevention, and forced death records a defeat without damage',async()=>{
+  for(const scenario of ['plain','prevented','forced']){
+    const f=await fixture();
+    await f.act('passive',{passive:{name:'사망 감지',enabled:true,effects:[
+      {kind:'stack',when:'enemyDied',to:'self',amount:1,tag:'사망 관찰'},
+      {kind:'mind',when:'enemyDied',to:'self',amount:1},
+      {kind:'stack',when:'enemyDefeated',to:'self',amount:1,tag:'처치 성공'},
+      {kind:'mind',when:'enemyDefeated',to:'self',amount:2}
+    ]}});
+    await f.act('card',{card:{name:'사망 판정',role:'defense',power:'0',range:'1~3',target:1,effects:[
+      {kind:scenario==='forced'?'forceKillUnit':'killUnit',when:'use',to:'target'}
+    ]}});
+    const id=f.state.profile.cards[0].id;
+    await f.act('start',{solo:true,bots:0});
+    configureBattle(f,(b,self)=>{
+      Object.assign(self,{pos:16,hand:[id]});
+      const enemy=b.units.enemy;
+      Object.assign(enemy,{pos:17,hp:40,shield:30,blockedRounds:4});
+      if(scenario!=='plain')enemy.passives=[{id:'ward',name:'치명상 보호',effects:[
+        {kind:'damageStasis',when:'lethalHealthDamage',to:'self',amount:5,guardRounds:1}
+      ]}];
+      if(scenario==='forced')enemy.lethalGuard=2;
+    });
+    await f.act('plan',{card:id,targets:['enemy']});
+    await f.act('round');
+    assert.equal(livingForm(f,'enemy').hp,scenario==='prevented'?5:0);
+    assert.equal(livingForm(f).damageLedger?.dealt?.battle?.hp||0,0);
+    if(scenario==='prevented'){
+      assert.equal(livingForm(f,'enemy').shield,30);
+      assert.equal(livingForm(f).stacks['사망 관찰'],undefined);
+      assert.ok(f.state.battle.log.some(line=>line.includes('사망 방지')));
+    }else{
+      assert.equal(f.state.battle.result,'승리');
+      assert.equal(livingForm(f).mind,63); // Both triggers apply before the victory bonus.
+      assert.deepEqual(livingForm(f).stacks,{});
+      assert.ok(f.state.battle.log.some(line=>line.includes(scenario==='forced'?'강제 사망':'· 사망')));
+    }
+  }
+});
+
+test('cards can target more than four units or randomly sample distinct units without a planned target',async()=>{
+  for(const randomTarget of [false,true]){
+    const f=await fixture();
+    await f.act('card',{card:{name:'대상 인원 시험',role:'normal',power:'5',range:'1~4',target:randomTarget?2:6,
+      clash:true,randomTarget,effects:[]}});
+    const saved=f.state.profile.cards[0],id=saved.id;
+    assert.equal(saved.target,randomTarget?2:6);
+    assert.equal(!!saved.randomTarget,randomTarget);
+    assert.equal(saved.clash,!randomTarget);
+    await f.act('start',{solo:true,bots:0});
+    const ids=['enemy','target1','target2','target3','target4','target5'];
+    configureBattle(f,(b,self)=>{
+      Object.assign(self,{pos:18,hand:[id],mind:50});
+      const enemy=b.units.enemy;
+      Object.assign(enemy,{hp:100,maxHp:100,shield:0,blockedRounds:4});
+      ids.forEach((key,index)=>{b.units[key]={...structuredClone(enemy),id:key,pos:[17,19,20,10,11,26][index]};});
+      b.units.outside={...structuredClone(enemy),id:'outside',pos:39};
+    });
+    await f.act('plan',{card:id,targets:randomTarget?[]:ids});
+    await f.act('round');
+    const damaged=f.state.battle.units.filter(u=>ids.includes(u.id)&&u.hp<100);
+    assert.equal(damaged.length,randomTarget?2:6);
+    assert.ok(damaged.every(u=>u.hp===95));
+    assert.equal(livingForm(f,'outside').hp,100);
+  }
+});
+
+test('discard filters use original hand positions and combine card identity, tags and keyword effects',async()=>{
+  const f=await fixture();
+  const base={role:'defense',power:'0',range:'0',target:'self'};
+  const save=async(name,options)=>{await f.act('card',{card:{...base,name,...options}});return f.state.profile.cards.find(card=>card.name===name).id;};
+  const bleed={kind:'stack',when:'use',to:'self',amount:1,tag:'출혈'};
+  const tagged=await save('시험 표식',{cardTags:['표식'],effects:[bleed]});
+  const other=await save('다른 표식',{cardTags:['표식'],effects:[]});
+  const plain=await save('일반 손패',{effects:[bleed]});
+  const outcome=async(name,fields,expected)=>{
+    const use=await save(name,{effects:[{kind:'discard',when:'use',to:'self',amount:1,...fields}]});
+    await f.act('start',{solo:true,bots:0});
+    configureBattle(f,(b,self)=>{
+      Object.assign(self,{hand:[use,tagged,other,tagged,tagged,plain],deck:[],grave:[]});
+      b.units.enemy.blockedRounds=3;
+    });
+    await f.act('plan',{card:use,targets:[f.state.me]});
+    await f.act('round');
+    const unit=JSON.parse(f.DB.prepare('SELECT state FROM game_states WHERE room_code = ?').bind(f.host.body.code).first().state).battle.units[f.state.me];
+    const discarded=unit.cardMoves.filter(move=>move.from==='hand'&&move.to==='grave').map(move=>move.id);
+    expected(discarded);
+    await f.act('reset');
+  };
+  await outcome('홀수 모두',{discardPosition:'odd',discardCountMode:'all',selectedCardTag:'표식',discardKeyword:'출혈',discardKeywordMode:'grant'},
+    discarded=>assert.deepEqual(discarded,[tagged,tagged]));
+  await outcome('오른쪽 짝수',{discardOrder:'back',discardPosition:'even',cardFilter:'specific',selectedCardId:tagged},
+    discarded=>assert.deepEqual(discarded,[tagged]));
+  await outcome('무작위 두 장',{discardOrder:'random',amount:2},
+    discarded=>{assert.equal(discarded.length,2);assert.ok(discarded.every(id=>[tagged,other,plain].includes(id)));});
+  await outcome('왼쪽 두 장',{amount:2},discarded=>assert.deepEqual(discarded,[tagged,other]));
+});
+
+test('passive conditional power changes apply on unopposed and dice events with no card event blocks',async t=>{
+  t.mock.method(Math,'random',()=>0);
+  const f=await fixture();
+  await f.act('passive',{passive:{name:'조건부 판정 보정',enabled:true,effects:[
+    {kind:'modifyBasePower',when:'unopposed',to:'self',powerMode:'action',amount:4,condition:'highMind',threshold:50},
+    {kind:'modifyFinalPower',when:'roll',to:'self',powerMode:'action',amount:3,condition:'diceEqual',threshold:1},
+    {kind:'modifyPower',when:'roll',to:'self',powerMode:'action',amount:50,condition:'diceEqual',threshold:2}
+  ]}});
+  await f.act('card',{card:{name:'조건부 판정 시험',role:'normal',range:'1~2',target:1,power:'1d4+5',effects:[
+    {kind:'modifyPower',when:'battleStart',to:'self',powerMode:'action',amount:2,condition:'highMind',threshold:50}
+  ]}});
+  const id=f.state.profile.cards[0].id;
+  await f.act('start',{solo:true,bots:0});
+  configureBattle(f,(b,self)=>{
+    Object.assign(self,{pos:16,hand:[id],mind:50});
+    Object.assign(b.units.enemy,{pos:17,hp:90,shield:0,blockedRounds:2});
+  });
+  await f.act('plan',{card:id,targets:['enemy']});
+  await f.act('round');
+  assert.equal(livingForm(f,'enemy').hp,75);
+});
+
+test('power adjustment stages combine signed values and dice adjustments only change dice hits',async t=>{
+  t.mock.method(Math,'random',()=>0);
+  const f=await fixture();
+  const current={when:'use',to:'self',powerMode:'action'};
+  await f.act('card',{card:{name:'위력 단계',role:'normal',range:'1~2',target:1,hitPowers:['1d4+4','5'],effects:[
+    {...current,kind:'modifyDicePower',amount:3},
+    {...current,kind:'modifyBasePower',amount:50,amountMode:'percent'},
+    {...current,kind:'modifyPower',amount:-2},
+    {...current,kind:'modifyFinalPower',amount:25,amountMode:'percent',amountExpr:{type:'percent',value:25}},
+  ]}});
+  const id=f.state.profile.cards[0].id;
+  await f.act('start',{solo:true,bots:0});
+  configureBattle(f,(b,self)=>{
+    Object.assign(self,{pos:16,hand:[id],mind:50});
+    Object.assign(b.units.enemy,{pos:17,hp:90,shield:0,blockedRounds:2});
+  });
+  await f.act('plan',{card:id,targets:['enemy']});
+  await f.act('round');
+  // ((1 + 3 + 4 + 5) × 150% truncated − 2) × 125% truncated.
+  assert.equal(livingForm(f,'enemy').hp,69);
+});
+
+test('power adjustment uses count eligible actions and expires after the configured round',async()=>{
+  const f=await fixture();
+  await f.act('passive',{passive:{name:'유지 위력 검증',enabled:true,effects:[
+    {kind:'modifyPower',when:'firstTurn',to:'self',amount:4,powerCardRole:'normal',
+      numberExprs:{powerUses:{type:'number',value:1}}},
+    {kind:'modifyBasePower',when:'firstTurn',to:'self',amount:3,powerUses:0,powerRounds:1,powerDelay:1},
+    {kind:'modifyFinalPower',when:'firstTurn',to:'self',amount:-5,powerUses:0,powerCheck:'clash'},
+  ]}});
+  const cards={};
+  for(const [role,name] of [['chain','연계 판정'],['normal','일반 판정']]){
+    await f.act('card',{card:{name,role,range:'1~2',target:1,power:'7',effects:[]}});
+    cards[role]=f.state.profile.cards.find(card=>card.name===name).id;
+  }
+  await f.act('start',{solo:true,bots:0});
+  for(const [index,role] of ['chain','normal','normal'].entries()){
+    configureBattle(f,(b,self)=>{
+      Object.assign(self,{pos:16,hand:[cards[role]],mind:50});
+      Object.assign(b.units.enemy,{pos:17,hp:90,shield:0,blockedRounds:2});
+    });
+    await f.act('plan',{card:cards[role],targets:['enemy']});
+    await f.act('round');
+    assert.equal(livingForm(f,'enemy').hp,[83,76,83][index],JSON.stringify({round:f.state.battle.round,log:f.state.battle.log}));
+  }
+});
+
+test('coefficient adjustments only affect the selected stat in card power formulas',async()=>{
+  const f=await fixture();
+  const coefficient=stat=>({type:'powerCoefficient',stat,rate:10});
+  const card={name:'계수 대상',role:'normal',target:1,range:'1~2',power:'5',
+    hitPowerExpressions:[{type:'math',op:'add',terms:[{type:'powerBase'},coefficient('strength'),coefficient('agility')]}],
+    effects:[
+      {kind:'modifyCoefficientPower',when:'use',to:'self',powerMode:'action',powerStat:'strength',amount:10},
+      {kind:'modifyCoefficientPower',when:'use',to:'self',powerMode:'action',powerStat:'agility',amount:-50,amountMode:'percent'}
+    ]};
+  await f.act('card',{card});
+  const id=f.state.profile.cards[0].id;
+  await f.act('start',{solo:true,bots:0});
+  configureBattle(f,(b,self)=>{
+    Object.assign(self,{pos:16,hand:[id],mind:50,stats:[50,50,50,50,50,50]});
+    Object.assign(b.units.enemy,{pos:17,hp:90,shield:0,blockedRounds:2});
+  });
+  await f.act('plan',{card:id,targets:['enemy']});
+  await f.act('round');
+  assert.equal(livingForm(f,'enemy').hp,73); // 5 + 50 × 20% + 50 × 5%, truncated.
+});
+
+test('the next tagged card uses expanded area targeting in planning and resolution',async()=>{
+  const f=await fixture();
+  await f.act('card',{card:{name:'확장 대상',role:'normal',range:'1',target:1,power:'7',cardTags:['확장 대상'],effects:[]}});
+  const id=f.state.profile.cards[0].id;
+  await f.act('passive',{passive:{name:'차례별 사거리',enabled:true,effects:[
+    {kind:'modifyCardProperties',when:'firstTurn',to:'self',selectedCardId:id,selectedCardTag:'확장 대상',powerUses:1,powerRounds:2,
+      cardPatch:{target:'area',range:{mode:'add'},flags:{ignoreWalls:true}},numberExprs:{cardRangeDelta:{type:'number',value:2}}},
+  ]}});
+  await f.act('start',{solo:true,bots:0});
+  configureBattle(f,(b,self)=>{
+    Object.assign(self,{pos:16,hand:[id,id],mind:50,baseActions:2});
+    Object.assign(b.units.enemy,{pos:18,hp:90,shield:0,blockedRounds:2});
+    b.units.second={...structuredClone(b.units.enemy),id:'second',pos:19,name:'두 번째 표적'};
+    b.walls=[17];
+  });
+  await f.act('plan',{cards:[{card:id,handChoice:'hand:0',targets:[]}]});
+  await f.act('round');
+  assert.equal(livingForm(f,'enemy').hp,83);
+  assert.equal(livingForm(f,'second').hp,83);
+  const result=await f.send(f.endpoint,{action:'plan',revision:f.state.revision,card:id,targets:['enemy']},f.host.cookie);
+  assert.equal(result.status,400);
+  assert.match(result.body.error,/사거리/);
+});
+
+test('a card can replace selected coefficient terms in its first, second and final hits',async()=>{
+  const f=await fixture();
+  const coefficient={type:'powerCoefficient',stat:'strength',rate:25};
+  const expression={type:'math',op:'add',terms:[{type:'powerBase'},coefficient,
+    {type:'math',op:'add',left:coefficient,right:{type:'number',value:0}}]};
+  const card={name:'계수가 바뀌는 네 타격',role:'normal',target:1,range:'1~2',hitPowers:['1','1','1','1'],
+    hitPowerExpressions:Array(4).fill(expression),effects:[{
+      kind:'modifyCardProperties',when:'use',to:'self',powerMode:'action',cardPatch:{coefficients:[
+        {hit:'first',from:'strength',to:'agility',occurrence:1},
+        {hit:'second',from:'strength',to:'intelligence'},
+        {hit:'last',from:'strength',to:'agility',rateMode:'set',rateExpr:{type:'number',value:10}},
+      ]},
+    }]};
+  await f.act('card',{card});
+  const id=f.state.profile.cards[0].id;
+  await f.act('start',{solo:true,bots:0});
+  configureBattle(f,(b,self)=>{
+    Object.assign(self,{pos:16,hand:[id],mind:50,stats:[40,80,50,60,50,50]});
+    Object.assign(b.units.enemy,{pos:17,hp:300,shield:0,blockedRounds:2});
+  });
+  await f.act('plan',{card:id,targets:['enemy']});
+  await f.act('round');
+  assert.equal(livingForm(f,'enemy').hp,200);
+  assert.deepEqual(f.state.profile.cards.find(card=>card.id===id).hitPowerExpressions,Array(4).fill(expression));
+  const action=f.state.battle.judgments.find(entry=>entry.card===card.name);
+  assert.deepEqual(action.leftSteps.map(step=>step.power),[31,31,21,17]);
 });
 
 test('rectangles, circles and custom ranges use caster-relative offsets and legacy ranges still use grid distance',async()=>{
@@ -2100,8 +3221,40 @@ test('shared cards enter a different collection as independent copies and file i
   assert.deepEqual(imported.body.profile.cards[2].effects,card.effects.map(row=>({...row,tag:'',condition:'',threshold:1})));
   await f.act('deck',{cards:[clone.id,...f.state.profile.deck.slice(1)]});
   await f.act('cardDelete',{id:clone.id});
-  assert.equal(f.state.profile.deck.length,10);
+  assert.equal(f.state.profile.deck.filter(id=>!cardUsesAuxiliaryHand(f.state.defaults.find(card=>card.id===id))).length,10);
+  assert.ok(f.state.profile.deck.includes('burn'));
   assert.ok(!f.state.profile.deck.includes(clone.id));
+});
+
+test('large card collections accept new, cloned, shared and imported cards',async()=>{
+  const f=await fixture();
+  const template={name:'제작 한도 검증',role:'normal',target:'self',range:'0',power:'0',effects:[]};
+  const cards=Array.from({length:49},(_,index)=>({...template,id:'bulk-'+index,name:'제작 카드 '+(index+1)}));
+  await f.act('cardImport',{file:{format:'conceptterra-card-library',version:1,cards}});
+  await f.act('card',{card:template});
+  const original=f.state.profile.cards.find(card=>card.name===template.name);
+  await f.act('cardClone',{id:original.id});
+  await f.act('stackImport',{file:{format:'conceptterra-stacks',version:1,
+    stacks:[{name:'가져온 중첩',effects:[]}],cards:[{...template,id:'stack-card'}]}});
+  assert.equal(f.state.profile.cards.length,52);
+
+  const exported=await f.send(f.endpoint,{action:'characterExport'},f.host.cookie);
+  assert.equal(exported.status,200);
+  assert.equal(exported.body.collectionCardIds.length,52);
+  await f.act('cardShare',{id:original.id});
+  const post=f.state.sharedCards[0];
+  const guest=await f.send(f.room+'/join',{name:'동료'});
+  const initial=await f.send(f.endpoint,undefined,guest.cookie);
+  const imported=await f.send(f.endpoint,{action:'characterImport',file:exported.body,
+    revision:initial.body.revision,collectionRevision:initial.body.collectionRevision},guest.cookie);
+  assert.equal(imported.status,200,JSON.stringify(imported.body.error));
+  assert.equal(imported.body.profile.cards.length,52);
+
+  const taken=await f.send(f.endpoint,{action:'cardTake',id:post.id,
+    collectionRevision:imported.body.collectionRevision},guest.cookie);
+  assert.equal(taken.status,200,JSON.stringify(taken.body.error));
+  const reloaded=await f.send(f.endpoint,undefined,guest.cookie);
+  assert.equal(reloaded.body.profile.cards.length,53);
 });
 
 test('the 15 by 15 custom range saves all 224 selectable offsets',async()=>{
@@ -2120,6 +3273,40 @@ test('the 15 by 15 custom range saves all 224 selectable offsets',async()=>{
   const invalid=await f.send(f.endpoint,{action:'card',collectionRevision:f.state.collectionRevision,
     card:{...card,rangeShape:{kind:'custom',cells:[[0,8]]}}},f.host.cookie);
   assert.equal(invalid.status,400);
+});
+
+test('effect blocks can apply immediately, at a later turn start or end, or at initiative while passing',async()=>{
+  const f=await fixture();
+  const card={name:'효과 예약 검증',role:'normal',target:'self',range:'0',power:'0',effects:[
+    {when:'use',kind:'heal',to:'self',amount:2},
+    {when:'use',kind:'heal',to:'self',amount:3,delayWhen:'turnEnd',delayRounds:0},
+    {when:'use',kind:'heal',to:'self',amount:5,delayWhen:'actionTurn',delayAnchor:'recipient',delayRounds:1},
+    {when:'use',kind:'heal',to:'self',amount:7,delayWhen:'turnStart',
+      numberExprs:{delayRounds:{type:'math',op:'add',terms:[{type:'number',value:1},{type:'number',value:2}]}}}
+  ]};
+  await f.act('card',{card});
+  const saved=f.state.profile.cards.find(entry=>entry.name===card.name);
+  assert.equal(saved.effects[2].delayAnchor,'recipient');
+  await f.act('start',{solo:true,bots:0});
+  const suppressEnemy=()=>configureBattle(f,b=>{b.units.enemy.blockedRounds=1;});
+  configureBattle(f,(b,self)=>{self.hp=30;self.hand=[saved.id,'hold'];});
+  suppressEnemy();
+  await f.act('plan',{card:saved.id,targets:[]});
+  await f.act('round');
+  assert.equal(f.state.battle.round,2);
+  assert.equal(livingForm(f).hp,35);
+  suppressEnemy();
+  await f.act('plan',{});
+  await f.act('round');
+  assert.equal(f.state.battle.round,3);
+  assert.equal(livingForm(f).hp,40);
+  suppressEnemy();
+  await f.act('plan',{});
+  await f.act('round');
+  assert.equal(f.state.battle.round,4);
+  assert.equal(livingForm(f).hp,47);
+  const row=f.DB.prepare('SELECT state FROM game_states WHERE room_code = ?').bind(f.host.body.code).first();
+  assert.equal(JSON.parse(row.state).battle.scheduledEffects.length,0);
 });
 
 test('dice conditions use only rolled faces and distinguish a card from an individual hit',async t=>{
@@ -2148,8 +3335,8 @@ test('dice conditions use only rolled faces and distinguish a card from an indiv
   assert.ok(f.state.battle.log.some(line=>line.includes('주사위 눈 1타 2 / 2타 2')));
   const save=effect=>f.send(f.endpoint,{action:'card',collectionRevision:f.state.collectionRevision,
     card:{...card,effects:[effect]}},f.host.cookie);
-  assert.equal((await save({...card.effects[1],when:'use'})).status,400);
   assert.equal((await save({...card.effects[1],threshold:0})).status,400);
+  assert.equal((await save({...card.effects[1],when:'use'})).status,200);
 });
 
 test('stack consumption supports all, a budget per enemy, and a shared budget with a prioritized follow-up',async()=>{
@@ -2307,6 +3494,37 @@ test('a lowest-die reroll updates dice conditions and recovery uses damage after
   assert.ok(f.state.battle.log.some(line=>line.includes('주사위 재굴림 1→6')));
 });
 
+test('delayed dice lock reaches the target and only spends a use on dice judgments',async t=>{
+  const f=await fixture();
+  const amountExpr={type:'math',op:'add',terms:[{type:'number',value:4},{type:'number',value:1}]};
+  await f.act('card',{card:{name:'주사위 고정 검증',role:'defense',target:'self',power:'0',range:'0',effects:[
+    {kind:'fixDice',when:'use',to:'nearestEnemy',amount:1,amountExpr,
+      delayWhen:'turnStart',delayRounds:1,diceLockUses:1,diceLockRounds:2}
+  ]}});
+  const [card]=f.state.profile.cards;
+  assert.deepEqual(card.effects[0].amountExpr,amountExpr);
+  assert.equal(card.effects[0].diceLockRounds,2);
+  await f.act('start',{solo:true,bots:0});
+  t.mock.method(Math,'random',()=>0);
+  const resolve=async(power,hitPowers,play=false)=>{
+    configureBattle(f,(b,self)=>{
+      Object.assign(self,{pos:16,hand:play?[card.id]:[],hp:200,maxHp:200,mind:50});
+      Object.assign(b.units.enemy,{pos:18});
+      b.walls=[];
+      b.intent={...b.intent,target:self.id,reachable:true,card:{...b.intent.card,power,hitPowers,range:'1~4',effects:[]}};
+    });
+    await f.act('plan',play?{card:card.id}:{cards:[]});
+    await f.act('round');
+    return f.state.battle.judgments.find(entry=>entry.left.id==='enemy').leftSteps.map(step=>step.terms);
+  };
+  assert.deepEqual(await resolve('1d6',undefined,true),[['dice',1,6]]);
+  assert.deepEqual(await resolve('3'),[['fixed',3]]);
+  assert.deepEqual(await resolve('2d6+1',['2d6+1','1d4']),[
+    ['math','add',[['dice',5,6],['dice',5,6],['fixed',1]]],['dice',4,4]
+  ]);
+  assert.deepEqual(await resolve('1d6'),[['dice',1,6]]);
+});
+
 test('counter cards arm without manual targeting and repay a landed attack once only within reach',async()=>{
   const f=await fixture();
   assert.equal(f.state.defaults.find(card=>card.id==='rebound').role,'counter');
@@ -2318,9 +3536,6 @@ test('counter cards arm without manual targeting and repay a landed attack once 
   const saved=f.state.profile.cards[0];
   assert.equal(saved.clash,false);
   assert.equal(saved.target,'self');
-  const rejected=await f.send(f.endpoint,{action:'card',collectionRevision:f.state.collectionRevision,
-    card:{...card,role:'normal'}},f.host.cookie);
-  assert.equal(rejected.status,400);
   await f.act('deck',{cards:[saved.id,...f.state.profile.deck.slice(1)]});
   await f.act('start',{solo:true,bots:0});
   async function run(pos,dodge){
@@ -2378,6 +3593,124 @@ test('one card is the default, extra action allows two ordered cards on the foll
   assert.equal(livingForm(f).pos,17);
   assert.equal(f.state.battle.log.filter(line=>line.includes('방장 이동 1칸')).length,1);
   assert.equal(livingForm(f).actionLimit,1);
+});
+
+test('judgment actions record actual dice, ability terms and strikes in hit order',async()=>{
+  const f=await fixture();
+  await f.act('card',{card:{name:'연출 검증',role:'normal',target:1,range:'1~3',
+    hitPowers:['1d4','5'],notes:'검증 카드 전체 설명',hitFlavors:['첫 타 요약','두 번째 타 요약'],hitPowerExpressions:[{type:'math',op:'add',terms:[
+      {type:'powerBase'},{type:'powerCoefficient',stat:'strength',rate:10}
+    ]},null],effects:[]}});
+  const id=f.state.profile.cards[0].id;
+  await f.act('start',{solo:true,bots:0});
+  configureBattle(f,(b,self)=>{
+    Object.assign(self,{pos:16,hand:[id],mind:50,stats:[80,50,50,50,50,50]});
+    Object.assign(b.units.enemy,{pos:18,hp:500,maxHp:500,blockedRounds:2});
+    b.walls=[];
+  });
+  await f.act('plan',{card:id,targets:['enemy']});
+  await f.act('round');
+  const event=f.state.battle.judgments.find(entry=>entry.card==='연출 검증');
+  assert.equal(event.kind,'action');
+  assert.equal(event.action.description,'검증 카드 전체 설명');
+  assert.deepEqual(event.action.hitFlavors,['첫 타 요약','두 번째 타 요약']);
+  assert.deepEqual(event.leftSteps.map(step=>step.hit),[1,2]);
+  const [first,second]=event.leftSteps;
+  const die=first.terms[2][0];
+  assert.equal(die[0],'dice');
+  assert.ok(die[1]>=1&&die[1]<=4);
+  assert.deepEqual(first.terms[2][1],['ability',8,'근력']);
+  assert.equal(first.power,die[1]+8);
+  assert.deepEqual(second.terms,['fixed',5]);
+  assert.equal(second.impacts[0].unit.id,'enemy');
+});
+
+test('same-name cards reserve and resolve only the selected hand copy',async()=>{
+  const f=await fixture();
+  const card={name:'같은 이름',role:'normal',target:'self',range:'0',power:'0'};
+  await f.act('card',{card:{...card,effects:[{kind:'shield',when:'use',to:'self',amount:3}]}});
+  await f.act('card',{card:{...card,effects:[{kind:'shield',when:'use',to:'self',amount:9}]}});
+  const [first,second]=f.state.profile.cards.map(entry=>entry.id);
+  await f.act('start',{solo:true,bots:0});
+  configureBattle(f,(b,self)=>{
+    Object.assign(self,{hand:[first,second,first],baseActions:2});
+    b.units.enemy.blockedRounds=2;
+  });
+  const submit=cards=>f.send(f.endpoint,{action:'plan',cards,revision:f.state.revision},f.host.cookie);
+  assert.equal((await submit([{card:second,handChoice:'hand:0'}])).status,400);
+  assert.equal((await submit([{card:first,handChoice:'hand:2'},{card:first,handChoice:'hand:2'}])).status,400);
+  await f.act('plan',{cards:[{card:second,handChoice:'hand:1'}]});
+  assert.equal(livingForm(f).plan.cards[0].handChoice,'hand:1');
+  await f.act('round');
+  assert.equal(livingForm(f).shield,9);
+  assert.equal(livingForm(f).hand.filter(card=>card.id===first).length,2);
+  assert.equal(livingForm(f).piles.grave.filter(card=>card.id===second).length,1);
+  assert.equal(f.state.battle.judgments.filter(event=>event.left.id===f.state.me).length,1);
+});
+
+test('an enemy unopposed attack records its judgment and actual hit on the player',async()=>{
+  const f=await fixture();
+  await f.act('start',{solo:true,bots:0});
+  configureBattle(f,(b,self)=>{
+    self.pos=16;
+    b.units.enemy.pos=18;
+    b.walls=[];
+    b.intent={...b.intent,target:self.id,reachable:true,card:{...b.intent.card,power:'6',range:'1~4',effects:[]}};
+  });
+  await f.act('plan',{cards:[]});
+  await f.act('round');
+  const event=f.state.battle.judgments.find(entry=>entry.left.id==='enemy');
+  assert.equal(event.hostile,true);
+  assert.equal(event.leftSteps[0].impacts[0].unit.id,f.state.me);
+  assert.deepEqual(event.leftSteps[0].terms,['fixed',6]);
+});
+
+test('the hundredth tied clash destroys the player card and neither side strikes',async()=>{
+  const f=await fixture();
+  await f.act('card',{card:{name:'완전 동점',role:'normal',target:1,range:'1~4',power:'6',clash:true,effects:[]}});
+  const id=f.state.profile.cards[0].id;
+  await f.act('start',{solo:true,bots:0});
+  configureBattle(f,(b,self)=>{
+    Object.assign(self,{pos:16,hand:[id],mind:50});
+    b.units.enemy.pos=18;
+    b.walls=[];
+    b.intent={...b.intent,target:self.id,reachable:true,card:{...b.intent.card,power:'6',range:'1~4',effects:[]}};
+  });
+  await f.act('plan',{card:id,targets:['enemy'],clash:true});
+  await f.act('round');
+  const event=f.state.battle.judgments.find(entry=>entry.kind==='clash');
+  assert.equal(event.result,'broken');
+  assert.equal(event.attempts.length,100);
+  assert.ok(event.attempts.every(attempt=>attempt.ours===6&&attempt.theirs===6));
+  assert.deepEqual(event.leftSteps,[]);
+  assert.deepEqual(event.rightSteps,[]);
+  assert.ok(livingForm(f).piles.exile.some(card=>card.id===id));
+});
+
+test('clash resolves at the faster participant speed before a middle-speed action',async()=>{
+  for(const [playerSpeed,enemySpeed] of [[7,3],[3,7]]){
+    const f=await fixture();
+    await f.act('card',{card:{name:'속도 검증 합',role:'normal',target:1,range:'1~6',
+      power:'20',clash:true,effects:[]}});
+    const id=f.state.profile.cards[0].id;
+    await f.act('start',{solo:true,bots:1});
+    configureBattle(f,(battle,self)=>{
+      Object.assign(self,{pos:16,hand:[id],speed:playerSpeed,mind:50});
+      const enemy=battle.units.enemy, middle=battle.units.bot0;
+      Object.assign(enemy,{pos:18,hp:500,maxHp:500,speed:enemySpeed});
+      Object.assign(middle,{pos:17,speed:5,hand:['hold'],mind:50});
+      middle.library.hold={...middle.library.hold,power:'1',range:'1~6',effects:[]};
+      battle.walls=[];
+      battle.intent={...battle.intent,target:self.id,reachable:true,card:{...battle.intent.card,power:'1',range:'1~6',effects:[]}};
+      battle.plans[middle.id]={cards:[{card:'hold',pos:17,targets:['enemy'],clash:false}],pos:17};
+    });
+    await f.act('plan',{card:id,targets:['enemy'],clash:true});
+    await f.act('round');
+    const log=f.state.battle.log;
+    const clash=log.findIndex(line=>line.startsWith('합 방장'));
+    const attacks=log.flatMap((line,index)=>line.includes('피해 ')&&line.includes('집행체')?[index]:[]);
+    assert.ok(clash>=0&&attacks.length>=2&&clash<attacks[0],JSON.stringify(log));
+  }
 });
 
 test('GM adjusts the base limit and a later slot may be the only action to clash',async()=>{
@@ -2959,15 +4292,13 @@ test('nested hit outcomes distinguish the critical, collision, and damage of eac
   assert.deepEqual(await play(true,1),{});
 });
 
-test('whole-card hit conditions can react to their own push and reject using hit results outside hit',async()=>{
+test('whole-card hit conditions can react to their own push',async()=>{
   const f=await fixture();
   const flow=[{kind:'if',id:1,branch:'then',test:{type:'hitResult',result:'wall'}}];
   const stack={kind:'stack',when:'hit',to:'target',amount:1,tag:'벽표식',flow};
   const card={name:'카드 충돌',power:'1',role:'normal',target:1,range:'1~4',effects:[
     {kind:'push',when:'hit',to:'target',amount:1},stack
   ]};
-  assert.equal((await f.send(f.endpoint,{action:'card',collectionRevision:f.state.collectionRevision,
-    card:{...card,effects:[{...stack,when:'use'}]}},f.host.cookie)).status,400);
   await f.act('card',{card});
   const id=f.state.profile.cards[0].id;
   await f.act('start',{solo:true,bots:0});
@@ -3154,7 +4485,7 @@ test('concept card stacks persist across rounds, cap reapplications, and clear a
   await f.act('plan',{});
   await f.act('round');
   assert.equal(f.state.battle.phase,'finished');
-  assert.equal(livingForm(f).stacks['백색 봉합'],0);
+  assert.equal(livingForm(f).stacks['백색 봉합'],undefined);
   assert.equal(livingForm(f).stackTraits['백색 봉합'],undefined);
   await f.act('start',{solo:true,bots:0});
   assert.equal(livingForm(f).stacks['백색 봉합'],undefined);
@@ -4028,25 +5359,27 @@ test('train rewind keeps observation, permanently removes a copy, and requires a
     b.intel.enemy={progress:58,overlap:0,tier:2};
   });
   await f.act('reset');
+  const mainDeck=()=>f.state.campaign.ownDeck.filter(card=>card.id!=='burn');
   const checkpointId=f.state.campaign.checkpoints[0].id;
   const source=f.state.campaign.checkpoints[0].candidates[0].cards[0];
   await f.act('loopRevert',{checkpointId,cardId:source.id});
   assert.equal(f.state.campaign.loopCount,1);
-  assert.equal(f.state.campaign.ownDeck.length,9);
+  assert.equal(mainDeck().length,9);
+  assert.ok(f.state.campaign.ownDeck.some(card=>card.id==='burn'));
   const send=(action,payload)=>f.send(f.endpoint,{action,revision:f.state.revision,...payload},f.host.cookie);
   assert.equal((await send('start',{solo:true,bots:0})).status,400);
   const replacement={name:'새로 쓴 객차 기록',power:'1d6',range:1,cost:0};
   assert.equal((await send('loopRefill',{...replacement,name:[...source.name].join(' ')})).status,400);
   await f.act('loopRefill',replacement);
   const authored=f.state.campaign.lostCards[0].replacedBy;
-  assert.equal(f.state.campaign.ownDeck.length,10);
+  assert.equal(mainDeck().length,10);
   await f.act('start',{solo:true,bots:0});
   assert.equal(livingForm(f).mind,45);
   assert.equal(livingForm(f,'enemy').intelProgress,58);
   await f.act('reset');
   const next=f.state.campaign.checkpoints[0].candidates[0].cards.find(card=>card.id!==authored&&card.id!==source.id);
   await f.act('loopRevert',{checkpointId,cardId:next.id});
-  assert.equal(f.state.campaign.ownDeck.length,9);
+  assert.equal(mainDeck().length,9);
   assert.ok(f.state.campaign.ownDeck.some(card=>card.id===authored));
   assert.equal(f.state.campaign.lostCards.length,2);
 });
@@ -4071,6 +5404,9 @@ test('first stop loads a 225 HP foe and resolves peaceful and brute-force extrac
     await f.act('round');
     assert.equal(f.state.battle.phase,'finished');
     if(peaceful){
+      const action=f.state.battle.judgments.find(entry=>entry.card==='지긋이 바라보는 빛나는 눈');
+      assert.equal(action.leftSteps[0].power,0);
+      assert.match(action.action.description,/고백의 시선/);
       assert.equal(f.state.battle.outcome.tier,'puzzleSolved');
       assert.equal(f.state.battle.outcome.extract,undefined);
       assert.equal(f.state.profile.mind,100);
@@ -4096,6 +5432,52 @@ test('first stop loads a 225 HP foe and resolves peaceful and brute-force extrac
       assert.equal(f.state.battle.outcome.extract.need,10);
     }
   }
+});
+
+test('custom encounter rewards unlock deck copies and recover an already finished reward',async()=>{
+  const f=await fixture();
+  const reward='conceptForgive';
+  const ordinary=['strike','strike','guard','guard','hold','hold','shot','shot','rush','trace'];
+  const auxiliary=[reward,reward,reward,'burn','burn','burn'];
+  const deck=[...ordinary,...auxiliary];
+  const submit=cards=>f.send(f.endpoint,{
+    action:'deck',cards,collectionRevision:f.state.collectionRevision
+  },f.host.cookie);
+  assert.equal((await submit(deck)).status,400);
+  await f.act('start',{mode:'custom',solo:true,bots:0,encounter:'stop01'});
+  configureBattle(f,(b,self)=>{
+    self.pos=21;
+    b.encounter.peaceOpen=true;
+    b.encounter.peace=1;
+  });
+  await f.act('plan',{pos:21});
+  await f.act('round');
+  assert.equal(f.state.battle.phase,'finished');
+  assert.equal(f.state.battle.outcome.orb,'orbDarkHalo');
+  assert.ok(f.state.defaults.some(card=>card.id===reward));
+  assert.equal(f.state.trainShop.locked,false);
+
+  const read=f.DB.prepare('SELECT state FROM game_states WHERE room_code = ?').bind(f.host.body.code);
+  const previous=JSON.parse(read.first().state);
+  delete previous.profiles[f.state.me].orbs;
+  f.DB.prepare('UPDATE game_states SET state = ? WHERE room_code = ?').bind(JSON.stringify(previous),f.host.body.code).run();
+  const recovered=await f.send(f.endpoint,undefined,f.host.cookie);
+  assert.ok(recovered.body.defaults.some(card=>card.id===reward));
+
+  for(const invalid of [
+    [...deck,reward],[...deck,'burn'],[...deck,'conceptArtistFinish'],
+    [...deck,'guard'],deck.slice(1)
+  ])assert.equal((await submit(invalid)).status,400);
+  await f.act('deck',{cards:deck});
+  await f.act('reset');
+  const restored=await f.send(f.endpoint,undefined,f.host.cookie);
+  assert.deepEqual(restored.body.profile.deck,deck);
+  assert.deepEqual(restored.body.profile.orbs,['orbDarkHalo']);
+  await f.act('start',{mode:'custom',solo:true,bots:0});
+  const unit=JSON.parse(read.first().state).battle.units[f.state.me];
+  assert.deepEqual(unit.configuredDeck.slice().sort(),deck.slice().sort());
+  assert.deepEqual([...unit.hand,...unit.deck].sort(),ordinary.slice().sort());
+  assert.deepEqual(unit.auxHand.slice().sort(),auxiliary.slice().sort());
 });
 
 test('an explicit interceptor becomes the enemy target on losing the clash',async()=>{
@@ -4153,12 +5535,12 @@ test('collector counts actual card uses, applies compound interest, and pauses i
 test('collector seizes the highest expected power copy and leaves the duplicate available',async()=>{
   const f=await fixture();
   await f.act('start',{solo:true,bots:0,encounter:'collector01'});
+  const overdue=livingForm(f,'enemy').enemyIntel.actions.find(card=>card.id==='collectOverdue');
   configureBattle(f,(b,self)=>{
     Object.assign(self,{pos:16,hand:['shot','strike','shot','hold'],baseActions:2,stacks:{미수금:4},mind:50});
     self.library.shot={...self.library.shot,power:'16'};
     b.units.enemy.pos=18;
-    b.intent={target:self.id,reachable:true,card:{...b.intent.card,id:'collectOverdue',power:'1',range:'1~3',
-      effects:[{when:'hit',kind:'collector:collectOverdue',amount:1,to:'target',condition:''}]}};
+    b.intent={target:self.id,reachable:true,card:{...overdue,power:'1'}};
   });
   await f.act('plan',{cards:[]});
   await f.act('round');
@@ -4222,6 +5604,9 @@ test('rail squad rotates independent decks, keeps fighting after a member falls 
   assert.equal(f.state.battle.encounter.subdueOrder[0],'leader');
   assert.equal(f.state.battle.log.filter(line=>line.startsWith('합 방장')).length,2);
   assert.deepEqual(f.state.battle.intentQueue.map(intent=>intent.card.id),['railBash','railPierce']);
+  const shield=f.state.battle.judgments.find(event=>event.left.id==='railShield');
+  assert.equal(shield.hostile,true);
+  assert.equal(shield.leftSteps[0].activation,true);
 });
 
 test('campaign slots and authenticated files restore a saved round for the room GM',async()=>{
@@ -4261,9 +5646,10 @@ test('bright plaza keeps phase one concealed and washes a full party back to the
   const view=await f.send(f.endpoint,undefined,guest.cookie);
   assert.equal(view.body.battle.encounter.stage,undefined);
   assert.equal(view.body.battle.encounter.holder,undefined);
+  const whisper=livingForm(f,'enemy').enemyIntel.actions.find(card=>card.id==='blissWhisper');
   configureBattle(f,(b,self)=>{
     self.stacks['황홀한 빛']=4;
-    b.intent.card={...b.intent.card,id:'blissWhisper'};
+    b.intent.card=whisper;
   });
   await f.act('plan',{cards:[]});
   await f.act('round');
@@ -4298,6 +5684,7 @@ test('bright plaza changes decks, absolves a controlled passenger, and transform
   assert.equal(f.state.battle.encounter.stage,2);
   assert.equal(f.state.battle.encounter.deckSize,6);
   assert.equal(livingForm(f,'conceptDawn').hp,1225);
+  assert.ok(f.state.battle.judgments.some(entry=>entry.left.id==='conceptDawn'&&entry.card==='승객의 뒤에 강림'));
   assert.equal(livingForm(f).auxHand.find(card=>card.id==='conceptForgive').cost,0);
   assert.equal(livingForm(f).auxHand.find(card=>card.id==='conceptForgive').freeAction,true);
   configureBattle(f,(b,self)=>{self.actionPenalty=self.baseActions||1;});
@@ -4305,6 +5692,7 @@ test('bright plaza changes decks, absolves a controlled passenger, and transform
   await f.act('round');
   assert.equal(f.state.battle.encounter.stage,3);
   assert.equal(livingForm(f,'conceptDawn').hp,0);
+  assert.ok(f.state.battle.judgments.some(entry=>entry.left.id==='conceptDawn'&&entry.card==='최후의 광휘'));
   assert.equal(livingForm(f,'bot0').collapsed,false);
   assert.ok(f.state.battle.log.some(line=>line.includes('황홀한 빛 5 대속')));
   assert.ok(livingForm(f,'bot0').mind>=25);
@@ -4316,7 +5704,7 @@ test('bright plaza changes decks, absolves a controlled passenger, and transform
   assert.equal(f.state.battle.result,'승리');
 });
 
-test('vault guardian generates a reusable auxiliary attack that consumes coins',async()=>{
+test('vault guardian generates a single-use auxiliary attack that consumes coins',async()=>{
   const f=await fixture();
   await f.act('start',{solo:true,bots:0});
   configureBattle(f,(b,self)=>{
@@ -4334,7 +5722,8 @@ test('vault guardian generates a reusable auxiliary attack that consumes coins',
   await f.act('round');
   assert.equal(livingForm(f).stacks['비축 금화']||0,0);
   assert.ok(before-livingForm(f,'enemy').hp>=15);
-  assert.ok(livingForm(f).auxHand.some(card=>card.id==='conceptSafeStrike'));
+  assert.ok(!livingForm(f).auxHand.some(card=>card.id==='conceptSafeStrike'));
+  assert.ok(livingForm(f).exileCount>0);
 });
 
 test('snail shell leaves a trail and its generated zero-power roll shoves the enemy',async()=>{
@@ -4460,6 +5849,39 @@ test('red itch gains stacks from cumulative bleed across units, transfers bleed,
   await f.act('round');
   assert.equal(livingForm(f).hp,0);
 });
+test('Flesh boss cards build self-bleed and apply direct bleed per hit in addition to transfer',async()=>{
+  const cases=[
+    ['fleshScratch',4,0,0,0],
+    ['fleshThread',4,4,1,8],
+    ['fleshNail',6,3,2,14],
+    ['fleshToss',6,10,1,15],
+    ['fleshFrenzy',8,8,1,17]
+  ];
+  for(const [id,selfPower,hitPower,hits,targetPower] of cases){
+    const f=await fixture();
+    await f.act('start',{solo:true,bots:0,encounter:'flesh01'});
+    configureBattle(f,(b,player)=>{
+      const enemy=b.units.enemy;
+      Object.assign(player,{pos:16,hp:500,maxHp:500});
+      Object.assign(enemy,{pos:id==='fleshToss'?19:17,hp:300,redBleed:{power:4,count:2}});
+      if(id==='fleshFrenzy')enemy.stacks['붉은 소양감']=4;
+      b.walls=[];
+      b.intent={card:enemy.library[id],target:player.id,reachable:true};
+    });
+    await f.act('plan',{cards:[]});
+    await f.act('round');
+    const log=f.state.battle.log;
+    assert.equal(log.filter(line=>line.endsWith('자기 출혈 위력 +'+selfPower)).length,1,id);
+    if(!hits){
+      assert.equal(livingForm(f).redBleed,undefined,id);
+      continue;
+    }
+    assert.equal(log.filter(line=>line.endsWith('출혈 위력 +'+hitPower+' · 횟수 최소 2')).length,hits,id);
+    assert.equal(livingForm(f).redBleed?.power,targetPower,id);
+    assert.equal(livingForm(f).redBleed?.count,1,id);
+  }
+});
+
 test('blind scales preserve a guaranteed crit charge and ignore outgoing damage cuts',async()=>{
   const f=await fixture();
   await f.act('start',{solo:true,bots:0});
@@ -4490,7 +5912,8 @@ test('guest prepares a generated follow-up and protects its isolated caster',asy
   await f.act('round');
   assert.equal(livingForm(f,'enemy').guestPenalty.card,'execute');
   assert.ok(livingForm(f).guestMelee>=f.state.battle.round);
-  assert.ok(livingForm(f).auxHand.some(card=>card.id==='conceptGuestAgain'));
+  assert.ok(!livingForm(f).auxHand.some(card=>card.id==='conceptGuestAgain'));
+  assert.ok(livingForm(f).exileCount>0);
 });
 
 test('guest replays the previous other unit card effect onto its own target',async()=>{
@@ -4545,9 +5968,42 @@ test('scribe rewinds health, mind, and position within the cap without changing 
   assert.equal(livingForm(f).stacks['시험'],2);
   assert.equal(livingForm(f).scribeRecord,undefined);
 });
+test('the Artist telegraphs the ultimate and sufficient preparation-round damage interrupts it',async()=>{
+  for(const interrupt of [false,true]){
+    const f=await fixture();
+    await f.act('card',{card:{name:'걸작 준비 저지 검증',power:'80',role:'normal',target:1,range:'1~4',effects:[]}});
+    const [card]=f.state.profile.cards;
+    await f.act('start',{solo:true,bots:0,encounter:'artist01'});
+    configureBattle(f,(b,self)=>{
+      Object.assign(self,{pos:16,hand:[card.id],hp:250,maxHp:250});
+      Object.assign(b.units.enemy,{pos:18,hp:620,inks:{magenta:20,cyan:20,yellow:20,black:20},blockedRounds:1});
+      b.foeDeck.cards=['pitMasterpiece'];
+      b.foeDeck.index=0;
+      b.walls=[];
+    });
+    await f.act('plan',{cards:[]});
+    await f.act('round');
+    assert.equal(f.state.battle.intent.card.id,'pitMasterpieceWarmup');
+    configureBattle(f,(b,self)=>{
+      Object.assign(self,{pos:16,hand:[card.id]});
+      b.units.enemy.pos=18;
+      b.walls=[];
+    });
+    await f.act('plan',interrupt?{card:card.id,targets:['enemy']}:{cards:[]});
+    await f.act('round');
+    assert.equal(f.state.battle.intent.card.id,interrupt?'stopWait':'pitMasterpiece');
+    if(interrupt)assert.ok(f.state.battle.log.some(line=>line.includes('완성된 걸작 준비 저지')));
+    else{
+      await f.act('plan',{cards:[]});
+      await f.act('round');
+      assert.ok(f.state.battle.log.some(line=>line.includes('완성된 걸작 · 주색 안료')));
+    }
+  }
+});
+
 test('artist collects colors and consumes them for a balanced masterpiece',async()=>{
   const f=await fixture();
-  await f.act('start',{solo:true,bots:0});
+  await f.act('start',{solo:true,bots:1});
   configureBattle(f,(b,self)=>{
     Object.assign(self,{pos:17,mind:95,hand:['conceptArtistStart'],deck:[]});
     Object.assign(b.units.enemy,{pos:18,hp:999,maxHp:999,blockedRounds:3});b.walls=[];
@@ -4555,10 +6011,21 @@ test('artist collects colors and consumes them for a balanced masterpiece',async
   await f.act('plan',{card:'conceptArtistStart',targetTile:18});await f.act('round');
   assert.ok(livingForm(f).inks.magenta>0);
   assert.ok(livingForm(f).inks.cyan>0);
-  configureBattle(f,(b,self)=>{self.inks={magenta:100,cyan:100,yellow:100,black:100};self.stacks['영감']=400;});
+  configureBattle(f,(b,self)=>{
+    // The card's 24 mind cost is recorded as black inspiration before consumption.
+    self.inks={magenta:25,cyan:25,yellow:25,black:1};
+    self.stacks['영감']=76;
+    Object.assign(b.units.enemy,{mind:95,combat:{...b.units.enemy.combat,mindGuard:0}});
+    Object.assign(b.units.bot0,{pos:19,hp:500,maxHp:500,mind:95,blockedRounds:5});
+  });
   const hp=livingForm(f,'enemy').hp;
   await f.act('plan',{card:'conceptArtistFinish',targetTile:18});await f.act('round');
-  assert.ok(livingForm(f,'enemy').hp<hp-200);
+  const log=f.state.battle.log;
+  const spent=Number(log.find(line=>line.includes('걸작 영감')).match(/영감 (\d+) 소모/)[1]);
+  assert.ok(livingForm(f,'enemy').hp<hp-Math.floor(spent*0.6));
+  assert.ok(log.some(line=>line.endsWith('정신력 피해 '+Math.floor(spent*0.4))));
+  assert.ok(log.includes(livingForm(f,'enemy').name+' 정신력 피해 5'));
+  assert.ok(!log.includes(livingForm(f,'bot0').name+' 정신력 피해 5'));
   assert.deepEqual(livingForm(f).inkBuff,['magenta','cyan','yellow','black']);
   assert.equal(livingForm(f).inks,undefined);
 });
@@ -4625,6 +6092,56 @@ test('applause roots its holder and release empowers exactly the next first atta
   await f.act('plan',{card:'conceptVaultReflect',targets:['enemy']});await f.act('round');
   assert.equal(livingForm(f).applauseRelease,undefined);
   assert.ok(f.state.battle.log.some(line=>line.includes('치명타 (180%)')));
+});
+
+test('held concept tool stats update derived combat values and revert on unequip',async()=>{
+  const f=await fixture();
+  await f.act('profile',{name:'능력치 검사',country:'제4국',status:'하위층 시민',stats:[50,50,50,50,50,50]});
+  await f.act('conceptTool',{tool:{name:'보정 도구',effects:[
+    {when:'held',kind:'modifyUnitStat',amount:25,to:'self',unitStat:'agility',unitStatMode:'add'},
+    {when:'held',kind:'modifyUnitStat',amount:10,to:'self',unitStat:'constitution',unitStatMode:'add'},
+    {when:'held',kind:'modifyUnitStat',amount:-20,to:'self',unitStat:'perception',unitStatMode:'add'},
+    {when:'held',kind:'modifyUnitStat',amount:2,to:'self',unitStat:'speed',unitStatMode:'add'}
+  ]}});
+  const {id}=f.state.profile.conceptTools[0];
+  await f.act('conceptToolToggle',{id});
+  await f.act('start',{solo:true,bots:0});
+  const unit=()=>JSON.parse(f.DB.prepare('SELECT state FROM game_states WHERE room_code = ?')
+    .bind(f.host.body.code).first().state).battle.units[f.state.me];
+  assert.deepEqual(unit().stats,[50,75,60,50,30,50]);
+  assert.equal(unit().speed,9);
+  assert.equal(unit().move,3);
+  assert.equal(unit().baseActions,2);
+  assert.equal(unit().combat.critChance,-10);
+  assert.equal(unit().hp,unit().maxHp);
+  const boostedHp=unit().maxHp;
+  await f.act('conceptToolToggle',{id});
+  await f.act('requestEdit');
+  await f.act('reviewEdit',{id:f.state.pendingEdits[0].id,approve:true});
+  assert.deepEqual(unit().stats,[50,50,50,50,50,50]);
+  assert.equal(unit().speed,5);
+  assert.equal(unit().move,2);
+  assert.equal(unit().baseActions,1);
+  assert.equal(unit().combat.critChance,0);
+  assert.ok(unit().maxHp<boostedHp);
+  assert.deepEqual(f.state.profile.stats,[50,50,50,50,50,50]);
+});
+
+test('usable tools can consume a different inventory tool and trigger it without equipping it',async()=>{
+  const f=await fixture();
+  await f.act('conceptTool',{tool:{name:'소모 재료',effects:[
+    {kind:'shield',when:'conceptToolConsumed',to:'self',amount:5}
+  ]}});
+  await f.act('conceptTool',{tool:{name:'재료 사용기',usable:true,effects:[
+    {kind:'consumeConceptTool',when:'use',to:'self',amount:1,toolSelector:'named',toolName:'소모 재료'}
+  ]}});
+  const tool=f.state.profile.conceptTools.find(item=>item.name==='재료 사용기');
+  const exported=(await f.send(f.endpoint,{action:'conceptToolExport',id:tool.id},f.host.cookie)).body;
+  assert.equal(exported.conceptTools[0].usable,true);
+  await f.act('start',{solo:true,bots:0});
+  await f.act('conceptToolUse',{id:tool.id});
+  assert.equal(livingForm(f).shield,5);
+  assert.deepEqual(f.state.profile.conceptTools.map(item=>item.name),['재료 사용기']);
 });
 
 test('concept tools equip independently, activate in battle, and survive character export and import',async()=>{
@@ -4968,8 +6485,10 @@ test('first-stop cards and passives expose authored combat descriptions in a ful
   const {explainCardEffect}=await import('../public/effect-help.js');
   assert.equal(info.actions.length,5);
   assert.ok(info.actions.every(card=>card.flavor&&card.effects.some(effect=>effect.publicLabel)));
-  assert.ok(info.actions.every(card=>explainCardEffect(card.effects[0])==='이 효과는 고유한 효과입니다.'));
-  assert.match(info.actions.find(card=>card.id==='stopHand').effects[0].publicLabel,/체력 15와 정신력 10/);
+  assert.ok(info.actions.every(card=>card.effects.every(effect=>effect.kind&&explainCardEffect(effect)!=='이 효과는 고유한 효과입니다.')));
+  const hand=info.actions.find(card=>card.id==='stopHand');
+  assert.ok(hand.effects.some(effect=>effect.kind==='heal'&&effect.amount===15));
+  assert.ok(hand.effects.some(effect=>effect.kind==='mind'&&effect.amount===10));
   assert.ok(battle.intent.card.effects[0].publicLabel);
   assert.deepEqual(info.passives.map(passive=>passive.name),['부동의 사신','선공하지 않는 구원자','성역의 정적']);
   assert.ok(info.passives.every(passive=>passive.flavor&&passive.notes));
@@ -5167,7 +6686,7 @@ test('stack files preserve effects and limits, carry card dependencies, and reje
   assert.equal(all.status,200);
   await destination.act('stackImport',{file:all.body});
   const profile=destination.state.profile;
-  assert.deepEqual(profile.customStacks,['내보낼 표식','설정 없는 표식','본능','탐닉','출혈','심상 출혈']);
+  assert.deepEqual(profile.customStacks,['내보낼 표식','설정 없는 표식','본능','탐닉','출혈','심상 출혈','용해']);
   const trait=profile.stackTraits.find(item=>item.name==='내보낼 표식');
   assert.equal(trait.flavor,'기록');
   assert.equal(trait.stackAxesMode,'power');
@@ -5267,15 +6786,15 @@ test('authoring imports keep valid effects and report original paths and canonic
   ]},{name:'실행할 효과 없음',effects:[{...shield,when:'턴 시작 시'}]});
   const state=await f.act('characterImport',{file});
   assert.deepEqual(state.profile.activityLocations,['제7국 카예트','제7국 외곽','제7국 방벽 너머']);
-  assert.equal(state.profile.cards.find(card=>card.name===file.cards[0].name).effects.length,badCardIndex);
-  assert.deepEqual(state.profile.passives.at(-1).effects.map(effect=>effect.when),['counter']);
+  assert.equal(state.profile.cards.find(card=>card.name===file.cards[0].name).effects.length,badCardIndex+1);
+  assert.deepEqual(state.profile.passives.at(-1).effects.map(effect=>effect.when),['counter','turnStart']);
   assert.equal(state.profile.passives.some(entry=>entry.name==='실행할 효과 없음'),false);
   const source='\r\n'+JSON.stringify(file,null,2).replaceAll('\n','\r\n');
   const logs=jsonDiagnosticLines(source,state.importDiagnostics);
   const lines=source.split('\r\n');
   const timings=logs.filter(entry=>entry.kind);
   assert.deepEqual(timings.map(row=>row.path),[
-    ['cards',0,'effects',badCardIndex,'when'],['passives',1,'effects',1,'when'],['passives',2,'effects',0,'when']
+    ['passives',2,'effects',0,'when']
   ]);
   for(const row of timings)assert.ok(lines[row.line-1].includes('"when"'));
   assert.ok(lines[logs.find(row=>row.path.at(-1)===1&&row.name==='활동지').line-1].includes('제7국 무대'));
@@ -5284,7 +6803,7 @@ test('authoring imports keep valid effects and report original paths and canonic
   const missing=[{path:['effects',0,'when']}];
   assert.equal(jsonDiagnosticLines('{\n "effects": [\n  {"kind":"shield"}\n ]\n}',missing)[0].line,3);
   const rejected=await f.send(f.endpoint,{action:'passiveImport',revision:state.revision,
-    file:{format:'conceptterra-passives',version:1,cards:[],passives:[{name:'시점 오류',effects:[{...shield,when:'roll'}]}]}},f.host.cookie);
+    file:{format:'conceptterra-passives',version:1,cards:[],passives:[{name:'시점 오류',effects:[{...shield,when:'없는 시점'}]}]}},f.host.cookie);
   assert.equal(rejected.status,400);
   assert.deepEqual(rejected.body.importDiagnostics[0].path,['passives',0,'effects',0,'when']);
 });
@@ -5361,6 +6880,68 @@ test('stopping a battle early does not unlock its track',async()=>{
   assert.deepEqual(f.state.unlockedBattleMusic,[]);
 });
 
+test('a room BGM upload can be played by room members and a card can override it on a later turn',async()=>{
+  const stored=new Map();
+  const bucket={
+    async put(key,bytes,{httpMetadata}){stored.set(key,{bytes:Buffer.from(bytes),size:bytes.byteLength,httpMetadata});},
+    async head(key){return stored.get(key)||null;},
+    async get(key,{range}={}){
+      const object=stored.get(key);
+      return object?{...object,body:range?object.bytes.subarray(range.offset,range.offset+range.length):object.bytes}:null;
+    }
+  };
+  const f=await fixture(bucket);
+  const bytes=Buffer.from('RIFF0000WAVEtest');
+  const upload=async(cookie,title)=>{
+    const url=new URL('https://game.test'+f.endpoint);
+    url.search=new URLSearchParams({musicUpload:1,title,size:bytes.length,revision:f.state.revision});
+    return worker.fetch(new Request(url,{method:'POST',headers:{Cookie:cookie},body:bytes}),{DB:f.DB,BUCKET:bucket});
+  };
+  const denied=await f.send(f.room+'/join',{name:'청취자'});
+  assert.equal((await upload(denied.cookie,'권한 없는 곡')).status,403);
+  const response=await upload(f.host.cookie,'검수용 방 음악');
+  assert.equal(response.status,200,await response.clone().text());
+  const {roomMusic:[track],revision}=await response.json();
+  const musicUrl='https://game.test'+track.url;
+  assert.equal((await worker.fetch(new Request(musicUrl),{DB:f.DB,BUCKET:bucket})).status,401);
+  const media=await worker.fetch(new Request(musicUrl,{headers:{Cookie:denied.cookie,Range:'bytes=0-3'}}),{DB:f.DB,BUCKET:bucket});
+  assert.equal(media.status,206);
+  assert.equal(media.headers.get('Content-Type'),'audio/wav');
+  assert.equal(media.headers.get('Content-Range'),'bytes 0-3/'+bytes.length);
+  assert.equal(await media.text(),'RIFF');
+  await f.act('battleMusic',{track:track.id,revision});
+  assert.equal(f.state.battleMusic,track.id);
+
+  const effect={kind:'battleMusicCue',when:'use',to:'self',musicTrack:track.id,musicMode:'replace',
+    musicPriority:25,musicEnd:'turnEnd',musicRounds:2,delayWhen:'turnStart',delayRounds:1};
+  await f.act('card',{card:{name:'BGM 효과 카드',role:'normal',target:'self',range:'0',power:'0',effects:[effect]}});
+  const card=f.state.profile.cards.find(entry=>entry.name==='BGM 효과 카드');
+  await f.act('battleMusic',{track:'auto'});
+  await f.act('start',{solo:true,bots:0,encounter:'artist01'});
+  configureBattle(f,(b,self)=>{self.hand=[card.id,'hold'];b.units.enemy.blockedRounds=1;});
+  await f.act('plan',{card:card.id,targets:[]});
+  await f.act('round',{}, {autoDiscard:false});
+  assert.deepEqual(f.state.battle.musicCues,[]);
+  await f.act('confirmDiscard',{battleId:f.state.battle.id,round:f.state.battle.round,cards:[]});
+  assert.equal(f.state.battle.round,2);
+  const {battleMusicLayers,battleMusicTrack}=await import('../public/battle-music.js');
+  assert.equal(battleMusicTrack(f.state.battle,'auto'),'artist');
+  const cues=f.state.battle.musicCues;
+  assert.equal(cues[0].endRound,3);
+  assert.equal(battleMusicLayers(f.state.battle,'auto').replacement.track,track.id);
+  const low={...f.state.battle,musicCues:[{...cues[0],priority:9}]};
+  assert.equal(battleMusicLayers(low,'auto').replacement,null);
+  low.musicCues[0].mode='mix';
+  assert.equal(battleMusicLayers(low,'auto').layers.length,1);
+  for(let index=0;index<2;index++){
+    configureBattle(f,b=>{b.units.enemy.blockedRounds=1;});
+    await f.act('plan',{});
+    await f.act('round');
+  }
+  assert.equal(f.state.battle.round,4);
+  assert.deepEqual(f.state.battle.musicCues,[]);
+});
+
 test('character mind rules round-trip with card references and trigger in battle',async()=>{
   const source=await fixture(), destination=await fixture();
   const profile={name:'정신력 시험',country:'제6국',status:'하위층 시민',stats:[50,50,50,50,50,50]};
@@ -5423,6 +7004,50 @@ test('nine concept encounters start with their prescribed boss health and rotati
     }
     assert.ok(f.state.battle.round>=3,encounter);
   }
+});
+
+test('the Artist lines up its paint bucket and executes the advertised attack',async()=>{
+  const f=await fixture();
+  await f.act('start',{solo:true,bots:0,encounter:'artist01'});
+  configureBattle(f,(b,self)=>{
+    Object.assign(self,{pos:10,hp:500,maxHp:500});
+    Object.assign(b.units.enemy,{pos:19,inks:{magenta:0,cyan:0,yellow:10,black:0}});
+    b.walls=[];
+    b.zones=[];
+    b.foeDeck={cards:['pitBucket'],index:0};
+    b.intent.card={...b.intent.card,id:'stopWait',effects:[]};
+  });
+  await f.act('plan',{cards:[]});
+  await f.act('round');
+  assert.equal(f.state.battle.intent.card.id,'pitBucket');
+  assert.equal(f.state.battle.intent.reachable,true);
+  assert.ok(f.state.battle.intent.card.effects.some(row=>row.kind==='push'));
+  const {x,y}=gridPoint(livingForm(f,'enemy').pos);
+  const victim=gridPoint(livingForm(f).pos);
+  assert.ok(x===victim.x||y===victim.y);
+  await f.act('plan',{cards:[]});
+  await f.act('round');
+  assert.ok(f.state.battle.judgments.some(entry=>entry.card==='물감 통 미끄러뜨리기'));
+  assert.ok(livingForm(f).hp<500);
+  assert.notEqual(livingForm(f).pos,10);
+});
+
+test('an in-progress Artist battle upgrades old effect labels and executes the elevator shutdown',async()=>{
+  const f=await fixture();
+  await f.act('start',{solo:true,bots:0,encounter:'artist01'});
+  configureBattle(f,(b,self)=>{
+    delete b.bossCardVersion;
+    self.pos=31;
+    const foe=b.units.enemy;
+    b.encounter.elevator.power=2;
+    b.intent={target:self.id,reachable:false,card:{...foe.library.pitPowerCut,effects:[{when:'use',publicLabel:'동력 차단'}]}};
+  });
+  const read=await f.send(f.endpoint,undefined,f.host.cookie);
+  assert.equal(read.body.battle.intent.card.effects[0].blockLabel,'승강기 차단');
+  await f.act('plan',{cards:[]});
+  await f.act('round');
+  assert.equal(f.state.battle.encounter.mechanic.elevator.power,2);
+  assert.ok(f.state.battle.log.includes('비상 승강기 · 이번 라운드 동력 차단'));
 });
 
 test('the pit charges the elevator without killing the boss and serves every new song',async()=>{
@@ -5683,6 +7308,78 @@ test('the journey download retains earlier dialogue and combat after the live hi
   assert.match(result.body.text,/전투 중단/);
 });
 
+test('battle report totals actual damage, recovery and shield gain and remains available after return',async()=>{
+  const f=await fixture();
+  await f.act('card',{card:{name:'통계 검수',power:'0',role:'defense',range:'1~3',target:1,effects:[
+    {kind:'heal',when:'use',to:'self',amount:50},
+    {kind:'mind',when:'use',to:'self',amount:20},
+    {kind:'shield',when:'use',to:'self',amount:12},
+    {kind:'damage',when:'use',to:'target',amount:24}
+  ]}});
+  const id=f.state.profile.cards[0].id;
+  await f.act('start',{solo:true,bots:0,mode:'custom',encounter:'wingedCatDummy'});
+  assert.equal(f.state.battleReport,null);
+  configureBattle(f,(b,self)=>{
+    Object.assign(self,{pos:16,hp:81,mind:95,hand:[id]});
+    Object.assign(b.units.enemy,{pos:17,hp:7,shield:5,blockedRounds:1});
+  });
+  await f.act('plan',{card:id,targets:['enemy']});
+  await f.act('round');
+  const report=f.state.battleReport;
+  assert.equal(report.result,'승리');
+  assert.equal(report.recoveryFromRound,1);
+  const player=report.units.find(unit=>unit.id===f.state.me);
+  const enemy=report.units.find(unit=>unit.id==='enemy');
+  assert.equal(player.enemy,false);
+  assert.equal(enemy.enemy,true);
+  assert.deepEqual(player.dealt,{hp:7,shield:5});
+  assert.deepEqual(enemy.taken,player.dealt);
+  assert.deepEqual(player.recovery,{hp:19,mind:5,shield:12});
+  await f.act('reset');
+  assert.deepEqual(f.state.battleReport,report);
+  await f.act('start',{solo:true,bots:0,mode:'custom'});
+  assert.equal(f.state.battleReport,null);
+});
+
+test('returning to the train clears temporary battle keywords and old encounter carryover',async()=>{
+  const f=await fixture();
+  await f.act('start',{solo:true,bots:0,encounter:'commute01'});
+  configureBattle(f,(battle,unit)=>{
+    unit.commuteDelay=2;
+    unit.rooted=true;
+    unit.stacks['검수 중첩']=3;
+    unit.stackRuns={'검수 중첩':[{count:3,power:2}]};
+    battle.units.enemy.hp=0;
+  });
+  await f.act('plan');
+  assert.equal(livingForm(f).commuteDelay,2);
+  assert.equal(livingForm(f).stacks['검수 중첩'],3);
+  await f.act('round');
+  assert.equal(f.state.battle.phase,'finished');
+  assert.equal(f.state.battle.outcome.kind,'break');
+  assert.equal(livingForm(f).commuteDelay,undefined);
+  assert.deepEqual(livingForm(f).stacks,{});
+  assert.equal(livingForm(f).stackRuns,undefined);
+  assert.equal(f.state.profile.conceptCarry,undefined);
+  assert.ok(f.state.battle.log.includes('전투 승리'));
+
+  const code=f.host.body.code;
+  const snapshot=JSON.parse(f.DB.prepare('SELECT state FROM game_states WHERE room_code = ?').bind(code).first().state);
+  snapshot.battle.units[f.state.me].commuteDelay=2;
+  snapshot.battle.units[f.state.me].stacks['검수 중첩']=3;
+  snapshot.profiles[f.state.me].conceptCarry={tag:'지연',move:-1};
+  f.DB.prepare('UPDATE game_states SET state = ? WHERE room_code = ?').bind(JSON.stringify(snapshot),code).run();
+  const restored=await f.send(f.endpoint,undefined,f.host.cookie);
+  const unit=restored.body.battle.units.find(unit=>unit.id===f.state.me);
+  assert.equal(unit.commuteDelay,undefined);
+  assert.deepEqual(unit.stacks,{});
+  await f.act('reset');
+  await f.act('start',{solo:true,bots:0});
+  assert.equal(livingForm(f).stacks['지연'],undefined);
+  assert.equal(livingForm(f).commuteDelay,undefined);
+  assert.ok(!f.state.battle.log.some(line=>line.includes('이전 조우의 지연')));
+});
+
 test('enemy defeat pays the returned party once and shop purchases and deck vouchers respect the train boundary',async()=>{
   const f=await fixture();
   await f.act('start',{solo:true,bots:0,encounter:'stop01'});
@@ -5723,7 +7420,7 @@ test('a draft uses exactly one voucher on approval and the following battle uses
   await f.act('round');
   await f.act('trainPurchase',{item:'permit'});
   const previous=f.state.profile.deck;
-  const cards=['conceptForgive','strike','strike','guard','guard','hold','hold','shot','shot','rush'];
+  const cards=['strike','strike','guard','guard','hold','hold','shot','shot','rush','trace','conceptForgive','burn','burn'];
   await f.act('trainDeckRequest',{cards});
   assert.deepEqual(f.state.profile.deck,previous);
   assert.equal(f.state.trainShop.permits,1);
@@ -5830,7 +7527,7 @@ test('expanded story supplies original encounter and virtue narration without re
   await f.send(f.room+'/seat',{id:guest.body.me,seat:1},f.host.cookie);
   const {body:{sections}}=await f.send(f.endpoint,{action:'sessionStory'},f.host.cookie);
   const opening=sections[1];
-  assert.ok(opening.blocks.some(block=>block.label.includes('비상등이 켜졌을 때')));
+  assert.equal(opening.blocks.filter(block=>block.text.includes('비상등이 켜집니다')).length,1);
   assert.ok(sections.flatMap(section=>section.blocks).some(block=>block.label.includes('구덩이, 승강기 앞')));
   assert.ok(sections.flatMap(section=>section.blocks).some(block=>block.label.includes('룰북이 찢기는 소리')));
   assert.ok(sections.flatMap(section=>section.blocks).filter(block=>block.label.startsWith('개념물 원문')).length>=16);
@@ -5870,11 +7567,16 @@ test('story opening hides the encounter, reads dialogue, and records an open-end
   const first=f.state.storyOpening;
   assert.deepEqual(f.state.dialogue.map(line=>line.name),['나레이션']);
   assert.equal(f.state.dialogueTheme,'dialogue-train');
-  for(const theme of ['dialogue-blackout','dialogue-announcement','alley']){
-    await f.act('storyAdvance',{id:first.id,cursor:f.state.storyOpening.cursor});
-    assert.equal(f.state.dialogueTheme,theme);
-  }
-  assert.deepEqual(f.state.dialogue.map(line=>line.name),['나레이션','나레이션','안내방송','나레이션']);
+  while(f.state.storyOpening.reading)await f.act('storyAdvance',{id:first.id,cursor:f.state.storyOpening.cursor});
+  assert.equal(f.state.dialogueTheme,'dialogue-train');
+  assert.ok(f.state.storyOpening.tunnel?.canChoose);
+  await f.act('storyTunnel',{id:first.id,choice:'snack'});
+  const snack=f.state.profile.conceptTools.find(tool=>tool.name==='객차 간식');
+  assert.equal(snack.usable,true);
+  assert.equal(f.state.dialogueTheme,'dialogue-blackout');
+  while(f.state.storyOpening.reading)await f.act('storyAdvance',{id:first.id,cursor:f.state.storyOpening.cursor});
+  assert.equal(f.state.dialogueTheme,'alley');
+  assert.ok(f.state.dialogue.some(line=>line.name==='여러 승객'&&line.message.includes('넘어졌어요')));
   assert.ok(first.options.some(option=>option.label==='운명을 거스른다'));
   const invalid=await f.send(f.endpoint,{action:'storyContinue',id:first.id,revision:f.state.revision},f.host.cookie);
   assert.equal(invalid.status,400);
@@ -5884,6 +7586,11 @@ test('story opening hides the encounter, reads dialogue, and records an open-end
   assert.equal(f.state.battle.encounter.name,'첫 정류장');
   assert.equal(f.state.battle.encounter.peaceOpen,true);
   assert.equal(f.state.battle.encounter.peace,1);
+  configureBattle(f,(b,self)=>{self.hp-=12;});
+  const injured=JSON.parse(f.DB.prepare('SELECT state FROM game_states WHERE room_code = ?').bind(f.host.body.code).first().state).battle.units[f.state.me].hp;
+  await f.act('conceptToolUse',{id:snack.id});
+  assert.equal(livingForm(f).hp,injured+8);
+  assert.ok(!f.state.profile.conceptTools.some(tool=>tool.id===snack.id));
   configureBattle(f,(b,self)=>{self.pos=21;});
   await f.act('plan',{pos:21});
   await f.act('round');
@@ -5918,6 +7625,12 @@ test('only designated passengers vote and GM resolves a tied story ballot',async
   };
   assert.equal((await actAs(guests[0],'storyAdvance',{cursor:1})).status,403);
   while(f.state.storyOpening.reading)await f.act('storyAdvance',{id,cursor:f.state.storyOpening.cursor});
+  const interrupted=await actAs(guests[0],'storyTunnel',{choice:'brake'});
+  assert.equal(interrupted.status,200);
+  assert.equal(interrupted.body.storyOpening.tunnel,undefined);
+  assert.equal(interrupted.body.dialogueTheme,'dialogue-blackout');
+  await f.act('storyAdvance',{id,cursor:interrupted.body.storyOpening.cursor,revision:interrupted.body.revision});
+  while(f.state.storyOpening.reading)await f.act('storyAdvance',{id,cursor:f.state.storyOpening.cursor});
   await f.act('storyConfigureChoice',{id,mode:'individual',chooser:guests[0].body.me});
   assert.equal((await actAs(guests[1],'storyChoice',{choice:'1'})).status,403);
   await f.act('storyConfigureChoice',{id,mode:'vote'});
@@ -5926,7 +7639,7 @@ test('only designated passengers vote and GM resolves a tied story ballot',async
   const proposed='문턱에 앉아 불빛을 돌려준다.';
   const voted=await actAs(guests[1],'storyChoice',{choice:'defy',message:proposed});
   assert.equal(voted.status,200);
-  assert.deepEqual(voted.body.storyOpening.options.map(option=>option.count),[1,0,1]);
+  assert.deepEqual(voted.body.storyOpening.options.filter(option=>option.count).map(({id,count})=>[id,count]),[['0',1],['defy',1]]);
   assert.ok(!voted.body.storyOpening.choice);
   const close=choice=>f.send(f.endpoint,{action:'storyResolveVote',id,choice,revision:voted.body.revision},f.host.cookie);
   assert.equal((await close('1')).status,400);
@@ -5934,6 +7647,94 @@ test('only designated passengers vote and GM resolves a tied story ballot',async
   assert.equal(resolved.status,200);
   assert.equal(resolved.body.storyOpening.choice.action,proposed);
   assert.equal(resolved.body.dialogue.at(-1).message,proposed);
+  const continued=await f.send(f.endpoint,{action:'storyContinue',id,peaceful:true,revision:resolved.body.revision},f.host.cookie);
+  assert.equal(continued.status,200);
+  assert.equal(continued.body.battle,null);
+  assert.equal(continued.body.storyMode.index,1);
+});
+
+test('story alternatives can resolve every encounter without creating a battle',async()=>{
+  for(const route of ['obedience','pioneer']){
+    const f=await fixture();
+    const total=f.state.storyMode.length;
+    for(let index=0;index<total;index++){
+      await f.act('start',{solo:true,bots:0,mode:'story',opening:true,route});
+      const {id,options}=f.state.storyOpening;
+      assert.ok(options.length>=5);
+      while(f.state.storyOpening.reading)await f.act('storyAdvance',{id,cursor:f.state.storyOpening.cursor});
+      if(f.state.storyOpening.tunnel){
+        await f.act('storyTunnel',{id,choice:'rest'});
+        while(f.state.storyOpening.reading)await f.act('storyAdvance',{id,cursor:f.state.storyOpening.cursor});
+      }
+      await f.act('storyConfigureChoice',{id,mode:'individual',chooser:f.state.me});
+      await f.act('storyChoice',{id,choice:index===0?'4':'2'});
+      assert.equal(f.state.storyOpening.choice.peaceful,true);
+      if(index===total-1){
+        await f.act('storyMask',{id,mask:'paper',decision:'refuse'});
+        await f.act('storyMask',{id,mask:'book',decision:'refuse'});
+      }
+      await f.act('storyContinue',{id});
+      assert.equal(f.state.battle,null);
+      assert.equal(f.state.storyOpening,undefined);
+      assert.equal(f.state.storyMode.index,index+1);
+      assert.equal(f.state.storyMode.lastPeaceful,true);
+    }
+    assert.equal(f.state.storyFinale.ending,'pacifist');
+    assert.match(f.state.dialogue.at(-1).message,/존속/);
+  }
+});
+
+
+test('the finale requires every puzzle-earned orb and resolves resistance or rescue in distinct steps',async()=>{
+  const orbs={stop01:'orbDarkHalo',commute01:'conceptCommutePendulum',guest01:'conceptGuestBowl',
+    applause01:'conceptApplauseCold',railguard01:'orbRailSignal',maze01:'conceptMazeCorner',flesh01:'conceptFleshBead',
+    judge01:'orbJudgeWeight',scribe01:'conceptScribeReel',blight01:'orbColdLamp',collector01:'orbCollectorSeal',
+    census01:'conceptCensusOrb',artist01:'conceptArtistPalette',decomposer01:'pitSlimeCore',survival01:'orbSurvivalNail'};
+  for(const solved of [false,true]){
+    const f=await fixture();
+    await f.act('start',{solo:true,bots:0,mode:'story',opening:true});
+    const code=f.host.body.code;
+    const saved=JSON.parse(f.DB.prepare('SELECT state FROM game_states WHERE room_code = ?').bind(code).first().state);
+    delete saved.storyOpening;
+    const puzzleOrbs={...orbs};
+    if(!solved)delete puzzleOrbs.stop01;
+    saved.profiles[f.state.me].orbs=Object.values(orbs);
+    saved.storyRun={index:f.state.storyMode.length-1,route:'obedience',finaleRules:true,battleStarted:true,puzzleOrbs,
+      virtues:{[f.state.me]:{maze01:'흰색 미로에서 일행을 기다렸다'}}};
+    f.DB.prepare('UPDATE game_states SET state = ? WHERE room_code = ?').bind(JSON.stringify(saved),code).run();
+    await f.act('start',{solo:true,bots:0,mode:'story',opening:true});
+    const {id}=f.state.storyOpening;
+    while(f.state.storyOpening.reading)await f.act('storyAdvance',{id,cursor:f.state.storyOpening.cursor});
+    await f.act('storyConfigureChoice',{id,mode:'individual',chooser:f.state.me});
+    await f.act('storyChoice',{id,choice:solved?'0':'2'});
+    await f.act('storyMask',{id,mask:'paper',decision:'accept'});
+    await f.act('storyMask',{id,mask:'book',decision:'refuse'});
+    await f.act('storyContinue',{id});
+    if(solved){
+      configureBattle(f,b=>{b.paper.gauge=9;});
+      await f.act('plan',{});
+      await f.act('round');
+    }
+    assert.equal(f.state.storyFinale.phase,'answer');
+    const advance=()=>f.act('storyFinaleAdvance',{phase:f.state.storyFinale.phase,step:f.state.storyFinale.step});
+    await f.act('storyAnswer',{belief:'누구도 뒤에 남겨 두지 않는다.',virtue:'maze01'});
+    assert.match(f.state.dialogue.at(-1).message,/흰색 미로에서 일행을 기다렸다/);
+    await advance();
+    if(solved){
+      assert.equal(f.state.storyFinale.phase,'resist');
+      for(let step=0;step<3;step++){
+        assert.equal(f.state.storyFinale.step,step);
+        await advance();
+      }
+      assert.equal(f.state.storyFinale.ending,'true');
+      assert.match(f.state.dialogue.at(-1).message,/계획은 더 이상 진행되지 않습니다/);
+    }else{
+      assert.equal(f.state.storyFinale.phase,'witness');
+      await advance();
+      assert.equal(f.state.storyFinale.ending,'normal');
+      assert.match(f.state.dialogue.at(-1).message,/이루다 1팀이 바깥에서 회수 장치를 뜯어 냅니다/);
+    }
+  }
 });
 
 test('battle dialogue identifies the speaking token, while announcements remain shared text',async()=>{
@@ -5950,4 +7751,123 @@ test('battle dialogue identifies the speaking token, while announcements remain 
   assert.equal(f.state.dialogue.at(-1).unitId,undefined);
   const loaded=await f.send(f.endpoint,undefined,f.host.cookie);
   assert.deepEqual(loaded.body.dialogue,f.state.dialogue);
+});
+
+test('always checks successful and rejected keyword grants with keyword and recipient filters',async()=>{
+  const f=await fixture();
+  const effects=[
+    {when:'always',kind:'shield',to:'self',amount:7,condition:'keywordGained',keywordGainMode:'main',keywordGainRecipient:'target'},
+    {when:'keywordNotGained',kind:'shield',to:'self',amount:13,flow:[{id:1,kind:'if',branch:'then',test:{
+      type:'condition',condition:'keywordNotGained',keywordGainMode:'specific',keywordGainTag:'출혈',keywordGainRecipient:'enemy'
+    }}]},
+    {when:'keywordGained',kind:'shield',to:'self',amount:90,condition:'keywordGained',keywordGainMode:'specific',
+      keywordGainTag:'출혈',keywordGainRecipient:'self'}
+  ];
+  await f.act('passive',{passive:{name:'키워드 결과 감지',effects}});
+  await f.act('card',{card:{name:'키워드 결과 시험',role:'defense',power:'0',range:'1~4',target:1,effects:[
+    {kind:'stack',when:'use',to:'target',tag:'출혈',amount:1,stackCap:1},
+    {kind:'stack',when:'use',to:'target',tag:'출혈',amount:1,stackCap:1},
+    {kind:'stack',when:'use',to:'target',tag:'별도 표식',amount:1}
+  ]}});
+  const id=f.state.profile.cards[0].id;
+  await f.act('start',{solo:true,bots:0});
+  configureBattle(f,(b,self)=>{
+    Object.assign(self,{hand:[id],pos:16});
+    Object.assign(b.units.enemy,{pos:18,blockedRounds:4});
+  });
+  await f.act('plan',{card:id,targets:['enemy']});
+  await f.act('round');
+  assert.equal(livingForm(f).shield,20);
+});
+
+
+test('story orbs unlock revised concept cards and the collector issues and settles a claim',async()=>{
+  const f=await fixture();
+  const code=f.host.body.code;
+  await f.act('profile',{name:'승객',country:'제4국',status:'하위층 시민',stats:[50,50,50,50,50,50],mind:80});
+  const saved=JSON.parse(f.DB.prepare('SELECT state FROM game_states WHERE room_code = ?').bind(code).first().state);
+  const rewards={
+    orbDarkHalo:'conceptForgive',conceptCommutePendulum:'conceptCommuteStart',conceptGuestBowl:'conceptGuestStart',
+    conceptApplauseCold:'conceptApplauseStart',orbRailSignal:'conceptRailSignal',conceptMazeCorner:'conceptMaze',
+    conceptFleshBead:'conceptFleshNails',orbJudgeWeight:'conceptBlindJudge',conceptScribeReel:'conceptScribeStart',
+    orbColdLamp:'conceptColdLamp',orbCollectorSeal:'conceptCollectorStart',conceptCensusOrb:'conceptCensusStart',
+    conceptArtistPalette:'conceptArtistStart',pitSlimeCore:'conceptDissolveStart',orbSurvivalNail:'conceptSurvivalNail'
+  };
+  assert.ok(!f.state.defaults.some(card=>card.id==='conceptCollectorStart'));
+  saved.profiles[f.state.me].orbs=Object.keys(rewards);
+  f.DB.prepare('UPDATE game_states SET state = ? WHERE room_code = ?').bind(JSON.stringify(saved),code).run();
+  const view=await f.send(f.endpoint,undefined,f.host.cookie);
+  for(const id of Object.values(rewards)){
+    const card=view.body.defaults.find(entry=>entry.id===id);
+    assert.ok(card?.notes&&card.concept,id);
+    assert.equal(view.body.defaults.filter(entry=>entry.id===id).length,1,id);
+  }
+  assert.ok(!view.body.defaults.some(card=>card.id==='conceptCollectorClaim'));
+  await f.act('start',{solo:true,bots:0});
+  configureBattle(f,(b,self)=>{
+    Object.assign(self,{pos:17,mind:95,hand:['conceptCollectorStart']});
+    Object.assign(b.units.enemy,{pos:18,hp:999,maxHp:999,blockedRounds:5});
+    b.walls=[];
+  });
+  await f.act('plan',{card:'conceptCollectorStart',targets:['enemy']});
+  await f.act('round');
+  assert.equal(livingForm(f,'enemy').stacks['미수금'],2);
+  assert.ok(livingForm(f).auxHand.some(card=>card.id==='conceptCollectorClaim'));
+  await f.act('plan',{card:'conceptCollectorClaim',targets:['enemy']});
+  await f.act('round');
+  assert.equal(livingForm(f,'enemy').stacks['미수금']||0,0);
+  assert.ok(!livingForm(f).auxHand.some(card=>card.id==='conceptCollectorClaim'));
+  assert.ok((livingForm(f).exileCount||0)>0);
+});
+
+
+test('census and dissolution pay the documented costs and generate playable follow-ups',async()=>{
+  const f=await fixture();
+  await f.act('profile',{name:'승객',country:'제4국',status:'하위층 시민',stats:[50,50,50,50,50,50],mind:80});
+  const code=f.host.body.code;
+  const saved=JSON.parse(f.DB.prepare('SELECT state FROM game_states WHERE room_code = ?').bind(code).first().state);
+  saved.profiles[f.state.me].orbs=['conceptCensusOrb','pitSlimeCore'];
+  f.DB.prepare('UPDATE game_states SET state = ? WHERE room_code = ?').bind(JSON.stringify(saved),code).run();
+  await f.act('start',{solo:true,bots:0});
+  configureBattle(f,(b,self)=>{
+    Object.assign(self,{pos:17,mind:80,hand:['conceptCensusStart'],rewardCardNames:['하나','둘','셋']});
+    Object.assign(b.units.enemy,{pos:18,hp:999,maxHp:999,blockedRounds:5,lastRewardCardName:'직전 공격'});
+    b.walls=[];
+  });
+  await f.act('plan',{card:'conceptCensusStart',targets:['enemy']});
+  await f.act('round');
+  assert.ok(f.state.battle.log.some(line=>line.includes('정신력 -8')));
+  assert.ok(livingForm(f).auxHand.some(card=>card.id==='conceptCensusFinish'));
+  assert.ok(f.state.battle.log.some(line=>line.includes('직전 공격 다음 라운드 봉인')));
+  configureBattle(f,(b,self)=>{
+    Object.assign(self,{mind:95,shield:10,shieldSlots:[],hand:['conceptDissolveStart']});
+    b.units.enemy.stacks['용해']=3;
+  });
+  await f.act('plan',{card:'conceptDissolveStart',targets:['enemy']});
+  await f.act('round');
+  assert.equal(livingForm(f).shield,0);
+  assert.equal(livingForm(f,'enemy').stacks['용해'],5);
+  assert.ok(livingForm(f).auxHand.some(card=>card.id==='conceptDissolveFinish'));
+  await f.act('plan',{card:'conceptDissolveFinish',targets:['enemy']});
+  await f.act('round');
+  assert.equal(livingForm(f,'enemy').stacks['용해']||0,0);
+  const resolved=JSON.parse(f.DB.prepare('SELECT state FROM game_states WHERE room_code = ?').bind(code).first().state);
+  const self=resolved.battle.units[f.state.me];
+  assert.ok([...self.deck,...self.auxHand].includes('conceptDissolveFinish'));
+  assert.ok(!self.exile.includes('conceptDissolveFinish'));
+});
+
+
+test('concept reference links point to complete cards and keep generated cards out of the starting deck list',async()=>{
+  const f=await fixture();
+  const {cards,links}=f.state.conceptCardReference;
+  const catalogue=new Map(cards.map(card=>[card.id,card]));
+  assert.equal(catalogue.size,cards.length);
+  assert.equal(links.length,14);
+  for(const {from,to,when} of links){
+    const child=catalogue.get(to);
+    assert.ok(catalogue.has(from)&&child?.name&&child.effects.length&&when,to);
+    if(child.generated)assert.ok(!f.state.defaults.some(card=>card.id===to),to);
+  }
+  assert.ok(links.some(link=>link.from==='conceptArtistStart'&&link.to==='conceptArtistFinish'));
 });

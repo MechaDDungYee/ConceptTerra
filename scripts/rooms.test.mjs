@@ -14,6 +14,16 @@ test('the built worker serves browser scripts without changing their source', as
   }
 });
 
+test('the Dark Halo combat poses are served as individual WebP assets',async()=>{
+  for(const pose of ['ready','attack','hurt','guard','down','clash','shift']){
+    const response=await worker.fetch(new Request('https://table.test/battle-art/dark-halo-'+pose+'.webp'),{});
+    assert.equal(response.status,200,pose);
+    assert.equal(response.headers.get('Content-Type'),'image/webp',pose);
+    const bytes=Buffer.from(await response.arrayBuffer());
+    assert.equal(bytes.subarray(8,12).toString(),'WEBP',pose);
+  }
+});
+
 test('built-in stage art and all custom battle image slots are served through their normal routes',async()=>{
   const DB=localDb();
   const origin='https://table.test';

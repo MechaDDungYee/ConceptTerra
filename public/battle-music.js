@@ -1,5 +1,4 @@
-import {battleMusicTracks as tracks,battleMusicForEncounter} from './rules.js';
-const musicSource='https://raw.githubusercontent.com/MechaDDungYee/ConceptTerra/69a631b64d5854ee18cfe71f3dd9233def649a28/';
+import {battleMusicTracks as tracks,battleMusicForEncounter,encounterMusicPriority,roomMusicPriority} from './rules.js';
 const storageKey='conceptterra.battleMusic';
 const musicSettings={volume:35,muted:false,repeat:'one',shuffle:false,rate:1};
 try{
@@ -13,8 +12,9 @@ try{
 }catch{}
 
 export function battleMusicTrack(battle,selection='auto'){
-  if(battle?.phase!=='planning'||['paperMask01','survival01'].includes(battle.encounter?.id))return null;
-  if(Object.hasOwn(tracks,selection))return selection;
+  if(battle?.phase!=='planning')return null;
+  if(battle.roomMusic?.some(track=>track.id===selection)||Object.hasOwn(tracks,selection))return selection;
+  if(['paperMask01','survival01'].includes(battle.encounter?.id))return null;
   const {id,name,stage}=battle.encounter??{};
   const encounterTracks=battleMusicForEncounter({id});
   if(encounterTracks.length)return encounterTracks[stage===3?2:stage===2?1:0]||encounterTracks[0];
@@ -23,7 +23,71 @@ export function battleMusicTrack(battle,selection='auto'){
 
 const repeatModes=['one','all','off'];
 const repeatLabels={one:'한 곡',all:'전체',off:'끄기'};
-let audio,currentTrack,currentPlayback,statusField,previewTrack,held,cycle,contextTrack;
+let audio,currentTrack,currentPlayback,statusField,previewTrack,held,cycle,contextTrack,baseSuppressed=false;
+let previewCatalogue=[],lastBattle,lastSelection;
+const cueAudio=new Map(),finishedCues=new Set();
+const roomTrack=(battle,id)=>battle?.roomMusic?.find(track=>track.id===id)||previewCatalogue.find(track=>track.id===id);
+const trackName=(battle,id)=>tracks[id]||roomTrack(battle,id)?.title||'커스텀 BGM';
+
+export function battleMusicLayers(battle,selection,finished=new Set()){
+  if(battle?.phase!=='planning')return {replacement:null,layers:[]};
+  const sources=new Map((battle.roomMusic||[]).map(track=>[track.id,track]));
+  const active=(battle.musicCues||[]).filter(cue=>sources.has(cue.track)&&!finished.has(cue.id))
+    .sort((a,b)=>b.priority-a.priority||b.order-a.order);
+  const base=battleMusicTrack(battle,selection);
+  const priority=base?(selection==='auto'?encounterMusicPriority:roomMusicPriority):-Infinity;
+  const replacement=active.find(cue=>cue.mode==='replace'&&cue.priority>=priority)||null;
+  const selected=active.filter(cue=>cue===replacement||cue.mode==='mix'&&(!replacement||cue.priority>=replacement.priority));
+  return {replacement,layers:selected.map(cue=>({...cue,...sources.get(cue.track),id:cue.id}))};
+}
+
+function syncCueAudio(battle,selection,playRequested){
+  const present=new Set((battle?.phase==='planning'?battle.musicCues||[]:[]).map(cue=>cue.id));
+  for(const id of finishedCues)if(!present.has(id))finishedCues.delete(id);
+  const {replacement,layers}=battleMusicLayers(battle,selection,finishedCues);
+  const active=new Set(layers.map(cue=>cue.id));
+  for(const [id,entry] of cueAudio){
+    if(!active.has(id)||held||previewTrack)entry.audio.pause();
+    if(!present.has(id)){entry.audio.removeAttribute('src');entry.audio.load();cueAudio.delete(id);}
+  }
+  if(!previewTrack){
+    for(const cue of layers){
+      let entry=cueAudio.get(cue.id);
+      if(!entry){
+        const sound=new Audio(cue.url);
+        entry={audio:sound,active:false};
+        cueAudio.set(cue.id,entry);
+        sound.loop=cue.end!=='trackEnd';
+        const complete=()=>{
+          finishedCues.add(cue.id);
+          syncBattleMusic(lastBattle,lastSelection);
+        };
+        sound.addEventListener('loadedmetadata',()=>{
+          if(!cue.startedAt||!Number.isFinite(sound.duration)||sound.duration<=0)return;
+          const elapsed=Math.max(0,(Date.now()-cue.startedAt)/1000);
+          if(!sound.loop&&elapsed>=sound.duration){complete();return;}
+          if(elapsed>1)sound.currentTime=elapsed%sound.duration;
+        },{once:true});
+        sound.addEventListener('ended',complete);
+        sound.addEventListener('error',()=>{
+          finishedCues.add(cue.id);
+          syncBattleMusic(lastBattle,lastSelection);
+          updateStatus(cue.title+' · 파일을 재생할 수 없어요.');
+        });
+      }
+      const sound=entry.audio;
+      sound.volume=musicSettings.volume*cue.volume/10000;
+      sound.playbackRate=musicSettings.rate;
+      sound.muted=musicSettings.muted;
+      if(!held&&(!entry.active||playRequested))sound.play().catch(error=>{
+        if(error.name==='NotAllowedError'&&cueAudio.get(cue.id)===entry)
+          updateStatus('브라우저가 자동 재생을 막았습니다. 재생 버튼을 눌러 주세요.');
+      });
+    }
+  }
+  for(const [id,entry] of cueAudio)entry.active=active.has(id)&&!previewTrack;
+  return previewTrack?null:replacement;
+}
 function updateStatus(message){
   if(statusField?.isConnected)statusField.textContent=message;
 }
@@ -59,7 +123,7 @@ function ensureAudio(){
         return;
       }
     }
-    updateStatus(tracks[currentTrack]+' · 재생 완료');
+    updateStatus(trackName(lastBattle,currentTrack)+' · 재생 완료');
   });
 }
 
@@ -70,18 +134,33 @@ function holdPlayback(mode){
     audio.pause();
     if(mode==='stopped')audio.currentTime=0;
   }
-  updateStatus(currentTrack?tracks[currentTrack]+(mode==='stopped'?' · 정지':' · 일시정지'):'현재 재생 중인 곡이 없어요.');
+  for(const {audio:sound} of cueAudio.values()){
+    sound.pause();
+    if(mode==='stopped')sound.currentTime=0;
+  }
+  updateStatus(mode==='stopped'?'전투 BGM 정지':'전투 BGM 일시정지');
 }
 
 export function syncBattleMusic(battle,selection,playRequested=false){
+  if(battle?.id!==lastBattle?.id||selection!==lastSelection)held=null;
+  lastBattle=battle;
+  lastSelection=selection;
+  if(playRequested)held=null;
   const automatic=battleMusicTrack(battle,selection);
   if(!playRequested&&contextTrack!==undefined&&automatic!==contextTrack){
     previewTrack=null;
     cycle=null;
   }
   contextTrack=automatic;
-  const silent=['paperMask01','survival01'].includes(battle?.encounter?.id)&&battle?.phase==='planning';
-  const track=silent?null:previewTrack||automatic;
+  const track=previewTrack||automatic;
+  const replaced=syncCueAudio(battle,selection,playRequested);
+  if(replaced){
+    if(audio&&!audio.paused)audio.pause();
+    baseSuppressed=true;
+    if(!held)updateStatus(replaced.title);
+    return;
+  }
+  if(baseSuppressed){playRequested=true;baseSuppressed=false;}
   if(!track){
     if(currentTrack){
       currentTrack=null;
@@ -98,20 +177,20 @@ export function syncBattleMusic(battle,selection,playRequested=false){
   audio.muted=musicSettings.muted;
   audio.loop=musicSettings.repeat==='one';
   audio.playbackRate=musicSettings.rate;
-  if(playRequested)held=null;
   if(track!==currentTrack){
     currentTrack=track;
     currentPlayback=null;
-    audio.src=['census','maze','flesh','scribe'].includes(track)?'/battle-music/'+track+'.mp3':
-      musicSource+encodeURIComponent('잡다한 것들')+'/'+encodeURIComponent(tracks[track]+'.m4a');
+    const roomSource=roomTrack(battle,track)?.url;
+    const extension=['census','maze','flesh','scribe'].includes(track)?'mp3':'m4a';
+    audio.src=roomSource||'/battle-music/'+track+'.'+extension;
     playRequested=true;
-    updateStatus(tracks[track]);
+    updateStatus(trackName(battle,track));
   }
   if(held||!playRequested)return;
   if(audio.error)audio.load();
   const playback=audio.play();
   currentPlayback=playback;
-  updateStatus(tracks[track]);
+  updateStatus(trackName(battle,track));
   playback.catch(error=>{
     if(currentPlayback!==playback)return;
     if(error.name==='NotAllowedError'){
@@ -131,7 +210,7 @@ export function closeBattleMusicSettings(battle,selection){
   syncBattleMusic(battle,selection);
 }
 
-export function battleMusicSettings(getState,chooseTrack,ui){
+export function battleMusicSettings(getState,chooseTrack,ui,uploadTrack){
   const {el,button,field,input,select}=ui;
   const content=el('div',undefined,{class:'stack'});
   const volume=input('battle-volume',musicSettings.volume,'range',{min:0,max:100});
@@ -140,6 +219,7 @@ export function battleMusicSettings(getState,chooseTrack,ui){
   const rate=input('battle-rate',musicSettings.rate,'range',{min:0.5,max:2,step:0.05});
   const rateLabel=el('output',musicSettings.rate.toFixed(2)+'×');
   const room=getState();
+  previewCatalogue=room.roomMusic||[];
   statusField=el('p',undefined,{'aria-live':'polite'});
   const save=()=>{
     try{localStorage.setItem(storageKey,JSON.stringify(musicSettings));}catch{}
@@ -188,7 +268,28 @@ export function battleMusicSettings(getState,chooseTrack,ui){
     cycle={keys,queue:prepareCycle(keys,first),getState,persist};
   };
   if(room.canSetBattleMusic){
-    const track=select('battle-track',[['auto','전투에 맞춰 자동 선택'],...Object.entries(tracks)],room.battleMusic);
+    const choices=()=>[['auto','전투에 맞춰 자동 선택'],...Object.entries(tracks),...(getState().roomMusic||[]).map(song=>[song.id,song.title])];
+    const track=select('battle-track',choices(),room.battleMusic);
+    const title=input('room-music-title','','text',{maxlength:80});
+    const file=input('room-music-file','','file',{accept:'.mp3,.m4a,.ogg,.oga,.wav,audio/mpeg,audio/mp4,audio/ogg,audio/wav'});
+    const upload=button('커스텀 BGM 올리기',async()=>{
+      if(!file.files[0]||!title.value.trim())return;
+      upload.disabled=true;
+      try{
+        if(!await uploadTrack(title.value.trim(),file.files[0]))return;
+        previewCatalogue=getState().roomMusic||[];
+        title.value='';
+        file.value='';
+        track.replaceChildren(...choices().map(([id,label])=>el('option',label,{value:id})));
+        track.value=getState().battleMusic;
+        updateStatus('업로드 완료 · 드롭다운에서 방 기본곡을 선택할 수 있어요.');
+      }finally{updateUpload();}
+    },true);
+    const updateUpload=()=>{upload.disabled=!file.files.length||!title.value.trim();};
+    file.addEventListener('change',updateUpload);
+    title.addEventListener('input',updateUpload);
+    updateUpload();
+    content.append(field('커스텀 곡 이름',title),field('음악 파일 (15MB 이하)',file),upload);
     track.onchange=async()=>{
       previewTrack=null;
       cycle=null;
@@ -197,20 +298,21 @@ export function battleMusicSettings(getState,chooseTrack,ui){
         const saved=await chooseTrack(track.value);
         track.value=getState().battleMusic;
         if(!saved)updateStatus('곡을 변경하지 못했어요. 다시 시도해 주세요.');
-        else if(!battleMusicTrack(getState().battle,track.value)&&Object.hasOwn(tracks,track.value))
-          updateStatus(tracks[track.value]+' · 재생 버튼으로 미리 들을 수 있어요.');
+        else if(!battleMusicTrack(getState().battle,track.value)&&(Object.hasOwn(tracks,track.value)||roomTrack(getState().battle,track.value)))
+          updateStatus(trackName(getState().battle,track.value)+' · 재생 버튼으로 미리 들을 수 있어요.');
       }finally{track.disabled=!getState().canSetBattleMusic;}
     };
     content.append(field('전투 BGM · 세션 공통',track));
   }
-  const unlocked=room.unlockedBattleMusic||[];
+  const unlocked=room.canSetBattleMusic?Object.keys(tracks):room.unlockedBattleMusic||[];
   if(unlocked.length){
     const personal=select('unlocked-battle-track',Object.entries(tracks).filter(([key])=>unlocked.includes(key)),unlocked[0]);
-    const listen=button('해금한 곡 듣기',()=>{
-      const {battle,battleMusic,unlockedBattleMusic=[]}=getState();
-      if(!unlockedBattleMusic.includes(personal.value))return;
+    const listen=button(room.canSetBattleMusic?'선택한 곡 듣기':'해금한 곡 듣기',()=>{
+      const {battle,battleMusic,canSetBattleMusic,unlockedBattleMusic=[]}=getState();
+      const available=canSetBattleMusic?Object.keys(tracks):unlockedBattleMusic;
+      if(!available.includes(personal.value))return;
       previewTrack=personal.value;
-      setCycle(unlockedBattleMusic,personal.value);
+      setCycle(available,personal.value);
       syncBattleMusic(battle,battleMusic,true);
     });
     const stop=button('감상 종료',()=>{
@@ -221,15 +323,15 @@ export function battleMusicSettings(getState,chooseTrack,ui){
     });
     const controls=el('div',undefined,{class:'row'});
     controls.append(listen,stop);
-    content.append(field('내가 해금한 BGM',personal),controls);
+    content.append(field(room.canSetBattleMusic?'전투 BGM 전체 목록':'내가 해금한 BGM',personal),controls);
   }else content.append(el('p','조우를 클리어하면 해당 BGM을 여기서 감상할 수 있어요.',{class:'notice minor'}));
   const selected=battleMusicTrack(room.battle,room.battleMusic);
-  statusField.textContent=selected?tracks[selected]:'현재 재생할 전투 BGM이 없어요.';
+  statusField.textContent=selected?trackName(room.battle,selected):'현재 재생할 전투 BGM이 없어요.';
   const play=button('전투 BGM 재생',()=>{
     const {battle,battleMusic,canSetBattleMusic,unlockedBattleMusic=[]}=getState();
     const track=battleMusicTrack(battle,battleMusic);
     if(!held||!currentTrack){
-      previewTrack=canSetBattleMusic&&!track&&Object.hasOwn(tracks,battleMusic)?battleMusic:null;
+      previewTrack=canSetBattleMusic&&!track&&(Object.hasOwn(tracks,battleMusic)||roomTrack(battle,battleMusic))?battleMusic:null;
       const first=previewTrack||track;
       setCycle(canSetBattleMusic?Object.keys(tracks):unlockedBattleMusic,first,true);
     }

@@ -1,5 +1,5 @@
 import {execFileSync} from 'node:child_process';
-import {mkdir, readFile, writeFile, copyFile, readdir} from 'node:fs/promises';
+import {mkdir, readFile, writeFile, readdir} from 'node:fs/promises';
 import * as rulesModule from '../public/rules.js';
 import * as gridModule from '../public/grid.js';
 const assets = {};
@@ -8,32 +8,30 @@ for(const name of ['guide.md','character-guide.md','example-cards.json','example
   assets['/'+path]={type:(name.endsWith('.md')?'text/markdown':'application/json')+'; charset=utf-8',
     body:await readFile('public/'+path,'utf8')};
 }
-for (const [name, type] of [['index.html','text/html'],['style.css','text/css'],['app.js','text/javascript'],['account.js','text/javascript'],['game.html','text/html'],['game.js','text/javascript'],['file-drop.js','text/javascript'],['effect-help.js','text/javascript'],['blocks.js','text/javascript'],['game.css','text/css'],['rules.js','text/javascript'],['grid.js','text/javascript'],['battle-camera.js','text/javascript'],['dialogue-text.js','text/javascript'],['battle-music.js','text/javascript']]) {
+for (const [name, type] of [['index.html','text/html'],['style.css','text/css'],['app.js','text/javascript'],['account.js','text/javascript'],['game.html','text/html'],['game.js','text/javascript'],['card-preview-layout.js','text/javascript'],['file-drop.js','text/javascript'],['effect-help.js','text/javascript'],['blocks.js','text/javascript'],['game.css','text/css'],['rules.js','text/javascript'],['grid.js','text/javascript'],['battle-camera.js','text/javascript'],['battle-judgment.js','text/javascript'],['battle-cinematic.js','text/javascript'],['battle-forecast.js','text/javascript'],['dialogue-text.js','text/javascript'],['battle-music.js','text/javascript']]) {
   if(type==='text/javascript')execFileSync(process.execPath,['--check','public/'+name],{stdio:'inherit'});
   assets['/'+name] = {type: type+'; charset=utf-8', body: await readFile('public/'+name,'utf8')};
 }
 for (const name of await readdir('public/battle-art')) {
   const art = await readFile('public/battle-art/'+name);
   if (!art.length) throw new Error('Empty battle asset: '+name);
-  assets['/battle-art/'+name] = {type:'image/png', base64:art.toString('base64')};
+  assets['/battle-art/'+name] = {type:name.endsWith('.webp')?'image/webp':'image/png', base64:art.toString('base64')};
 }
 for(const name of await readdir('public/battle-stage')){
   const art=await readFile('public/battle-stage/'+name);
   assets['/battle-stage/'+name]={type:'image/webp',base64:art.toString('base64')};
 }
-for(const name of ['census','maze','flesh','scribe']){
-  const path='battle-music/'+name+'.mp3';
+for(const name of await readdir('public/battle-music')){
+  const path='battle-music/'+name;
   const track=await readFile('public/'+path);
-  assets['/'+path]={type:'audio/mpeg',base64:track.toString('base64')};
+  assets['/'+path]={type:name.endsWith('.m4a')?'audio/mp4':'audio/mpeg',base64:track.toString('base64')};
 }
 const worker = await readFile('worker/index.js','utf8');
 execFileSync(process.execPath,['--check','public/authoring-json.js'],{stdio:'inherit'});
 assets['/authoring-json.js']={type:'text/javascript; charset=utf-8',body:await readFile('public/authoring-json.js','utf8')};
 await mkdir('dist/server', {recursive:true});
-await mkdir('dist/.openai', {recursive:true});
-await copyFile('.openai/hosting.json','dist/.openai/hosting.json');
-const game = (await readFile('worker/enemy-intel.js','utf8'))+'\n'+
-  (await readFile('worker/game.js','utf8')).replace(/^import .*;\r?\n/gm,'');
+const game = (await Promise.all(['enemy-intel.js','boss-card-blocks.js','game.js'].map(name=>
+  readFile('worker/'+name,'utf8')))).map(source=>source.replace(/^import .*;\r?\n/gm,'')).join('\n');
 const story = (await readFile('worker/last-passenger-script.md','utf8')).replace(/\r\n/g,'\n');
 const storySections=story.split(/(?=^#{1,4} )/m).filter(part=>part.trim()).map(part=>{
   const [heading,...lines]=part.trim().split('\n');

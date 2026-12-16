@@ -139,10 +139,23 @@ async function api(request, env, url) {
     return json({signedIn:true,username:account.username,characters:results});
   }
   let input = {};
+  const portraitUpload=request.method==='POST'&&url.searchParams.get('portrait')==='1'&&
+    (url.pathname==='/api/studio'||/^\/api\/rooms\/[a-f0-9]{16}\/game$/.test(url.pathname));
+  const musicUpload=request.method==='POST'&&url.searchParams.get('musicUpload')==='1'&&
+    /^\/api\/rooms\/[a-f0-9]{16}\/game$/.test(url.pathname);
   if (request.method === 'POST') {
     const origin = request.headers.get('Origin');
     if (origin && origin !== url.origin) return error('이 요청을 허용할 수 없습니다.', 403);
-    try { input = await readInput(request,(url.pathname==='/api/studio'||/^\/api\/rooms\/[a-f0-9]{16}\/game$/.test(url.pathname))&&url.searchParams.get('import')==='1'); } catch { return error('입력 형식을 확인해 주세요.'); }
+    if(musicUpload){
+      input={action:'battleMusicUpload',revision:Number(url.searchParams.get('revision')),
+        title:url.searchParams.get('title'),size:Number(url.searchParams.get('size')),musicRequest:request};
+    }else if(portraitUpload){
+      const action=url.searchParams.get('action');
+      if(!['art','dialogueEnemyArt'].includes(action))return error('업로드할 스탠딩을 확인하세요.');
+      input={action,slot:url.searchParams.get('slot'),speaker:url.searchParams.get('speaker'),
+        revision:Number(url.searchParams.get('revision')),portraitRequest:request,
+        portraitSize:url.searchParams.has('size')?Number(url.searchParams.get('size')):undefined};
+    }else try { input = await readInput(request,(url.pathname==='/api/studio'||/^\/api\/rooms\/[a-f0-9]{16}\/game$/.test(url.pathname))&&url.searchParams.get('import')==='1'); } catch { return error('입력 형식을 확인해 주세요.'); }
   }
   const accountAction=url.pathname.match(/^\/api\/account\/(register|login|logout)$/)?.[1];
   if(accountAction&&request.method==='POST')return localAccountAction(request,db,url,accountAction,input);
@@ -153,7 +166,7 @@ async function api(request, env, url) {
     if(request.method==='POST'&&['start','round','reset','intent','adjust','adjustActions','plan','unplan','reviewEdit','requestEdit'].includes(input.action))
       return error('전투 기능은 게임방에서 사용할 수 있어요.',400);
     const art=request.method==='GET'&&url.searchParams.has('art')?url.searchParams:null;
-    return gameApi(db,room,room.owner_id,request.method==='GET'?null:input,art,account.id,accountCollection(account),true);
+    return gameApi(db,room,room.owner_id,request.method==='GET'?null:input,art,account.id,accountCollection(account),true,env.BUCKET);
   }
 
   if (url.pathname === '/api/rooms' && request.method === 'POST') {
@@ -182,6 +195,8 @@ async function api(request, env, url) {
   }
   if (action === 'game' && ['GET','POST'].includes(request.method)) {
     if (!member) return error('먼저 방에 참가해 주세요.', 401);
+    if(request.method==='GET'&&url.searchParams.has('music'))
+      return gameRoomMusicResponse(db,room.code,env.BUCKET,url.searchParams.get('music'),request.headers.get('Range'));
     const art = request.method === 'GET' && url.searchParams.has('art') ? url.searchParams : null;
     let issuedToken;
     if (!art && !member.collection_id) {
@@ -195,7 +210,7 @@ async function api(request, env, url) {
     const collection=account?accountCollection(account):null;
     if(!art&&member.account_collection_id!==collection)
       await query(db,'UPDATE members SET account_collection_id = ? WHERE id = ?',collection,member.id).run();
-    const response = await gameApi(db, room, member.id, request.method === 'GET' ? null : input, art, account?.id,collection);
+    const response = await gameApi(db, room, member.id, request.method === 'GET' ? null : input, art, account?.id,collection,false,env.BUCKET);
     if (issuedToken) setCollectionCookie(response.headers, url, issuedToken);
     return response;
   }
@@ -245,7 +260,24 @@ export default {
       const route = url.pathname==='/studio'||/^\/room\/[a-f0-9]{16}\/game\/?$/.test(url.pathname) ? '/game.html' : url.pathname === '/' || /^\/room\/[a-f0-9]{16}\/?$/.test(url.pathname) ? '/index.html' : url.pathname;
       const asset = Object.hasOwn(assets, route) ? assets[route] : null;
       if (!asset) return new Response('페이지를 찾을 수 없습니다.', {status: 404, headers: baseHeaders});
-      return new Response(asset.base64 ? Uint8Array.from(atob(asset.base64), byte=>byte.charCodeAt(0)) : asset.body, {headers: {...baseHeaders, 'Content-Type': asset.type}});
+      const body=asset.base64?Uint8Array.from(atob(asset.base64),byte=>byte.charCodeAt(0)):asset.body;
+      const headers={...baseHeaders,'Content-Type':asset.type};
+      if(asset.type.startsWith('audio/')){
+        const size=body.byteLength;
+        headers['Accept-Ranges']='bytes';
+        headers['Content-Length']=String(size);
+        const requested=request.headers.get('Range');
+        if(request.method==='GET'&&requested){
+          const range=/^bytes=(\d*)-(\d*)$/.exec(requested);
+          const start=range?.[1]?Number(range[1]):range?.[2]?Math.max(0,size-Number(range[2])):size;
+          const end=range?.[1]&&range[2]?Math.min(size-1,Number(range[2])):size-1;
+          if(!range||!Number.isSafeInteger(start)||start>end)
+            return new Response(null,{status:416,headers:{...baseHeaders,'Content-Range':'bytes */'+size}});
+          return new Response(body.subarray(start,end+1),{status:206,headers:{...headers,
+            'Content-Length':String(end-start+1),'Content-Range':`bytes ${start}-${end}/${size}`}});
+        }
+      }
+      return new Response(request.method==='HEAD'?null:body,{headers});
     } catch (e) {
       console.error('Room operation failed', e);
       return error('방 서버에서 문제가 발생했습니다. 잠시 후 다시 시도해 주세요.', 500);

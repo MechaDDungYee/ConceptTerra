@@ -9,15 +9,9 @@ export function dialoguePages(message){
     if(!paragraph.trim())continue;
     const chunks=sentences ? [...sentences.segment(paragraph)].map(({segment})=>segment) :
       paragraph.match(/[^.!?。！？]+[.!?。！？]*|[.!?。！？]+/gu)||[];
-    let page='';
     for(const chunk of chunks){
       const piece=chunk.trim();
-      const next=page ? page+' '+piece : piece;
-      if(characters(next).length<=limit){
-        page=next;
-        continue;
-      }
-      if(page)pages.push(page);
+      if(!piece)continue;
       let remaining=characters(piece);
       while(remaining.length>limit){
         let breakAt=limit;
@@ -28,9 +22,8 @@ export function dialoguePages(message){
         remaining=remaining.slice(breakAt);
         while(remaining.length&&/\s/u.test(remaining[0]))remaining.shift();
       }
-      page=remaining.join('');
+      if(remaining.length)pages.push(remaining.join(''));
     }
-    if(page)pages.push(page);
   }
   return pages.length ? pages : [''];
 }

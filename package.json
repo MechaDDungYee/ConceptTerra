@@ -5,6 +5,10 @@
   "scripts": {
     "build": "node scripts/build.mjs",
     "dev": "node scripts/dev.mjs",
-    "test": "node --test scripts/*.test.mjs"
+    "test": "node --test scripts/*.test.mjs",
+    "start": "node scripts/dev.mjs --host 127.0.0.1 --data-dir .local-data"
+  },
+  "engines": {
+    "node": ">=24"
   }
 }

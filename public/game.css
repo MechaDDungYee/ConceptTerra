@@ -121,17 +121,43 @@ body:has(.battle-dummy,.dialogue-screen) > main > :is(#error,#feedback):not(:emp
 .battle-card-detail .forge-preview{clear:both;width:100%;box-shadow:none}
 .battle-card-detail .forge-face{padding:8px clamp(8px,1.5vw,12px)}
 .battle-card-detail .forge-description{padding-inline-end:3px;scrollbar-gutter:auto}
-.battle-card-fan .battle-skill{text-align:left;position:relative;isolation:isolate;display:grid;align-content:start;gap:4px;flex:0 0 auto;width:clamp(85px,13vw,137px);min-height:105px;min-width:0;padding:7px 8px;border:1px solid #869eb1;border-radius:5px;background:linear-gradient(145deg,#2b3d4c,#15202b);box-shadow:0 4px 9px #0008;cursor:pointer;transform:translateY(calc(var(--fan-bend)*3px)) rotate(calc(var(--fan-position)*4deg));transition:transform .16s}
+.battle-card-fan .battle-skill{
+  text-align:left;position:relative;isolation:isolate;display:flex;flex-direction:column;align-items:stretch;gap:4px;
+  flex:0 0 auto;width:var(--hand-card-width,clamp(96px,11vw,128px));aspect-ratio:5/8;min-width:0;padding:5px;
+  border:1px solid #869eb1;border-radius:8px;color:#e8eff3;background:linear-gradient(150deg,#253544,#121b26);
+  box-shadow:0 4px 9px #0008;cursor:pointer;transform:translateY(calc(var(--fan-bend,0)*3px)) rotate(calc(var(--fan-position,0)*4deg));
+  transition:transform .16s
+}
 .battle-card-fan .battle-skill:hover,.battle-card-fan .battle-skill[aria-pressed=true]{z-index:2;transform:translateY(-8px) rotate(0deg);border-color:#ffdb86}
 .battle-card-fan .battle-skill:focus-visible{outline:2px solid #ffdf84;outline-offset:2px}
 .battle-card-fan .battle-skill[data-kind=guard]{background:#172b33}
 .battle-card-fan .battle-skill[data-kind=overload]{background:#392920;border-color:#bc8e56}
-.compact-card-header{display:flex;justify-content:space-between;align-items:center;color:#c7d5de;font-size:.68rem}
-.compact-card-header img{height:17px;width:17px;object-fit:contain}
-.compact-card-name{color:#fff0c7;line-height:1.15;overflow-wrap:anywhere}
-.compact-card-power{color:#ffdc8a;font-size:1.2rem;line-height:1}
-.compact-card-meta{font-size:.64rem;color:#c4d3dd}
-.battle-skill .hand-art{width:100%;height:38px;object-fit:cover}
+.compact-card-header{
+  display:flex;justify-content:space-between;align-items:center;min-width:0;gap:4px;
+  color:#c7d5de;font-size:.69rem;line-height:1.15;overflow-wrap:anywhere
+}
+.compact-card-header img{height:14px;width:14px;object-fit:contain}
+.hand-art-frame{
+  position:relative;display:block;flex:1 1 0;min-width:0;min-height:2rem;
+  border:1px solid #839ba54a;border-radius:4px;overflow:hidden;
+  background:radial-gradient(ellipse at 50% 36%,#354858,#17212c 72%)
+}
+.hand-art-placeholder{background:linear-gradient(155deg,#253441,#141f2a)}
+.battle-skill .hand-art{
+  position:absolute;inset:0;display:block;width:100%;height:100%;object-fit:contain;pointer-events:none
+}
+.compact-card-tags{position:absolute;inset:auto 2px 2px;display:flex;flex-wrap:wrap;gap:2px}
+.compact-card-tags small{
+  padding:1px 3px;border-radius:2px;background:#111c27ed;color:#ffe4a8;font-size:.62rem;line-height:1.15
+}
+.compact-card-name{
+  color:#fff0c7;font-size:.83rem;line-height:1.18;overflow:hidden;overflow-wrap:anywhere;
+  display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2
+}
+.compact-card-values{display:flex;align-items:end;justify-content:space-between;gap:4px;min-width:0}
+.compact-card-power{color:#ffdc8a;font-size:.9rem;font-variant-numeric:tabular-nums;line-height:1.05;overflow-wrap:anywhere}
+.compact-card-meta{display:grid;gap:1px;font-size:.61rem;line-height:1.08;text-align:right;color:#c4d3dd;min-width:0}
+.compact-card-meta span{overflow-wrap:anywhere}
 .battle-token .action-slot,.battle-token .unit-sp{position:absolute;top:0;left:0;background:#182733;border:1px solid #83a3b8;padding:1px 3px;border-radius:3px;font-size:.66rem}
 .battle-token .unit-sp{left:auto;right:0;color:#ffdf9e}
 .battle-token .battle-unit-sprite{display:block;width:130%;height:clamp(38px,7vw,96px);max-width:none;padding:0;opacity:0}
@@ -169,17 +195,12 @@ body:has(.battle-dummy,.dialogue-screen) > main > :is(#error,#feedback):not(:emp
   .battle-topbar{gap:6px;padding:5px;flex-wrap:wrap}
   .battle-meters span{font-size:.63rem;padding:2px 4px}
   .battle-card-fan{justify-content:safe center;overflow-x:auto;padding-top:12px;gap:4px}
-  .battle-card-fan .battle-skill{flex:0 0 auto;width:clamp(65px,18vw,105px);min-height:83px;padding:5px;font-size:.75rem}
-  .compact-card-power{font-size:.95rem}
-  .compact-card-header img{width:13px;height:13px}
-  .compact-card-meta{font-size:.55rem}
   .battle-token .action-slot,.battle-token .unit-sp{font-size:.47rem}
 }
 
 @media(max-height:575px) and (min-width:741px){
   .battle-dummy .battle-board-3d{top:43%;--tile-w:clamp(22px,min(9cqw,10dvh),78px)}
-  .battle-card-fan .battle-skill{min-height:76px}
-  .battle-skill .hand-art{height:22px}
+  .battle-card-fan{--hand-card-width:clamp(76px,19dvh,104px)}
 }
 
 .effect-palette > input[type=search]{margin:0 12px;width:calc(100% - 24px)}
@@ -295,12 +316,22 @@ body:has(.battle-dummy,.dialogue-screen) > main > :is(#error,#feedback):not(:emp
 }
 
 /* Event stacks and typed sockets for the card and passive editors. */
-.block-workspace{grid-column:1/-1;display:grid;grid-template-columns:minmax(120px,170px) minmax(0,1fr);min-width:0;border:1px solid #485a50;border-radius:12px;overflow:hidden;background:#111b18;color:#eaf4eb}
-.block-toolbox{background:#17251f;padding:9px;min-width:0;border-right:1px solid #485a50}
-.block-categories{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px;margin-bottom:9px}
+.block-workspace{
+  grid-column:1/-1;display:grid;grid-template-columns:minmax(120px,170px) minmax(0,1fr);
+  grid-template-areas:"status status" "tools canvas";
+  min-width:0;border:1px solid #485a50;border-radius:12px;
+  /* Clip rounded corners without making the workspace a scroll container. */
+  overflow:clip;background:#111b18;color:#eaf4eb
+}
+.block-toolbox{
+  grid-area:tools;position:sticky;top:max(8px,env(safe-area-inset-top));z-index:2;align-self:start;
+  display:flex;flex-direction:column;max-height:calc(100dvh - max(8px,env(safe-area-inset-top)) - 8px);
+  background:#17251f;padding:9px;min-width:0;border-right:1px solid #485a50
+}
+.block-categories{display:grid;flex:none;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px;margin-bottom:9px}
 .block-workspace .block-categories button{width:100%;padding:5px;color:#c7ddcf;font-size:.8rem}
 .block-workspace .block-categories button[aria-pressed=true]{background:#c7e991;color:#14251b;border-color:#c7e991}
-.block-toolbody{display:grid;align-content:start;gap:6px;max-height:415px;overflow:auto}
+.block-toolbody{display:grid;align-content:start;gap:6px;min-height:0;max-height:415px;overflow:auto}
 .block-workspace .block-tool{display:block;width:100%;text-align:left;padding:7px;border-radius:7px;font-size:.82rem;color:#edf7f3;cursor:grab;white-space:normal;overflow-wrap:anywhere}
 .block-workspace .block-tool:active,.block-grip:active{cursor:grabbing}
 .block-tool-event{background:#765019;border-color:#d3a34d}
@@ -332,11 +363,8 @@ body:has(.battle-dummy,.dialogue-screen) > main > :is(#error,#feedback):not(:emp
 .block-branch-label{color:#ffdcac;font-size:.78rem;font-weight:700;padding:1px 5px}
 .block-empty{padding:11px 7px;text-align:center;border:1px dashed #5e7766;border-radius:8px;color:#adcbba;background:#15231bbf;font-size:.78rem}
 .block-workspace .block-status{grid-column:1/-1;min-height:1.5em;padding:5px 9px;font-size:.74rem;color:#b5cebc;border-top:1px solid #405748}
-.block-workspace{grid-template-areas:"status status" "tools canvas"}
-.block-toolbox{grid-area:tools}
 .block-canvas{grid-area:canvas}
 .block-workspace .block-status{grid-area:status}
-@media(max-width:540px){.block-workspace{grid-template-areas:"tools" "status" "canvas"}}
 .block-value-socket{display:flex;flex-wrap:wrap;align-items:center;gap:5px;font-size:.75rem;color:#d2e9dc}
 .block-reporter,.block-test{display:flex;flex-wrap:wrap;align-items:center;gap:4px;min-width:0;max-width:100%;padding:4px;border-radius:9px;background:#1b422c;border:1px solid #579665;color:#def5e3}
 .block-test{background:#3d3158;border-color:#9d80c7;color:#f2e4ff}
@@ -349,10 +377,10 @@ body:has(.battle-dummy,.dialogue-screen) > main > :is(#error,#feedback):not(:emp
 .block-piece .effect-tile.has-block-value label:has(input[name=amount]){display:none}
 .hit-workspace summary{cursor:pointer;color:#bcdbc9;font-size:.85rem;padding:6px}
 @media(max-width:540px){
-  .block-workspace{grid-template-columns:minmax(0,1fr)}
+  .block-workspace{display:block}
   .block-toolbox{border-right:0;border-bottom:1px solid #485a50}
   .block-categories{grid-template-columns:repeat(4,minmax(0,1fr))}
-  .block-toolbody{max-height:165px;min-height:36px}
+  .block-toolbody{max-height:min(165px,26dvh)}
   .block-canvas{padding:8px}
   .block-if>.block-stack,.block-repeat>.block-stack{margin-left:4px}
 }
@@ -631,8 +659,6 @@ body:has(.battle-dummy,.dialogue-screen) > main > :is(#error,#feedback):not(:emp
   border:1px solid var(--zone-ink);border-radius:999px;background:#101824;color:#fff;font-size:.75rem;font-variant-numeric:tabular-nums
 }
 .battle-hand-item[hidden],.battle-hand > [hidden]{display:none}
-.battle-hand-readonly{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:4px;max-height:15dvh;overflow:auto;font-size:.75rem}
-.battle-hand-readonly button{font-size:inherit;padding:4px 6px}
 .battle-pile-modal{width:min(680px,92vw)}
 .battle-pile-list{clear:both;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(120px,100%),1fr));gap:8px}
 .battle-pile-list .notice{grid-column:1/-1}
@@ -741,24 +767,10 @@ body:has(.battle-dummy,.dialogue-screen) > main > :is(#error,#feedback):not(:emp
     scroll-snap-type:x proximity;overscroll-behavior-inline:contain;touch-action:pan-x
   }
   .battle-hand-item{align-content:start;align-items:stretch;gap:2px;scroll-snap-align:start}
-  .battle-card-fan .battle-skill,.battle-card-fan .battle-skill:is(:hover,[aria-pressed=true]){
-    display:flex;flex-direction:column;width:clamp(97px,28vw,110px);height:103px;min-height:0;padding:5px;transform:none;
-    font-size:.78rem;gap:2px;overflow:hidden
-  }
+  .battle-card-fan{--hand-card-width:clamp(84px,24vw,105px)}
+  .battle-card-fan .battle-skill,.battle-card-fan .battle-skill:is(:hover,[aria-pressed=true]){transform:none;gap:3px;padding:4px}
   .battle-skill:is([aria-pressed=true],:focus-visible){box-shadow:inset 0 0 0 1px #ffdc88}
-  .battle-skill .hand-art{display:none}
-  .compact-card-name{flex:none;display:-webkit-box;overflow:hidden;-webkit-box-orient:vertical;-webkit-line-clamp:2}
-  .compact-card-header,.compact-card-meta,.battle-skill small{font-size:.66rem}
-  .compact-card-power{font-size:.96rem}
-  .battle-hand-item:has(.battle-hand-detail) .compact-card-meta{padding-right:39px}
-  .compact-card-meta{line-height:1.12}
-  .compact-range-label,.compact-card-separator{display:none}
-  .compact-card-stance{display:block;white-space:nowrap}
-  .battle-hand-detail{
-    position:absolute;right:0;bottom:0;min-width:44px;min-height:44px;padding:0 2px;
-    background:#121e2b;border:1px solid #647d91;border-radius:6px 0 5px 0;font-size:.72rem
-  }
-  .battle-hand-readonly button{min-height:44px}
+  .battle-hand-detail{min-height:30px;padding:2px 5px;font-size:.72rem}
   .battle-turn-status{font-size:.79rem;padding:4px 7px;line-height:1.25;overflow-wrap:anywhere}
   .battle-selection{position:relative;z-index:5;min-height:44px;gap:3px 5px;font-size:.76rem}
   .battle-selection:not(:empty){padding:0 4px}
@@ -829,13 +841,13 @@ body:has(.battle-dummy,.dialogue-screen) > main > :is(#error,#feedback):not(:emp
   .battle-zone-count{top:-4px;right:-4px;min-width:17px;height:17px;font-size:.65rem}
   .battle-hand legend{font-size:.73rem}
   .battle-card-fan{justify-content:safe start;margin-inline:0;gap:4px;padding-block:2px}
-  .battle-card-fan .battle-skill,.battle-card-fan .battle-skill:is(:hover,[aria-pressed=true]){
-    width:88px;height:84px;padding:3px;gap:1px;font-size:.72rem
-  }
-  .compact-card-header img{width:12px;height:12px}
-  .compact-card-name{-webkit-line-clamp:1}
-  .compact-card-power{font-size:.85rem}
-  .battle-hand-detail{padding:0 3px;width:44px;font-size:.65rem}
+  .battle-card-fan{--hand-card-width:clamp(72px,21dvh,95px)}
+  .battle-card-fan .battle-skill,.battle-card-fan .battle-skill:is(:hover,[aria-pressed=true]){padding:3px;gap:2px}
+  .compact-card-header img{width:11px;height:11px}
+  .compact-card-name{-webkit-line-clamp:1;font-size:.72rem}
+  .compact-card-power{font-size:.77rem}
+  .compact-card-meta{font-size:.58rem}
+  .battle-hand-detail{min-height:25px;font-size:.67rem}
 }
 
 .card-target-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,14rem),1fr));gap:12px}
@@ -1107,4 +1119,3 @@ body:has(.battle-dummy,.dialogue-screen) > main > :is(#error,#feedback):not(:emp
   display:block;width:clamp(32px,6vw,70px);height:clamp(24px,7dvh,60px);
   margin-inline:auto;object-fit:contain
 }
-.battle-skill .hand-art[data-card-gif-id]{display:block}

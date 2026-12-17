@@ -4250,6 +4250,34 @@ function mobileBattleDisclosure(text,content){
 }
 let instantMoveDraft;
 let discardDraft;
+function fillBattleHandCard(control,card,unit){
+  const art=card.image||state.profile.cards.find(entry=>entry.id===card.id)?.image;
+  const heading=el('span',card.concept?'개념 카드':card.role?roles[card.role]:'기본 행동',{class:'compact-card-header'});
+  if(card.role)heading.append(el('img',undefined,{src:battleIcon(card),alt:''}));
+  const frame=el('span',undefined,{class:'hand-art-frame'});
+  if(art)frame.append(cardArtImage(art,{className:'hand-art',cardId:card.id}));
+  else frame.classList.add('hand-art-placeholder');
+  const tags=el('span',undefined,{class:'compact-card-tags'});
+  if(card.requiredState&&card.requiredState!=='any')tags.append(el('small',cardStates[card.requiredState]));
+  if(card.concept||card.role==='overload')tags.append(el('small','정신력 '+effectiveCardCost(unit,card,state.battle.round)));
+  if(unit.cardMarks?.[card.id])tags.append(el('small','피해 표식 '+unit.cardMarks[card.id]));
+  if(tags.childElementCount)frame.append(tags);
+  const name=el('strong',card.name,{class:'compact-card-name',title:card.name});
+  control.append(heading,frame,name);
+  if(!card.power)return;
+  const stance=({counter:'자동 반격',evade:'자동 회피',defense:'효과 발동'})[card.role]||
+    (card.role==='guard'&&!card.clash?'자동 엄호':card.clash&&card.role!=='assist'?'합 가능':'합 불가');
+  const values=el('span',undefined,{class:'compact-card-values'});
+  if(card.role!=='defense'){
+    const hits=cardHitPowers(card);
+    values.append(el('strong',hits.length>1?hits.length+'타':card.power,{class:'compact-card-power'}));
+  }
+  const meta=el('span',undefined,{class:'compact-card-meta'});
+  meta.append(el('span','사거리 '+gridCardRangeLabel(card)),el('span',stance,{class:'compact-card-stance'}));
+  values.append(meta);
+  control.append(values);
+}
+
 function renderBattleDiscard(b,unit,dock,footer,controls,status){
   const {minimum}=b.discardPhase;
   const key=JSON.stringify([b.id,b.round,unit.id,unit.hand.map(card=>card.id)]);
@@ -4276,9 +4304,7 @@ function renderBattleDiscard(b,unit,dock,footer,controls,status){
     choose.dataset.kind=card.role;
     choose.dataset.card=card.id;
     choose.setAttribute('aria-pressed',String(selected.has(index)));
-    choose.append(el('span',roles[card.role],{class:'compact-card-header'}),
-      el('strong',card.name,{class:'compact-card-name'}),el('strong',card.power,{class:'compact-card-power'}));
-    if(cardGifPath(card.image))choose.prepend(cardArtImage(card.image,{className:'hand-art',cardId:card.id}));
+    fillBattleHandCard(choose,card,unit);
     const detail=button('상세',()=>openBattleCard(card,unit));
     detail.className='battle-hand-detail';
     detail.setAttribute('aria-label',card.name+' 상세');
@@ -4613,16 +4639,22 @@ function battlePanel(){
   board.append(dock);
   const bindHandView=self&&addBattleCardZones(board,footer,b,self);
   if(self&&!active&&!discardPhase?.canConfirm){
-    const readOnly=el('section',undefined,{class:'battle-hand-readonly','aria-live':'polite'});
+    const readOnly=el('fieldset',undefined,{class:'battle-hand battle-hand-readonly'});
+    const legend=el('legend',undefined,{'aria-live':'polite'});
+    const row=el('div',undefined,{class:'battle-card-fan'});
+    readOnly.append(legend,row);
     dock.insertBefore(readOnly,footer);
     bindHandView(aux=>{
       const cards=aux?self.auxHand||[]:self.hand;
-      readOnly.replaceChildren(el('strong',(aux?'보조 패 ':'손패 ')+cards.length+'장'));
-      for(const card of cards){
-        const detail=button(card.name,()=>openBattleCard(card,self));
-        if(cardGifPath(card.image))detail.prepend(cardArtImage(card.image,{className:'battle-gif-thumb',cardId:card.id}));
-        readOnly.append(detail);
-      }
+      legend.textContent=(aux?'보조 패 ':'손패 ')+cards.length+'장';
+      row.replaceChildren(...cards.map(card=>{
+        const detail=button('',()=>openBattleCard(card,self));
+        detail.className='battle-skill';
+        detail.dataset.kind=card.role;
+        detail.dataset.card=card.id;
+        fillBattleHandCard(detail,card,self);
+        return detail;
+      }));
     });
   }
   const lastRound=b.log.findLastIndex(line=>/^라운드 \d+ 처리$/.test(line));
@@ -4836,7 +4868,6 @@ function battlePanel(){
         event.dataTransfer.setData('application/x-conceptterra-action',card.id);
         event.dataTransfer.effectAllowed='link';
       };
-      const art=card.image||state.profile.cards.find(entry=>entry.id===card.id)?.image;
       if(editable&&card.id)bindTouchCardDrag(label,card.name,selectForDrag);
       label.onclick=event=>{
         if(event.detail&&lastTouchCard===label){lastTouchCard=null;return;}
@@ -4846,25 +4877,7 @@ function battlePanel(){
 
         refresh();
       };
-      const head=el('span',card.concept?'개념 카드':card.role?roles[card.role]:'기본 행동',{class:'compact-card-header'});
-      if(card.role)head.append(el('img',undefined,{src:battleIcon(card),alt:''}));
-      label.append(head);
-      if(card.requiredState&&card.requiredState!=='any')label.append(el('small',cardStates[card.requiredState]));
-      if(card.concept||card.role==='overload')label.append(el('small','정신력 '+effectiveCardCost(self,card,b.round)));
-      if(art)label.append(cardArtImage(art,{className:'hand-art',cardId:card.id}));
-      label.append(el('strong',card.name,{class:'compact-card-name'}));
-      if(self.cardMarks?.[card.id])label.append(el('small','피해 표식 '+self.cardMarks[card.id],{class:'tag'}));
-      if(card.power){
-        const range=gridCardRangeLabel(card);
-        const stance=card.role==='guard'?(card.clash?'합 가능':'자동 엄호'):card.role==='counter'?'자동 반격':card.role==='evade'?'자동 회피':card.role==='defense'?'효과 발동':
-          card.clash&&card.role!=='assist'?'합 가능':'합 불가';
-        const meta=el('span',undefined,{class:'compact-card-meta'});
-        meta.append(el('span','사거리 ',{class:'compact-range-label'}),document.createTextNode(range),
-          el('span',undefined,{class:'compact-card-stance'}));
-        meta.lastChild.append(el('span',' · ',{class:'compact-card-separator','aria-hidden':'true'}),document.createTextNode(stance));
-        if(card.role!=='defense')label.append(el('strong',cardHitPowers(card).length>1?cardHitPowers(card).length+'타':card.power,{class:'compact-card-power'}));
-        label.append(meta);
-      }
+      fillBattleHandCard(label,card,self);
       const direction=index-(selection.length-1)/2;
       label.style.setProperty('--fan-position',String(Math.max(-3,Math.min(3,direction))));
       label.style.setProperty('--fan-bend',String(Math.min(3,Math.abs(direction))));

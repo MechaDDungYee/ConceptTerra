@@ -1,4 +1,6 @@
+import {assetPath, isRemoteMedia, serverPath} from './site-paths.js';
 import {battleMusicTracks as tracks,battleMusicForEncounter,encounterMusicPriority,roomMusicPriority} from './rules.js';
+const musicSource='https://raw.githubusercontent.com/MechaDDungYee/ConceptTerra/69a631b64d5854ee18cfe71f3dd9233def649a28/';
 const storageKey='conceptterra.battleMusic';
 const musicSettings={volume:35,muted:false,repeat:'one',shuffle:false,rate:1};
 try{
@@ -54,7 +56,10 @@ function syncCueAudio(battle,selection,playRequested){
     for(const cue of layers){
       let entry=cueAudio.get(cue.id);
       if(!entry){
-        const sound=new Audio(cue.url);
+        const sound=new Audio();
+        const source=serverPath(cue.url);
+        if(isRemoteMedia(source))sound.crossOrigin='use-credentials';
+        sound.src=source;
         entry={audio:sound,active:false};
         cueAudio.set(cue.id,entry);
         sound.loop=cue.end!=='trackEnd';
@@ -180,9 +185,11 @@ export function syncBattleMusic(battle,selection,playRequested=false){
   if(track!==currentTrack){
     currentTrack=track;
     currentPlayback=null;
-    const roomSource=roomTrack(battle,track)?.url;
-    const extension=['census','maze','flesh','scribe'].includes(track)?'mp3':'m4a';
-    audio.src=roomSource||'/battle-music/'+track+'.'+extension;
+    const roomSource=serverPath(roomTrack(battle,track)?.url || '');
+    if(isRemoteMedia(roomSource))audio.crossOrigin='use-credentials';
+    else audio.removeAttribute('crossorigin');
+    audio.src=roomSource||(['census','maze','flesh','scribe'].includes(track)?assetPath('/battle-music/'+track+'.mp3'):
+      musicSource+encodeURIComponent('잡다한 것들')+'/'+encodeURIComponent(tracks[track]+'.m4a'));
     playRequested=true;
     updateStatus(trackName(battle,track));
   }

@@ -1,3 +1,4 @@
+import {isStudio, serverFetch, studioPath} from './site-paths.js';
 function element(tag,text,className){
   const node=document.createElement(tag);
   if(text)node.textContent=text;
@@ -6,7 +7,7 @@ function element(tag,text,className){
 }
 
 async function authenticate(action,body){
-  const response=await fetch('/api/account/'+action,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+  const response=await serverFetch('/api/account/'+action,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
   const result=await response.json();
   if(!response.ok)throw new Error(result.error||'계정 요청을 처리할 수 없어요.');
   location.reload();
@@ -57,7 +58,7 @@ export function accountPanel({locked=false,selected,save,select,edit,remove,clon
     button.onclick=run;
     return button;
   };
-  fetch('/api/account/characters').then(async response=>{
+  serverFetch('/api/account/characters').then(async response=>{
     if(!response.ok)throw new Error();
     const {signedIn,username,characters}=await response.json();
     content.replaceChildren();
@@ -68,9 +69,9 @@ export function accountPanel({locked=false,selected,save,select,edit,remove,clon
       return;
     }
     const links=element('div',null,'account-character-actions');
-    if(location.pathname!=='/studio'){
+    if(!isStudio){
       const studio=element('a','개인 제작실','home');
-      studio.href='/studio';
+      studio.href=studioPath;
       links.append(studio);
     }
     const logout=element('button','로그아웃');

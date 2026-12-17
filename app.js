@@ -1,13 +1,13 @@
+import {homePath, parseRoomInput, roomCode as code, roomPath, serverFetch} from './site-paths.js';
 import {accountPanel} from './account.js';
 
 const root = document.querySelector('#app');
-const code = location.pathname.match(/^\/room\/([a-f0-9]{16})\/?$/)?.[1];
 const endpoint = '/api/rooms' + (code ? '/' + code : '');
 const names = ['GM', '플레이어 1', '플레이어 2', '플레이어 3', '플레이어 4'];
 let current, polling, pending = false;
 
 async function api(path, body) {
-  const response = await fetch(path, body === undefined ? {} : {
+  const response = await serverFetch(path, body === undefined ? {} : {
     method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(body)
   });
   const data = await response.json().catch(() => ({}));
@@ -33,12 +33,12 @@ function showLobby() {
   root.append(accountPanel());
   connectForm(root.querySelector('#create'), async input => {
     const room = await api('/api/rooms', input);
-    location.assign('/room/' + room.code);
+    location.assign(roomPath(room.code));
   });
   connectForm(root.querySelector('#find'), ({code: value}) => {
-    const match = value.trim().match(/^(?:https?:\/\/[^/]+\/room\/)?([a-f0-9]{16})\/?$/i);
-    if (!match) throw new Error('초대 링크 또는 16자리 방 코드를 입력해 주세요.');
-    location.assign('/room/' + match[1].toLowerCase());
+    const room = parseRoomInput(value);
+    if (!room) throw new Error('초대 링크 또는 16자리 방 코드를 입력해 주세요.');
+    location.assign(roomPath(room));
   });
 }
 
@@ -110,13 +110,13 @@ function showRoom(room) {
   root.querySelector('#exit').onclick = async () => {
     try {
       if (!owner) await api(endpoint + '/leave', {});
-      location.assign('/');
+      location.assign(homePath);
     } catch (e) { root.querySelector('#room-error').textContent = e.message; }
   };
-  root.querySelector('#game').href = '/room/' + room.code + '/game';
+  root.querySelector('#game').href = roomPath(room.code, true);
   root.querySelector('#invite').onclick = async () => {
     const status = root.querySelector('#invite-status');
-    const link = new URL('/room/' + room.code, location.origin).href;
+    const link = new URL(roomPath(room.code), location.origin).href;
     try { await navigator.clipboard.writeText(link); status.textContent = '초대 링크를 복사했습니다.'; }
     catch {
       const field = make('input');

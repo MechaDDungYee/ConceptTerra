@@ -1,3 +1,4 @@
+import {assetPath, homePath, isRemoteMedia, isStudio as studio, roomCode as code, roomPath, serverFetch, serverPath} from './site-paths.js';
 import {cardArtImage,cardGifMode,cardGifModes,isCardGifFile,playCardGif,setCardGifMode,validateCardGif} from './card-gif.js';
 import {cardGifPath,maxCardGifBytes} from './rules.js';
 import {forecastAction,forecastWin,forecastScrollPosition} from './battle-forecast.js';
@@ -33,9 +34,8 @@ import {battleVisualLimits,displacementOrigins,stackClassification} from './rule
 import {projectBattleCard,spendBattleCardChanges,gridCanAimTile,gridSize,gridValid,gridTileGroups,gridPoint,gridPaths,gridTravelCost,gridLineOfSight,gridCardInRange,gridCardHasReach,gridCardRangeLabel,gridTargetLimit,gridSplashTargets,gridShapeAt,rangeShapes,maxRangeX,maxRangeY,customRangeRadius,maxRangeRadius,gridRangeAt,collapseTargets,gridRandomTarget} from './grid.js';
 import {statNames,statCheckValue,stackClasses,combatScanConditions,damageMemoryModes,maxDamageMemoryName,instantMoveModes,instantMoveDirections,instantMoveOffsets,instantMoveAnchors,instantMoveOrders,instantMoveStackTests,instantMoveStackMetrics,maxStandingImageBytes,keywordOwnedZones,keywordScanModes,stackScanScopes,maxConceptTools,stackGainLimits,stackGainLimitMax,durationPolicies,durationPolicyKinds,maxDurationCap,shieldGrantEffects,shieldStackModes,locationTagGroups,characterCombatStats,lifeStealDamageTypes,lifeStealVictims,lifeStealHealers,lifeStealDamageResources,lifeStealBases,lifeStealShieldModes,lifeStealRecoveryResources,shieldConversionOutputs,damageConversionFormulaModes,damageConversionUnits,stackRatioBases,stackRatioEffects,conceptStacks,basicStacks,planningTimings,cardZoneTimings,zoneCardFilters,zoneOwnerFilters,legacyCriticalStackEffects,heldStackEffectKinds,hitTargetModes,legacyHitEvents,maxStackNameLength,effectStackNames,effectCardReferences,replacementConditions,maxPassives,maxPassiveEffects,passiveRoundTimings,baseActions,maxActions,statuses,effects,newEffects,effectSettings,temptationLimit,temptationStrain,mentalCrisisThreshold,awakeningPower,crisisRecovery,signedEffects,percentageDefaults,ratioEffects,effectRatioBases,configurableRatioEffects,maxStatusRounds,healthBases,healthRatioEffects,maxDeferralRounds,applyPowerRatio,effectRecipients,diceConditions,diceConditionTimings,maxDiceTotal,effectConditions,flagConditions,maxStatusStacks,maxStackPotency,stackPotency,maxCollectiveStackConsume,stackGrantEffects,stackConsumeAmounts,stackConsumeScopes,stackConsumePriorities,taggedEffects,unnumberedEffects,discardCosts,resourceCosts,resourceScales,teamEffects,copyEffects,stagedPowerEffects,stagedPowerTimings,amplifyHitTargets,effectLimitPeriods,maxEffectActivations,timings,maxCardHits,hitEffectTimings,cardHitPowers,maxOverloadCost,defaultOverloadCost,roles,cardStates,crisisRounds,crisisVows,crisisVowRules,artForms,artPoses,artPoseLabel,cardUsable,deckSize,deckCopyLimit,cardFileFormat,passiveFileFormat,stackFileFormat,characterFileFormat,maxCardFileBytes,mentalPower,parsePower} from './rules.js';
 const panel=document.querySelector('#panel'), errors=document.querySelector('#error'), feedback=document.querySelector('#feedback');
-const studio=location.pathname==='/studio';
-const code=location.pathname.split('/')[2], endpoint=studio?'/api/studio':'/api/rooms/'+code+'/game';
-document.querySelector('#back').href=studio?'/':'/room/'+code;
+const endpoint=studio?'/api/studio':'/api/rooms/'+code+'/game';
+document.querySelector('#back').href=studio?homePath:roomPath(code);
 if(studio){
   document.querySelector('#back').textContent='← 로비로';
   document.querySelector('[data-tab="battle"]').remove();
@@ -57,6 +57,7 @@ let displayedBattleTurn;
 function el(tag,value,attrs={}){
   const node=document.createElement(tag);
   if(value!==undefined)node.textContent=value;
+  if(tag==='img'&&isRemoteMedia(attrs.src))node.crossOrigin='use-credentials';
   for(const [k,v] of Object.entries(attrs)){if(v!==undefined&&v!==false)node.setAttribute(k,v===true?'':v);}
   return node;
 }
@@ -103,7 +104,7 @@ async function request(body){
     const {portraitFile,...fields}=body;
     if(portraitFile.size>maxStandingImageBytes)throw new Error('스탠딩 이미지는 파일당 50MB까지 올릴 수 있어요.');
     const params=new URLSearchParams({portrait:'1',size:String(portraitFile.size),...fields});
-    const response=await fetch(endpoint+'?'+params,{method:'POST',body:portraitFile});
+    const response=await serverFetch(endpoint+'?'+params,{method:'POST',body:portraitFile});
     const data=await response.json().catch(()=>null);
     if(response.ok&&!data)throw new Error('서버에서 저장 결과를 확인할 수 없어요.');
     if(!response.ok)throw Object.assign(new Error(data?.error||'스탠딩 업로드에 실패했어요.'),{status:response.status});
@@ -113,14 +114,14 @@ async function request(body){
     const {musicFile,...fields}=body;
     if(musicFile.size>maxRoomMusicBytes)throw new Error('음악 파일은 15MB 이하로 올려 주세요.');
     const params=new URLSearchParams({musicUpload:'1',size:String(musicFile.size),...fields});
-    const response=await fetch(endpoint+'?'+params,{method:'POST',body:musicFile});
+    const response=await serverFetch(endpoint+'?'+params,{method:'POST',body:musicFile});
     const data=await response.json().catch(()=>null);
     if(!response.ok||!data)throw Object.assign(new Error(data?.error||'음악 파일을 저장하지 못했어요.'),{status:response.status});
     return data;
   }
   const large=['art','dialogueEnemyArt','cardImport','stackImport','passiveImport','conceptToolImport','characterImport','importSave'].includes(body?.action)||
     (body?.action==='start'&&body.mode==='custom'&&body.visuals);
-  const r=await fetch(endpoint+(large?'?import=1':''),body===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+  const r=await serverFetch(endpoint+(large?'?import=1':''),body===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
   const data=await r.json().catch(()=>null);
   if(r.ok&&!data)throw new Error('서버 응답을 확인할 수 없어요.');
   if(!r.ok)throw Object.assign(new Error(data?.error||'세션 연결을 확인하세요.'),{status:r.status,importDiagnostics:data?.importDiagnostics});
@@ -653,7 +654,7 @@ function characterConceptTools(profile){
 }
 let artForm='normal',artPose='idle';
 function artUrl(unitId,slot,version){
-  return endpoint+'?'+new URLSearchParams({unit:unitId,art:slot,v:String(version||0)});
+  return serverPath(endpoint+'?'+new URLSearchParams({unit:unitId,art:slot,v:String(version||0)}));
 }
 function characterArt(){
   const locked=state.battle?.phase==='planning'&&state.battle.units.some(unit=>unit.id===state.me);
@@ -688,7 +689,9 @@ function characterArt(){
         preview.replaceChildren(note('일러스트 원본을 불러오지 못했어요. 파일을 다시 등록해 주세요.'));
       };
       preview.replaceChildren(image);
-      image.src=artUrl(state.me,slot,profile.artVersion);
+      const source=artUrl(state.me,slot,profile.artVersion);
+      if(isRemoteMedia(source))image.crossOrigin='use-credentials';
+      image.src=source;
     }else preview.replaceChildren(note('일러스트를 등록하면 여기에 표시돼요.'));
     remove.disabled=locked||!present;
     save.disabled=locked||!file.files.length;
@@ -2793,7 +2796,7 @@ async function uploadCardImage(file){
   if(file.size>maxCardGifBytes)throw new Error('GIF는 100MB 이하로 올려 주세요.');
   if(uploadedCardGifs.has(file))return uploadedCardGifs.get(file);
   await validateCardGif(file);
-  const response=await fetch(endpoint+'?'+new URLSearchParams({cardGif:'1',size:String(file.size)}),{method:'POST',body:file});
+  const response=await serverFetch(endpoint+'?'+new URLSearchParams({cardGif:'1',size:String(file.size)}),{method:'POST',body:file});
   const data=await response.json().catch(()=>null);
   if(!response.ok||!cardGifPath(data?.image))throw new Error(data?.error||'GIF를 저장하지 못했어요.');
   uploadedCardGifs.set(file,data.image);
@@ -3608,7 +3611,7 @@ function boardArrow(overlay,from,to,tone){
 }
 const battleSprites = {'이루어질':'00','이루어져':'01','이루어라':'02','이루소서':'03','이루어도':'05','이루게나':'06','이루도록':'07','이루려나':'08','이루겠네':'09'};
 function battleIcon(card){
-  return '/battle-art/hit-'+(['guard','defense'].includes(card.role)?'shield':'sword')+'.png';
+  return assetPath('/battle-art/hit-'+(['guard','defense'].includes(card.role)?'shield':'sword')+'.png');
 }
 function formatPowerRange([min,max]){
   return min===max?String(min):min+'~'+max;
@@ -3819,7 +3822,7 @@ function openBattleCard(card,unit){
 }
 const darkHaloName='어두운 곳에서 더욱 빛나는';
 const darkHaloPoses=new Set(['ready','attack','hurt','guard','down','clash','shift']);
-const darkHaloPoseArt=pose=>'/battle-art/dark-halo-'+pose+'.webp';
+const darkHaloPoseArt=pose=>assetPath('/battle-art/dark-halo-'+pose+'.webp');
 let darkHaloPreloaded=false;
 function preloadDarkHaloArt(){
   if(darkHaloPreloaded)return;
@@ -3837,8 +3840,8 @@ function battleArt(unit,pose,form=unit.collapsed?'concept':unit.zero==='crisis'?
   const slot=[form+'.'+pose,...fallback,form+'.idle','normal.idle'].find(key=>unit.artSlots?.includes(key));
   const sprite=Object.hasOwn(battleSprites,unit.name)?battleSprites[unit.name]:null;
   if(slot)return artUrl(unit.id,slot,unit.artVersion);
-  if(unit.name===darkHaloName)return darkHaloPoses.has(pose)?darkHaloPoseArt(pose):'/battle-art/dark-halo-standing.png?v=2';
-  return sprite?'/battle-art/unit-'+sprite+'.png':null;
+  if(unit.name===darkHaloName)return darkHaloPoses.has(pose)?darkHaloPoseArt(pose):assetPath('/battle-art/dark-halo-standing.png?v=2');
+  return sprite?assetPath('/battle-art/unit-'+sprite+'.png'):null;
 }
 const battleStageArt={
   stop01:'alley',commute01:'office',guest01:'dining',railguard01:'rail',applause01:'theatre',
@@ -3859,7 +3862,7 @@ function battleGrid(b,self,openKeyword){
   const theme=battleStageArt[b.encounter?.id]||'train';
   for(const [kind,control,variable] of [['background',field,'--battle-backdrop'],['tile',frame,'--battle-tile']]){
     const asset=kind==='background'&&battleHdStages.has(theme)?theme+'-battle-hd':theme+'-'+kind;
-    const url=b.visuals?.includes(kind)?artUrl('board','battle.'+kind,b.id):'/battle-stage/'+asset+'.webp';
+    const url=b.visuals?.includes(kind)?artUrl('board','battle.'+kind,b.id):assetPath('/battle-stage/'+asset+'.webp');
     control.style.setProperty(variable,'url('+JSON.stringify(url)+')');
   }
   const world=el('div',undefined,{class:'battle-world'});
@@ -3898,13 +3901,13 @@ function battleGrid(b,self,openKeyword){
       const title=unit.enemy?'적':unit.id===self?.id?'나':unit.bot?'봇':'아군';
       const token=el('span',undefined,{class:'battle-token'+(unit.enemy?' enemy':'')+(unit.id===self?.id?' self':'')});
       const art=battleArt(unit,unit.ready?'ready':unit.pose||'idle');
-      const builtInDarkHalo=art?.startsWith('/battle-art/dark-halo-');
+      const builtInDarkHalo=art?.includes('/battle-art/dark-halo-');
       const actor={pos:i,token,enemy:unit.enemy,nativeFacing:builtInDarkHalo||unit.enemy?-1:1};
       if(builtInDarkHalo)preloadDarkHaloArt();
       actors.set(unit.id,actor);
       if(art){
         const box=el('span',undefined,{class:'battle-unit-sprite'+(builtInDarkHalo?' dark-halo-sprite':''),'aria-hidden':'true'});
-        const sprite=el('img',undefined,{src:art,alt:'',class:'battle-sprite'+(art.startsWith('/battle-art/unit-')?' pixel-sprite':''),
+        const sprite=el('img',undefined,{src:art,alt:'',class:'battle-sprite'+(art.includes('/battle-art/unit-')?' pixel-sprite':''),
           draggable:'false',decoding:'async'});
         sprite.onerror=()=>{
           if(token.classList.contains('battle-cinematic-token'))return;
@@ -4471,7 +4474,7 @@ function battlePanel(){
   for(const entry of fieldView.nodes)bindIntentPreview(entry);
   const nav=el('nav',undefined,{class:'battle-session-nav','aria-label':'전투 중 세션 메뉴'});
   const navItems=el('div',undefined,{id:'battle-session-links',class:'battle-session-links'});
-  navItems.append(el('a','← 방으로',{href:'/room/'+code}));
+  navItems.append(el('a','← 방으로',{href:roomPath(code)}));
   for(const [key,label] of [['character','캐릭터'],['cards','카드 · 덱'],['dialogue','대화창 열기']]){
     navItems.append(button(label,()=>document.querySelector('#tabs [data-tab="'+key+'"]').click()));
   }
@@ -6127,7 +6130,7 @@ function dialoguePanel({preserveStory=false,preserveChecks=false}={}){
     const menu=el('details',undefined,{class:'dialogue-menu'});
     const menuItems=el('div',undefined,{class:'stack dialogue-menu-items'});
     const navigation=el('nav',undefined,{class:'row','aria-label':'세션 이동'});
-    navigation.append(el('a','방으로',{href:'/room/'+code}),...[
+    navigation.append(el('a','방으로',{href:roomPath(code)}),...[
       ['battle','전투'],['character','캐릭터'],['cards','카드 · 덱']
     ].map(([key,label])=>button(label,()=>{menu.open=false;switchTab(key);})));
     menuItems.append(navigation,checkTools,publicStory,checkHistory,inventory,download);
@@ -6144,7 +6147,7 @@ function dialoguePanel({preserveStory=false,preserveChecks=false}={}){
   const customArt=!state.storyOpening&&(battle?.visuals?.includes('dialogue')?'dialogue':
     battle?.visuals?.includes('background')?'background':null);
   const theme=state.dialogueTheme||battleStageArt[battle?.encounter?.id]||'dialogue-train';
-  const backdrop=customArt?artUrl('board','battle.'+customArt,battle.id):'/battle-stage/'+theme+'-background.webp';
+  const backdrop=customArt?artUrl('board','battle.'+customArt,battle.id):assetPath('/battle-stage/'+theme+'-background.webp');
   dialogue.stage.style.setProperty('--dialogue-backdrop','url('+JSON.stringify(backdrop)+')');
   if(!preserveStory)updateStoryOpening();
   controls.hidden=!state.manager;
@@ -6414,5 +6417,5 @@ try{
   },2300);
 }catch(err){
   errors.textContent=err.message;
-  panel.replaceChildren(studio?accountPanel():el('a','방으로 돌아가기',{href:'/room/'+code}));
+  panel.replaceChildren(studio?accountPanel():el('a','방으로 돌아가기',{href:roomPath(code)}));
 }

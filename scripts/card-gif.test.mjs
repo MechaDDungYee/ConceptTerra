@@ -43,7 +43,10 @@ test('the room API streams GIF bytes into the asset bucket and saves a small car
   const submitGif=(size,body,headers={Cookie})=>worker.fetch(new Request(endpoint+'?cardGif=1&size='+size,
     {method:'POST',headers,body}),env);
   assert.equal((await submitGif(gif.length,gif,{})).status,401);
-  assert.equal((await submitGif(maxCardGifBytes+1,gif)).status,400);
+  assert.equal(maxCardGifBytes,25_000_000);
+  const tooLarge=await submitGif(maxCardGifBytes+1,gif);
+  assert.equal(tooLarge.status,400);
+  assert.match((await tooLarge.json()).error,/25MB/);
   assert.equal((await submitGif(gif.length,Buffer.alloc(gif.length))).status,400);
   const upload=await submitGif(gif.length,gif);
   assert.equal(upload.status,200);

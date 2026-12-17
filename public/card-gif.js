@@ -1,5 +1,5 @@
 import {serverFetch} from './site-paths.js';
-import {cardGifPath,maxCardGifBytes} from './rules.js';
+import {cardGifPath} from './rules.js';
 
 const preferenceKey='conceptterra.cardGifMode';
 let preferredMode;
@@ -59,7 +59,8 @@ export function cardGifLayout(bytes){
 }
 
 export async function cardGifVariants(blob){
-  if(!blob.size||blob.size>maxCardGifBytes)throw new Error('GIF는 100MB 이하로 올려 주세요.');
+  // Uploaded cards may still reference GIFs saved under the previous 100 MB limit.
+  if(!blob.size||blob.size>100_000_000)throw new Error('GIF를 표시할 수 없어요.');
   const {header,first,loops,end}=cardGifLayout(new Uint8Array(await blob.arrayBuffer()));
   const still=[blob.slice(0,header)];
   if(first.control)still.push(blob.slice(...first.control));

@@ -147,7 +147,7 @@ async function uploadCardGif(request,bucket,url){
   const size=Number(url.searchParams.get('size'));
   const length=request.headers.get('Content-Length');
   if(!request.body||!Number.isSafeInteger(size)||size<14||size>maxCardGifBytes||
-    length!==null&&Number(length)!==size)return error('GIF 파일은 100MB 이하로 올려 주세요.');
+    length!==null&&Number(length)!==size)return error(`GIF 파일은 ${maxCardGifMB}MB 이하로 올려 주세요.`);
   const reader=request.body.getReader();
   const initial=[];
   const header=new Uint8Array(13);
@@ -370,6 +370,14 @@ export default {
         return pages ? pagesResponse(response) : response;
       }
       const route = url.pathname==='/studio'||/^\/room\/[a-f0-9]{16}\/game\/?$/.test(url.pathname) ? '/game.html' : url.pathname === '/' || /^\/room\/[a-f0-9]{16}\/?$/.test(url.pathname) ? '/index.html' : url.pathname;
+      if (env.ASSETS) {
+        url.pathname = route;
+        const asset = await env.ASSETS.fetch(new Request(url,request));
+        if (!asset.headers.get('Content-Type')?.includes('text/html')) return asset;
+        const headers = new Headers(asset.headers);
+        for (const [name,value] of Object.entries(baseHeaders)) headers.set(name,value);
+        return new Response(asset.body,{status:asset.status,headers});
+      }
       const asset = Object.hasOwn(assets, route) ? assets[route] : null;
       if (!asset) return new Response('페이지를 찾을 수 없습니다.', {status: 404, headers: baseHeaders});
       const body=asset.base64?Uint8Array.from(atob(asset.base64),byte=>byte.charCodeAt(0)):asset.body;

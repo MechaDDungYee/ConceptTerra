@@ -1,0 +1,28 @@
+{
+  "name": "conceptterra-last-passengers",
+  "main": "dist/cloudflare/index.js",
+  "compatibility_date": "2026-12-17",
+  "workers_dev": true,
+  "build": {
+    "command": "npm run build -- --cloudflare"
+  },
+  "assets": {
+    "directory": "dist/cloudflare/assets",
+    "binding": "ASSETS",
+    "html_handling": "none",
+    "run_worker_first": ["/", "/index.html", "/game.html", "/studio", "/studio/", "/room/*", "/api/*", "/card-gif/*"]
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "conceptterra-last-passengers",
+      "migrations_dir": "drizzle"
+    }
+  ],
+  "r2_buckets": [
+    {
+      "binding": "BUCKET",
+      "bucket_name": "conceptterra-last-passengers-media"
+    }
+  ]
+}

@@ -26,7 +26,8 @@ export function battleMusicForEncounter(encounter){
   };
   return Object.hasOwn(tracks,encounter?.id)?tracks[encounter.id]:[];
 }
-export const maxCardGifBytes=100_000_000;
+export const maxCardGifBytes=25_000_000;
+export const maxCardGifMB=maxCardGifBytes/1_000_000;
 export const cardGifPath=value=>typeof value==='string'&&/^\/card-gif\/[a-f0-9]{32}\.gif$/.test(value);
 export const maxStandingImageBytes=50*1024*1024;
 export const maxPortraitDataLength=480000;

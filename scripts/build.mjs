@@ -80,8 +80,10 @@ const reference={
   }
 };
 assets['/authoring/reference.json']={type:'application/json; charset=utf-8',body:JSON.stringify(reference,null,2)};
-if (process.argv.includes('--pages')) {
-  const output = 'dist/pages';
+const pages = process.argv.includes('--pages');
+const standalone = process.argv.includes('--cloudflare');
+if (pages || standalone) {
+  const output = pages ? 'dist/pages' : 'dist/cloudflare/assets';
   const save = async (path, body) => {
     const destination = output + path;
     await mkdir(destination.slice(0,destination.lastIndexOf('/')), {recursive:true});
@@ -95,11 +97,16 @@ if (process.argv.includes('--pages')) {
     .replace(/((?:href|src)=")\/(?!\/)/g,'$1/ConceptTerra/');
   for (const [path,asset] of Object.entries(assets)) {
     const body = asset.base64 ? Buffer.from(asset.base64,'base64') :
-      (asset.type.startsWith('text/html') ? prefixHtml(asset.body) : asset.body);
+      (pages && asset.type.startsWith('text/html') ? prefixHtml(asset.body) : asset.body);
     await save(path,body);
   }
-  await save('/studio/index.html',prefixHtml(assets['/game.html'].body));
-  await save('/.nojekyll','');
+  if (pages) {
+    await save('/studio/index.html',prefixHtml(assets['/game.html'].body));
+    await save('/.nojekyll','');
+  } else {
+    const workerWithoutAssets = worker.replace("import { assets } from './assets.js';", 'const assets = {};');
+    await writeFile('dist/cloudflare/index.js',storySource + rules + '\n' + game + '\n' + workerWithoutAssets);
+  }
 } else {
   await mkdir('dist/server', {recursive:true});
   const workerWithAssets = worker.replace("import { assets } from './assets.js';", () => 'const assets = '+JSON.stringify(assets)+';');

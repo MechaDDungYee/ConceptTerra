@@ -1,6 +1,6 @@
 import {assetPath, homePath, isRemoteMedia, isStudio as studio, roomCode as code, roomPath, serverFetch, serverPath} from './site-paths.js';
 import {cardArtImage,cardGifMode,cardGifModes,isCardGifFile,playCardGif,setCardGifMode,validateCardGif} from './card-gif.js';
-import {cardGifPath,maxCardGifBytes} from './rules.js';
+import {cardGifPath,maxCardGifBytes,maxCardGifMB} from './rules.js';
 import {forecastAction,forecastWin,forecastScrollPosition} from './battle-forecast.js';
 import {maxRoomMusicBytes,battleMusicCueModes,battleMusicCueEnds} from './rules.js';
 import {delayedEffectPhases,delayedEffectAnchors,maxEffectDelayRounds} from './rules.js';
@@ -2793,7 +2793,7 @@ function cardLibraryFilter(entries){
 const uploadedCardGifs=new WeakMap();
 async function uploadCardImage(file){
   if(!isCardGifFile(file))return imageData(file);
-  if(file.size>maxCardGifBytes)throw new Error('GIF는 100MB 이하로 올려 주세요.');
+  if(file.size>maxCardGifBytes)throw new Error(`GIF는 ${maxCardGifMB}MB 이하로 올려 주세요.`);
   if(uploadedCardGifs.has(file))return uploadedCardGifs.get(file);
   await validateCardGif(file);
   const response=await serverFetch(endpoint+'?'+new URLSearchParams({cardGif:'1',size:String(file.size)}),{method:'POST',body:file});
@@ -3088,7 +3088,7 @@ function cards(){
     field('대상 변경 불가',input('unredirectable','1','checkbox',{checked:!!c.unredirectable}),'inline'),
     field('저지불가',input('unstoppable','1','checkbox',{checked:!!c.unstoppable,'aria-describedby':'unstoppable-guide'}),'inline'),
     el('p','합에서 패배해도 전투를 계속할 수 있으면 최소 위력으로 공격해요.',{id:'unstoppable-guide',class:'notice minor full'}),
-    field('카드 이미지 · GIF 최대 100MB',input('image','','file',{accept:'image/png,image/jpeg,image/webp,image/gif,.gif'})),
+    field(`카드 이미지 · GIF 최대 ${maxCardGifMB}MB`,input('image','','file',{accept:'image/png,image/jpeg,image/webp,image/gif,.gif'})),
     field('카드 플레이버 텍스트',area('flavor',c.flavor||'',300),'full'),field('카드 설명',area('notes',c.notes||'',300),'full'));
   if(state.manager){
     const secret=input('gmOnly','1','checkbox');
@@ -3130,7 +3130,7 @@ function cards(){
     const version=++imageVersion;
     try{
       const source=file.files[0];
-      if(isCardGifFile(source)&&source.size>maxCardGifBytes)throw new Error('GIF는 100MB 이하로 올려 주세요.');
+      if(isCardGifFile(source)&&source.size>maxCardGifBytes)throw new Error(`GIF는 ${maxCardGifMB}MB 이하로 올려 주세요.`);
       if(isCardGifFile(source))await validateCardGif(source);
       const next=isCardGifFile(source)?source:await imageData(source);
       if(version===imageVersion){artwork=next||c.image||'';refresh();}

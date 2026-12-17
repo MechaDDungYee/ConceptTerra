@@ -1,5 +1,14 @@
 import { assets } from './assets.js';
 
+const pagesOrigin = 'https://mechaddungyee.github.io';
+const pagesBackend = 'https://conceptterra-last-passengers.vcorea-kr.chatgpt.site';
+const fromPages = (request, url) => url.origin === pagesBackend && request.headers.get('Origin') === pagesOrigin;
+// CSS background images are fetched without an Origin header.
+const pagesBackground = (request, url) => url.origin === pagesBackend && request.method === 'GET'
+  && request.headers.get('Sec-Fetch-Dest') === 'image'
+  && request.headers.get('Referer') === pagesOrigin + '/'
+  && url.pathname.startsWith('/api/') && url.searchParams.has('art');
+const pagesCookiePrefix = '__Secure-pages_';
 const encoder = new TextEncoder();
 const random = () => crypto.randomUUID().replaceAll('-', '');
 const hex = bytes => Array.from(new Uint8Array(bytes), byte => byte.toString(16).padStart(2, '0')).join('');
@@ -18,7 +27,11 @@ const json = (body, status = 200, headers) => {
 const error = (message, status = 400) => json({error: message}, status);
 const query = (db, sql, ...values) => db.prepare(sql).bind(...values);
 const cookieName = code => 'ct_' + code;
-const cookieValue = (request, name) => request.headers.get('Cookie')?.split(';').map(part => part.trim()).find(part => part.startsWith(name + '='))?.split('=')[1];
+const cookieValue = (request, name) => {
+  const url = new URL(request.url);
+  const cookie = (fromPages(request, url) || pagesBackground(request, url) ? pagesCookiePrefix : '') + name + '=';
+  return request.headers.get('Cookie')?.split(';').map(part => part.trim()).find(part => part.startsWith(cookie))?.slice(cookie.length);
+};
 const credential = (request, code) => cookieValue(request, cookieName(code));
 const collectionCookie = 'ct_collection';
 function collectionToken(request) {
@@ -210,7 +223,7 @@ async function api(request, env, url) {
     /^\/api\/rooms\/[a-f0-9]{16}\/game$/.test(url.pathname);
   if (request.method === 'POST') {
     const origin = request.headers.get('Origin');
-    if (origin && origin !== url.origin) return error('이 요청을 허용할 수 없습니다.', 403);
+    if (origin && origin !== url.origin && !fromPages(request, url)) return error('이 요청을 허용할 수 없습니다.', 403);
     if(musicUpload){
       input={action:'battleMusicUpload',revision:Number(url.searchParams.get('revision')),
         title:url.searchParams.get('title'),size:Number(url.searchParams.get('size')),musicRequest:request};
@@ -319,12 +332,43 @@ async function api(request, env, url) {
   return roomState(db, room, member.id);
 }
 
+function pagesResponse(response) {
+  const headers = new Headers(response.headers);
+  headers.set('Access-Control-Allow-Origin', pagesOrigin);
+  headers.set('Access-Control-Allow-Credentials', 'true');
+  headers.append('Vary', 'Origin');
+  headers.delete('Set-Cookie');
+  for (const cookie of response.headers.getSetCookie()) {
+    headers.append('Set-Cookie', pagesCookiePrefix + cookie.replace('; SameSite=Lax', '; SameSite=None; Partitioned'));
+  }
+  return new Response(response.body, {status:response.status, headers});
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
+    const isApi = url.pathname.startsWith('/api/');
+    const isGif = cardGifPath(url.pathname);
+    const pages = (isApi || isGif) && fromPages(request, url);
+    if (request.method === 'OPTIONS' && (isApi || isGif)) {
+      const method = request.headers.get('Access-Control-Request-Method');
+      const requestedHeaders = (request.headers.get('Access-Control-Request-Headers') || '').toLowerCase().split(',');
+      const supported = requestedHeaders.every(name => ['', 'content-type', 'range'].includes(name.trim()));
+      if (!pages || !supported || !(isApi ? ['GET','POST'] : ['GET','HEAD']).includes(method)) {
+        return error('이 요청을 허용할 수 없습니다.', 403);
+      }
+      return pagesResponse(new Response(null, {status:204, headers:{
+        'Access-Control-Allow-Methods': isApi ? 'GET, POST' : 'GET, HEAD',
+        'Access-Control-Allow-Headers':'Content-Type, Range',
+        'Access-Control-Max-Age':'600'
+      }}));
+    }
     try {
-      if(cardGifPath(url.pathname)&&['GET','HEAD'].includes(request.method))return await cardGifResponse(request,env.BUCKET,url.pathname);
-      if (url.pathname.startsWith('/api/')) return await api(request, env, url);
+      if (isApi || (isGif && ['GET','HEAD'].includes(request.method))) {
+        const response = isApi ? await api(request, env, url) : await cardGifResponse(request, env.BUCKET, url.pathname);
+        if (isApi && url.searchParams.has('art')) response.headers.append('Vary', 'Origin, Referer, Sec-Fetch-Dest');
+        return pages ? pagesResponse(response) : response;
+      }
       const route = url.pathname==='/studio'||/^\/room\/[a-f0-9]{16}\/game\/?$/.test(url.pathname) ? '/game.html' : url.pathname === '/' || /^\/room\/[a-f0-9]{16}\/?$/.test(url.pathname) ? '/index.html' : url.pathname;
       const asset = Object.hasOwn(assets, route) ? assets[route] : null;
       if (!asset) return new Response('페이지를 찾을 수 없습니다.', {status: 404, headers: baseHeaders});
@@ -348,7 +392,8 @@ export default {
       return new Response(request.method==='HEAD'?null:body,{headers});
     } catch (e) {
       console.error('Room operation failed', e);
-      return error('방 서버에서 문제가 발생했습니다. 잠시 후 다시 시도해 주세요.', 500);
+      const response = error('방 서버에서 문제가 발생했습니다. 잠시 후 다시 시도해 주세요.', 500);
+      return pages ? pagesResponse(response) : response;
     }
   }
 };

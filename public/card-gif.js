@@ -1,3 +1,4 @@
+import {serverFetch} from './site-paths.js';
 import {cardGifPath,maxCardGifBytes} from './rules.js';
 
 const preferenceKey='conceptterra.cardGifMode';
@@ -82,7 +83,7 @@ const localGifs=new WeakMap();
 function readGif(source){
   const cache=typeof source==='string'?remoteGifs:localGifs;
   if(!cache.has(source)){
-    const data=(typeof source==='string'?fetch(source).then(response=>{
+    const data=(typeof source==='string'?serverFetch(source).then(response=>{
       if(!response.ok)throw new Error('GIF를 불러올 수 없어요.');
       return response.blob();
     }):Promise.resolve(source)).then(cardGifVariants);

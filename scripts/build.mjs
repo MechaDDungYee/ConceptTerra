@@ -8,7 +8,7 @@ for(const name of ['guide.md','character-guide.md','example-cards.json','example
   assets['/'+path]={type:(name.endsWith('.md')?'text/markdown':'application/json')+'; charset=utf-8',
     body:await readFile('public/'+path,'utf8')};
 }
-for (const [name, type] of [['index.html','text/html'],['style.css','text/css'],['app.js','text/javascript'],['account.js','text/javascript'],['game.html','text/html'],['game.js','text/javascript'],['card-preview-layout.js','text/javascript'],['file-drop.js','text/javascript'],['effect-help.js','text/javascript'],['blocks.js','text/javascript'],['game.css','text/css'],['rules.js','text/javascript'],['grid.js','text/javascript'],['battle-camera.js','text/javascript'],['battle-judgment.js','text/javascript'],['battle-cinematic.js','text/javascript'],['battle-forecast.js','text/javascript'],['dialogue-text.js','text/javascript'],['battle-music.js','text/javascript'],['card-gif.js','text/javascript']]) {
+for (const [name, type] of [['index.html','text/html'],['style.css','text/css'],['app.js','text/javascript'],['account.js','text/javascript'],['site-paths.js','text/javascript'],['game.html','text/html'],['game.js','text/javascript'],['card-preview-layout.js','text/javascript'],['file-drop.js','text/javascript'],['effect-help.js','text/javascript'],['blocks.js','text/javascript'],['game.css','text/css'],['rules.js','text/javascript'],['grid.js','text/javascript'],['battle-camera.js','text/javascript'],['battle-judgment.js','text/javascript'],['battle-cinematic.js','text/javascript'],['battle-forecast.js','text/javascript'],['dialogue-text.js','text/javascript'],['battle-music.js','text/javascript'],['card-gif.js','text/javascript']]) {
   if(type==='text/javascript')execFileSync(process.execPath,['--check','public/'+name],{stdio:'inherit'});
   assets['/'+name] = {type: type+'; charset=utf-8', body: await readFile('public/'+name,'utf8')};
 }
@@ -29,7 +29,6 @@ for(const name of await readdir('public/battle-music')){
 const worker = await readFile('worker/index.js','utf8');
 execFileSync(process.execPath,['--check','public/authoring-json.js'],{stdio:'inherit'});
 assets['/authoring-json.js']={type:'text/javascript; charset=utf-8',body:await readFile('public/authoring-json.js','utf8')};
-await mkdir('dist/server', {recursive:true});
 const game = (await Promise.all(['enemy-intel.js','boss-card-blocks.js','game.js'].map(name=>
   readFile('worker/'+name,'utf8')))).map(source=>source.replace(/^import .*;\r?\n/gm,'')).join('\n');
 const story = (await readFile('worker/last-passenger-script.md','utf8')).replace(/\r\n/g,'\n');
@@ -81,5 +80,28 @@ const reference={
   }
 };
 assets['/authoring/reference.json']={type:'application/json; charset=utf-8',body:JSON.stringify(reference,null,2)};
-const workerWithAssets = worker.replace("import { assets } from './assets.js';", () => 'const assets = '+JSON.stringify(assets)+';');
-await writeFile('dist/server/index.js', storySource + rules + '\n' + game + '\n' + workerWithAssets);
+if (process.argv.includes('--pages')) {
+  const output = 'dist/pages';
+  const save = async (path, body) => {
+    const destination = output + path;
+    await mkdir(destination.slice(0,destination.lastIndexOf('/')), {recursive:true});
+    await writeFile(destination,body);
+  };
+  const policy = "default-src 'self'; img-src 'self' data: blob: https://conceptterra-last-passengers.vcorea-kr.chatgpt.site; "
+    + "connect-src 'self' https://conceptterra-last-passengers.vcorea-kr.chatgpt.site; "
+    + "media-src 'self' https://conceptterra-last-passengers.vcorea-kr.chatgpt.site https://raw.githubusercontent.com; "
+    + "style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'self'";
+  const prefixHtml = html => html.replace('<head>', '<head><meta http-equiv="Content-Security-Policy" content="' + policy + '">')
+    .replace(/((?:href|src)=")\/(?!\/)/g,'$1/ConceptTerra/');
+  for (const [path,asset] of Object.entries(assets)) {
+    const body = asset.base64 ? Buffer.from(asset.base64,'base64') :
+      (asset.type.startsWith('text/html') ? prefixHtml(asset.body) : asset.body);
+    await save(path,body);
+  }
+  await save('/studio/index.html',prefixHtml(assets['/game.html'].body));
+  await save('/.nojekyll','');
+} else {
+  await mkdir('dist/server', {recursive:true});
+  const workerWithAssets = worker.replace("import { assets } from './assets.js';", () => 'const assets = '+JSON.stringify(assets)+';');
+  await writeFile('dist/server/index.js', storySource + rules + '\n' + game + '\n' + workerWithAssets);
+}

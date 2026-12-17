@@ -1,3 +1,4 @@
+import {cardGifPath} from '../public/rules.js';
 import {maxRoomMusicBytes,battleMusicCueModes,battleMusicCueEnds} from '../public/rules.js';
 import {delayedEffectPhases,delayedEffectAnchors,maxEffectDelayRounds} from '../public/rules.js';
 import {bossCardBlocks} from './boss-card-blocks.js';
@@ -459,7 +460,8 @@ function gameCard(input,id=gameId(),owned=[],passive=false,stack=false) {
     if(shape?.kind==='custom'&&!shape.cells.length)gameFail('주 대상 주변의 광역 칸을 하나 이상 선택하세요.');
     splash={range,...(shape?{rangeShape:shape}:{})};
   }
-  const image=typeof input.image==='string' && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(input.image) && input.image.length<=32000 ? input.image : '';
+  const image=cardGifPath(input.image)||typeof input.image==='string'&&input.image.length<=32000&&
+    /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(input.image)?input.image:'';
   if (input.image && !image) gameFail('이미지 크기 또는 형식을 확인하세요.');
   const requiredState=cardState(input.requiredState);
   if(!Object.hasOwn(cardStates,requiredState))gameFail('카드 사용 상태를 확인하세요.');
@@ -3313,7 +3315,8 @@ function gameCardMove(b,unit,from,to,ids){
   let seq=history.at(-1)?.seq??0;
   for(const id of ids){
     const card=unit.library[id];
-    if(card)history.push({seq:++seq,from,to,id,name:card.gmOnly?card.publicName||'숨겨진 카드':card.name,role:card.role});
+    if(card)history.push({seq:++seq,from,to,id,name:card.gmOnly?card.publicName||'숨겨진 카드':card.name,role:card.role,
+      ...(!card.gmOnly&&cardGifPath(card.image)?{image:card.image}:{})});
   }
   if(history.length>48)history.splice(0,history.length-48);
 }
@@ -4617,6 +4620,7 @@ function gameJudgmentCard(b,card){
   const description=visible.notes||rows.find(row=>!row.hitIndex&&row.publicLabel)?.publicLabel||
     visible.publicHints?.[0]||visible.flavor||'';
   return {name:card.gmOnly?card.publicName||'숨겨진 카드':visible.name,description,
+    ...(cardGifPath(visible.image)?{image:visible.image}:{}),
     hitFlavors:visible.hitFlavors||[],generalEffects:description?[]:rows.filter(row=>!row.hitIndex&&!hitEffectTimings.includes(row.when)),
     hitEffects:rows.filter(row=>row.hitIndex||hitEffectTimings.includes(row.when))};
 }

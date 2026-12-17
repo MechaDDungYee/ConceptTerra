@@ -8,7 +8,7 @@ const baseHeaders = {
   'Cache-Control': 'no-store',
   'Referrer-Policy': 'no-referrer',
   'X-Content-Type-Options': 'nosniff',
-  'Content-Security-Policy': "default-src 'self'; img-src 'self' data:; media-src 'self' https://raw.githubusercontent.com; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'self' https://chatgpt.com"
+  'Content-Security-Policy': "default-src 'self'; img-src 'self' data: blob:; media-src 'self' https://raw.githubusercontent.com; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'self' https://chatgpt.com"
 };
 const json = (body, status = 200, headers) => {
   const response = Response.json(body, {status, headers:baseHeaders});
@@ -129,6 +129,69 @@ async function localAccountAction(request,db,url,action,input){
   return json({ok:true},200,{'Set-Cookie':accountSessionCookie(url,token)});
 }
 
+async function uploadCardGif(request,bucket,url){
+  if(!bucket)return error('GIF 저장소에 연결할 수 없어요.',503);
+  const size=Number(url.searchParams.get('size'));
+  const length=request.headers.get('Content-Length');
+  if(!request.body||!Number.isSafeInteger(size)||size<14||size>maxCardGifBytes||
+    length!==null&&Number(length)!==size)return error('GIF 파일은 100MB 이하로 올려 주세요.');
+  const reader=request.body.getReader();
+  const initial=[];
+  const header=new Uint8Array(13);
+  let received=0;
+  let headerSize=0;
+  while(headerSize<header.length){
+    const {done,value}=await reader.read();
+    if(done)return error('GIF 파일을 끝까지 읽지 못했어요.');
+    const prefix=value.subarray(0,header.length-headerSize);
+    header.set(prefix,headerSize);
+    headerSize+=prefix.length;
+    received+=value.length;
+    initial.push(value);
+  }
+  const signature=String.fromCharCode(...header.subarray(0,6));
+  if(received>size||!['GIF87a','GIF89a'].includes(signature)||!(header[6]||header[7])||!(header[8]||header[9])){
+    await reader.cancel();
+    return error('올바른 GIF 이미지를 선택하세요.');
+  }
+  const source=new ReadableStream({
+    async pull(controller){
+      if(initial.length){controller.enqueue(initial.shift());return;}
+      const {done,value}=await reader.read();
+      if(done){
+        if(received===size)controller.close();
+        else controller.error(new Error('Incomplete GIF upload'));
+        return;
+      }
+      received+=value.length;
+      if(received>size){
+        await reader.cancel();
+        controller.error(new Error('GIF exceeds declared length'));
+        return;
+      }
+      controller.enqueue(value);
+    },
+    cancel:reason=>reader.cancel(reason)
+  });
+  const key='card-gif/'+random()+'.gif';
+  const options={httpMetadata:{contentType:'image/gif'}};
+  if(typeof FixedLengthStream==='function'){
+    const stream=new FixedLengthStream(size);
+    await Promise.all([source.pipeTo(stream.writable),bucket.put(key,stream.readable,options)]);
+  }else await bucket.put(key,source,options);
+  if((await bucket.head(key))?.size!==size)return error('GIF 원본 저장을 확인할 수 없어요.',500);
+  return json({image:'/'+key});
+}
+
+async function cardGifResponse(request,bucket,path){
+  const key=path.slice(1);
+  const head=request.method==='HEAD';
+  const file=await (head?bucket?.head(key):bucket?.get(key));
+  if(!file)return error('카드 GIF를 찾을 수 없어요.',404);
+  return new Response(head?null:file.body,{headers:{...baseHeaders,'Content-Type':'image/gif',
+    'Content-Length':String(file.size),'Cache-Control':'private, max-age=31536000, immutable'}});
+}
+
 async function api(request, env, url) {
   const db = env.DB;
   if (!db) return error('방 서버에 연결할 수 없습니다.', 503);
@@ -139,6 +202,8 @@ async function api(request, env, url) {
     return json({signedIn:true,username:account.username,characters:results});
   }
   let input = {};
+  const gifUpload=request.method==='POST'&&url.searchParams.get('cardGif')==='1'&&
+    (url.pathname==='/api/studio'||/^\/api\/rooms\/[a-f0-9]{16}\/game$/.test(url.pathname));
   const portraitUpload=request.method==='POST'&&url.searchParams.get('portrait')==='1'&&
     (url.pathname==='/api/studio'||/^\/api\/rooms\/[a-f0-9]{16}\/game$/.test(url.pathname));
   const musicUpload=request.method==='POST'&&url.searchParams.get('musicUpload')==='1'&&
@@ -155,13 +220,14 @@ async function api(request, env, url) {
       input={action,slot:url.searchParams.get('slot'),speaker:url.searchParams.get('speaker'),
         revision:Number(url.searchParams.get('revision')),portraitRequest:request,
         portraitSize:url.searchParams.has('size')?Number(url.searchParams.get('size')):undefined};
-    }else try { input = await readInput(request,(url.pathname==='/api/studio'||/^\/api\/rooms\/[a-f0-9]{16}\/game$/.test(url.pathname))&&url.searchParams.get('import')==='1'); } catch { return error('입력 형식을 확인해 주세요.'); }
+    }else if(!gifUpload)try { input = await readInput(request,(url.pathname==='/api/studio'||/^\/api\/rooms\/[a-f0-9]{16}\/game$/.test(url.pathname))&&url.searchParams.get('import')==='1'); } catch { return error('입력 형식을 확인해 주세요.'); }
   }
   const accountAction=url.pathname.match(/^\/api\/account\/(register|login|logout)$/)?.[1];
   if(accountAction&&request.method==='POST')return localAccountAction(request,db,url,accountAction,input);
   if(url.pathname==='/api/studio'&&['GET','POST'].includes(request.method)){
     const account=await signedAccount(request,db);
     if(!account)return error('제작실을 열려면 로그인하세요.',401);
+    if(gifUpload)return uploadCardGif(request,env.BUCKET,url);
     const room=await query(db,'SELECT code,title,owner_id FROM rooms WHERE code = ?',account.studio_code).first();
     if(request.method==='POST'&&['start','round','reset','intent','adjust','adjustActions','plan','unplan','reviewEdit','requestEdit'].includes(input.action))
       return error('전투 기능은 게임방에서 사용할 수 있어요.',400);
@@ -195,6 +261,7 @@ async function api(request, env, url) {
   }
   if (action === 'game' && ['GET','POST'].includes(request.method)) {
     if (!member) return error('먼저 방에 참가해 주세요.', 401);
+    if(gifUpload)return uploadCardGif(request,env.BUCKET,url);
     if(request.method==='GET'&&url.searchParams.has('music'))
       return gameRoomMusicResponse(db,room.code,env.BUCKET,url.searchParams.get('music'),request.headers.get('Range'));
     const art = request.method === 'GET' && url.searchParams.has('art') ? url.searchParams : null;
@@ -256,6 +323,7 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     try {
+      if(cardGifPath(url.pathname)&&['GET','HEAD'].includes(request.method))return await cardGifResponse(request,env.BUCKET,url.pathname);
       if (url.pathname.startsWith('/api/')) return await api(request, env, url);
       const route = url.pathname==='/studio'||/^\/room\/[a-f0-9]{16}\/game\/?$/.test(url.pathname) ? '/game.html' : url.pathname === '/' || /^\/room\/[a-f0-9]{16}\/?$/.test(url.pathname) ? '/index.html' : url.pathname;
       const asset = Object.hasOwn(assets, route) ? assets[route] : null;

@@ -1102,3 +1102,9 @@ body:has(.battle-dummy,.dialogue-screen) > main > :is(#error,#feedback):not(:emp
 .battle-passive-popup.stack-reduced{color:#ffe1aa;border-color:#c7a16b}
 .battle-passive-popup.stack-removed{color:#ffbeb9;border-color:#bf7773}
 .judgment-stage[data-critical=true] .judgment-total{color:#ffe59c;text-shadow:0 0 14px #ff9256,0 2px 3px #381507}
+
+.battle-gif-thumb{
+  display:block;width:clamp(32px,6vw,70px);height:clamp(24px,7dvh,60px);
+  margin-inline:auto;object-fit:contain
+}
+.battle-skill .hand-art[data-card-gif-id]{display:block}

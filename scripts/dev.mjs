@@ -18,6 +18,7 @@ if(dataDir)await mkdir(dataDir,{recursive:true});
 const DB=localDb(dataDir?resolve(dataDir,'game.sqlite'):'preview.sqlite');
 const bucketDirectory=dataDir?pathToFileURL(resolve(dataDir,'uploads')+sep):new URL('../dist/preview-bucket/',import.meta.url);
 await mkdir(new URL('standing/',bucketDirectory),{recursive:true});
+await mkdir(new URL('card-gif/',bucketDirectory),{recursive:true});
 const BUCKET={
   async put(key,bytes,{httpMetadata}){
     await writeFile(new URL(key,bucketDirectory),bytes);

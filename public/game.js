@@ -1,3 +1,5 @@
+import {cardArtImage,cardGifMode,cardGifModes,isCardGifFile,playCardGif,setCardGifMode,validateCardGif} from './card-gif.js';
+import {cardGifPath,maxCardGifBytes} from './rules.js';
 import {forecastAction,forecastWin,forecastScrollPosition} from './battle-forecast.js';
 import {maxRoomMusicBytes,battleMusicCueModes,battleMusicCueEnds} from './rules.js';
 import {delayedEffectPhases,delayedEffectAnchors,maxEffectDelayRounds} from './rules.js';
@@ -2305,7 +2307,7 @@ function renderCardFace(preview,card,ownerStacks){
   const multiHit=powers.length>1;
   preview.dataset.kind=role;
   const art=el('div',undefined,{class:'forge-art'});
-  if(image)art.append(el('img',undefined,{src:image,alt:''}));
+  if(image)art.append(cardArtImage(image,{cardId:card.id}));
   else art.append(el('span',role==='overload'?'✹':role==='guard'?'◇':'✦',{'aria-hidden':'true'}));
   const body=el('div',undefined,{class:'forge-face'});
   const strip=el('div',undefined,{class:'forge-strip'});
@@ -2785,6 +2787,24 @@ function cardLibraryFilter(entries){
   return root;
 }
 
+const uploadedCardGifs=new WeakMap();
+async function uploadCardImage(file){
+  if(!isCardGifFile(file))return imageData(file);
+  if(file.size>maxCardGifBytes)throw new Error('GIF는 100MB 이하로 올려 주세요.');
+  if(uploadedCardGifs.has(file))return uploadedCardGifs.get(file);
+  await validateCardGif(file);
+  const response=await fetch(endpoint+'?'+new URLSearchParams({cardGif:'1',size:String(file.size)}),{method:'POST',body:file});
+  const data=await response.json().catch(()=>null);
+  if(!response.ok||!cardGifPath(data?.image))throw new Error(data?.error||'GIF를 저장하지 못했어요.');
+  uploadedCardGifs.set(file,data.image);
+  return data.image;
+}
+function cardGifSetting(){
+  const setting=select('cardGifMode',cardGifModes,cardGifMode());
+  setting.onchange=()=>setCardGifMode(setting.value);
+  return field('카드 GIF 재생',setting);
+}
+
 function cards(){
   const p=state.profile, c=p.cards.find(x=>x.id===edit)||{};
   const role=select('role',Object.entries(roles),c.role||'normal');
@@ -2982,7 +3002,7 @@ function cards(){
         throw new Error(effect.hitIndex+'타: 증폭할 타격은 이 타격보다 뒤에 있어야 해요.');
       }
     }
-    const image=await imageData(data.get('image'));
+    const image=await uploadCardImage(data.get('image'));
     const splash=isSplashTarget(chosen)?{range:splashForm.range.value,rangeShape:splashForm.value()}:undefined;
     return {card:{id:c.id,name:data.get('name'),cardTags:parseCardTags(data.get('cardTags')),gmOnly:data.has('gmOnly'),publicName:data.get('publicName'),publicHint:data.get('publicHint'),hitPowers,hitTargets,hitFlavors:hits.map(hit=>hit.flavor.value),flavor:data.get('flavor'),target:['guard','counter','evade'].includes(role.value)?'self':targetValue(chosen),randomTarget:chosen==='random'&&!['guard','counter','evade'].includes(role.value),targetFaction:data.get('targetFaction'),
       baseDamageType:data.get('baseDamageType')||undefined,
@@ -3065,7 +3085,7 @@ function cards(){
     field('대상 변경 불가',input('unredirectable','1','checkbox',{checked:!!c.unredirectable}),'inline'),
     field('저지불가',input('unstoppable','1','checkbox',{checked:!!c.unstoppable,'aria-describedby':'unstoppable-guide'}),'inline'),
     el('p','합에서 패배해도 전투를 계속할 수 있으면 최소 위력으로 공격해요.',{id:'unstoppable-guide',class:'notice minor full'}),
-    field('카드 이미지',input('image','','file',{accept:'image/png,image/jpeg,image/webp'})),
+    field('카드 이미지 · GIF 최대 100MB',input('image','','file',{accept:'image/png,image/jpeg,image/webp,image/gif,.gif'})),
     field('카드 플레이버 텍스트',area('flavor',c.flavor||'',300),'full'),field('카드 설명',area('notes',c.notes||'',300),'full'));
   if(state.manager){
     const secret=input('gmOnly','1','checkbox');
@@ -3077,7 +3097,7 @@ function cards(){
   makeCard.elements.target.addEventListener('change',sync);
   makeCard.elements.clash.addEventListener('change',sync);
   sync();
-  if(c.image)makeCard.append(el('img',undefined,{src:c.image,alt:'현재 카드 이미지',class:'picture'}),field('현재 이미지 제거',input('clearImage','1','checkbox'),'inline'));
+  if(c.image)makeCard.append(cardArtImage(c.image,{alt:'현재 카드 이미지',className:'picture'}),field('현재 이미지 제거',input('clearImage','1','checkbox'),'inline'));
   let artwork=c.image||'';
   const live=el('article',undefined,{class:'forge-preview','aria-label':'완성 카드 미리보기'});
   const rangeGuide=el('div',undefined,{class:'range-guide'});
@@ -3105,7 +3125,13 @@ function cards(){
   let imageVersion=0;
   file.onchange=async()=>{
     const version=++imageVersion;
-    try{const next=await imageData(file.files[0]);if(version===imageVersion){artwork=next||c.image||'';refresh();}}
+    try{
+      const source=file.files[0];
+      if(isCardGifFile(source)&&source.size>maxCardGifBytes)throw new Error('GIF는 100MB 이하로 올려 주세요.');
+      if(isCardGifFile(source))await validateCardGif(source);
+      const next=isCardGifFile(source)?source:await imageData(source);
+      if(version===imageVersion){artwork=next||c.image||'';refresh();}
+    }
     catch(err){if(version===imageVersion){file.value='';errors.textContent=err.message;}}
   };
   const globalEditor=el('section',undefined,{class:'stack full'});
@@ -3209,7 +3235,7 @@ function cards(){
           send('cardShare',{id:card.id});
         }));
     }
-    if(card.image)line.append(el('img',undefined,{src:card.image,alt:'',class:'picture'}));
+    if(card.image)line.append(cardArtImage(card.image,{className:'picture',cardId:card.id}));
     line.append(details,controls);
     ownedList.append(line);
     libraryEntries.push({card,line});
@@ -3242,6 +3268,7 @@ function cards(){
   });
   syncPreview();
   preview.insertBefore(previewToggle,liveFrame);
+  preview.insertBefore(cardGifSetting(),liveFrame);
   const editor=section(c.id?'카드 다듬기':'새 카드 만들기',stackManager(),makeCard,...(c.id?[button('새 카드 제작',()=>{edit=null;render();})]:[]));
   editor.classList.add('full');
   const library=section('카드 보관함 · 전투 덱',note('카드 목록 파일에는 제작 카드와 이미지가 들어가요. 가져온 카드는 보관함에 추가돼요.'),characterFileControls('card',false,!p.cards.length),cardLibraryFilter(libraryEntries),deck);library.classList.add('full');
@@ -3660,7 +3687,7 @@ function renderActionForecast(panel,{left,right,target,targets,centerTile,relate
     const main=el('div',undefined,{class:'forecast-card-main'});
     const art=card.image||(!unit.enemy&&unit.id===state.me&&state.profile.cards.find(item=>item.id===card.id)?.image);
     const portrait=el('div',undefined,{class:'forecast-portrait'+(art?'':' forecast-portrait-icon')});
-    portrait.append(el('img',undefined,{src:art||battleIcon(card),alt:''}));
+    portrait.append(cardArtImage(art||battleIcon(card),{cardId:card.id}));
     main.append(portrait);
     const meta=el('div',undefined,{class:'forecast-card-meta'});
     meta.append(el('small',unit.name+(victim&&victim!==unit?' → '+victim.name:''),{class:'forecast-actor'}),el('strong',card.name));
@@ -4059,7 +4086,7 @@ function battleSettingsButton(){
     speed.onchange=()=>{
       try{localStorage.setItem(forecastScrollKey,speed.value);}catch{}
     };
-    content.append(field('행동 예고 자동 스크롤 속도',speed));
+    content.append(field('행동 예고 자동 스크롤 속도',speed),cardGifSetting());
     const dialog=battleDialog('전투 설정',content);
     if(state.canManageStory)content.append(button('룰북',()=>{dialog.close();openStoryGuide();}));
     dialog.addEventListener('close',()=>{closeBattleMusicSettings(state.battle,state.battleMusic);dialog.remove();},{once:true});
@@ -4090,8 +4117,8 @@ function battlePileDialog(zone,unit){
     const entry=button('',()=>openBattleCard(card,unit));
     entry.className='battle-pile-card';
     entry.dataset.kind=card.role||'normal';
-    const art=state.profile.cards.find(item=>item.id===card.id)?.image;
-    if(art)entry.append(el('img',undefined,{src:art,alt:''}));
+    const art=card.image||state.profile.cards.find(item=>item.id===card.id)?.image;
+    if(art)entry.append(cardArtImage(art,{cardId:card.id}));
     entry.append(el('small',card.concept?'개념 카드':roles[card.role]||'카드'),
       el('strong',card.name),el('span',card.power));
     list.append(entry);
@@ -4148,12 +4175,16 @@ function addBattleCardZones(board,footer,b,unit){
   board.classList.add('has-card-zones');
   update();
   const moves=unit.cardMoves||[], last=moves.at(-1)?.seq??0;
-  const prior=battleMoveCursor?.key===key?battleMoveCursor.seq:last;
+  const prior=battleMoveCursor?.key===key?battleMoveCursor.seq:b.round===1&&!b.judgmentRound?0:last;
   battleMoveCursor={key,seq:last};
   if(last>prior){
     const entries=moves.filter(move=>move.seq>prior).slice(0,18);
     requestAnimationFrame(()=>{
-      if(board.isConnected)animateBattleCardMoves(board,controls,entries);
+      if(!board.isConnected)return;
+      for(const move of entries){
+        if(move.from==='deck'&&['hand','aux'].includes(move.to))playCardGif(board,move.id);
+      }
+      animateBattleCardMoves(board,controls,entries);
     });
   }
   return callback=>{updateHand=callback;update();};
@@ -4247,6 +4278,7 @@ function renderBattleDiscard(b,unit,dock,footer,controls,status){
     choose.setAttribute('aria-pressed',String(selected.has(index)));
     choose.append(el('span',roles[card.role],{class:'compact-card-header'}),
       el('strong',card.name,{class:'compact-card-name'}),el('strong',card.power,{class:'compact-card-power'}));
+    if(cardGifPath(card.image))choose.prepend(cardArtImage(card.image,{className:'hand-art',cardId:card.id}));
     const detail=button('상세',()=>openBattleCard(card,unit));
     detail.className='battle-hand-detail';
     detail.setAttribute('aria-label',card.name+' 상세');
@@ -4586,7 +4618,11 @@ function battlePanel(){
     bindHandView(aux=>{
       const cards=aux?self.auxHand||[]:self.hand;
       readOnly.replaceChildren(el('strong',(aux?'보조 패 ':'손패 ')+cards.length+'장'));
-      for(const card of cards)readOnly.append(button(card.name,()=>openBattleCard(card,self)));
+      for(const card of cards){
+        const detail=button(card.name,()=>openBattleCard(card,self));
+        if(cardGifPath(card.image))detail.prepend(cardArtImage(card.image,{className:'battle-gif-thumb',cardId:card.id}));
+        readOnly.append(detail);
+      }
     });
   }
   const lastRound=b.log.findLastIndex(line=>/^라운드 \d+ 처리$/.test(line));
@@ -4800,7 +4836,7 @@ function battlePanel(){
         event.dataTransfer.setData('application/x-conceptterra-action',card.id);
         event.dataTransfer.effectAllowed='link';
       };
-      const art=state.profile.cards.find(entry=>entry.id===card.id)?.image;
+      const art=card.image||state.profile.cards.find(entry=>entry.id===card.id)?.image;
       if(editable&&card.id)bindTouchCardDrag(label,card.name,selectForDrag);
       label.onclick=event=>{
         if(event.detail&&lastTouchCard===label){lastTouchCard=null;return;}
@@ -4815,7 +4851,7 @@ function battlePanel(){
       label.append(head);
       if(card.requiredState&&card.requiredState!=='any')label.append(el('small',cardStates[card.requiredState]));
       if(card.concept||card.role==='overload')label.append(el('small','정신력 '+effectiveCardCost(self,card,b.round)));
-      if(art)label.append(el('img',undefined,{src:art,alt:'',class:'hand-art'}));
+      if(art)label.append(cardArtImage(art,{className:'hand-art',cardId:card.id}));
       label.append(el('strong',card.name,{class:'compact-card-name'}));
       if(self.cardMarks?.[card.id])label.append(el('small','피해 표식 '+self.cardMarks[card.id],{class:'tag'}));
       if(card.power){

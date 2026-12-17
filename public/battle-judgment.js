@@ -1,3 +1,4 @@
+import {cardArtImage} from './card-gif.js';
 const seenRounds=new Map();
 const pending=new Map();
 const waitingDialogs=new WeakSet();
@@ -180,6 +181,10 @@ export function openBattleJudgments(entries,map,summarizeEffect=effect=>effect.p
     const sideLabel=(text)=>create('strong','judgment-map-label',text);
     panels[0].replaceChildren(sideLabel(entry.left.name),terms[0],totals[0]);
     panels[1].replaceChildren(sideLabel(entry.right.map(unit=>unit.name).join(' · ')),terms[1],totals[1]);
+    for(const [side,panel] of panels.entries()){
+      const card=actionFor(side);
+      if(card?.image)panel.children[0].after(cardArtImage(card.image,{className:'battle-gif-thumb',event:true}));
+    }
     const clash=entry.kind==='clash';
     stage.dataset.result='';
     stage.dataset.phase='approach';

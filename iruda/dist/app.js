@@ -1052,7 +1052,7 @@ function showBattleDummy() {
 function renderBattleLineup() {
   const allUnits = createBattleRoster();
   const roster = allUnits.filter(unit => !battleTutorial || unit.id !== 'eodo');
-  const order = (battleDummy.lineupOrder || []).filter(id => roster.some(unit => unit.id === id));
+  const order = (battleDummy.lineupOrder || []).filter(id => roster.some(unit => unit.id === id)).slice(0,4);
   battleDummy.lineupOrder = order;
   const slots = (start, end) => Array.from({ length: end - start }, (_, index) => {
     const rank = start + index;
@@ -1062,7 +1062,7 @@ function renderBattleLineup() {
   document.querySelector('#node-stage').innerHTML = `<section class="battle-lineup">
     <header><button type="button" id="lineup-back">전으로</button><h2>출전 순서</h2><button type="button" id="lineup-reset">초기화</button></header>
     <div class="squad-layout battle-formation-layout">
-      <aside class="formation-presets lineup-orders" aria-label="출전 및 대기 순서"><h3>출전 <small>4명</small></h3><div class="lineup-slots">${slots(0,4)}</div><h3>대기 <small>${roster.length-4}명</small></h3><div class="lineup-slots bench-slots">${slots(4,roster.length)}</div></aside>
+      <aside class="formation-presets lineup-orders" aria-label="출전 순서"><h3>출전 <small>4명</small></h3><div class="lineup-slots">${slots(0,4)}</div><p>대원마다 정해진 카드 10장으로 싸웁니다.</p></aside>
       <div class="squad-slots lineup-roster">${identities.map(item => {
         const unit = allUnits.find(entry => entry.name === item.name);
         const available = unit && roster.some(entry => entry.id === unit.id);
@@ -1070,14 +1070,14 @@ function renderBattleLineup() {
         return `<button type="button" data-lineup-unit="${unit?.id || 'iruri'}" style="--slot-bg:url('${item.background}')" class="slot-card ${chosen ? 'chosen' : ''} ${available ? '' : 'unavailable'}" ${available ? '' : 'disabled aria-disabled="true"'} aria-label="${item.name}${available ? '' : ' · 출전 불가'}">${renderFormationArtwork(item)}${chosen ? `<span class="lineup-rank">${order.indexOf(unit.id)+1}</span>` : ''}${available ? '' : `<span class="lineup-state">${unit ? '출전 불가' : '지휘 전용'}</span>`}</button>`;
       }).join('')}</div>
     </div>
-    <footer><span>${order.length} / ${roster.length}</span><button type="button" class="primary-button" id="lineup-enter" ${order.length === roster.length ? '' : 'disabled'}>입장</button></footer>
+    <footer><span>${order.length} / 4</span><button type="button" class="primary-button" id="lineup-enter" ${order.length === 4 ? '' : 'disabled'}>입장</button></footer>
   </section>`;
   document.querySelector('#lineup-back').addEventListener('click', () => battleTutorial ? finishMindBattleTutorial(false) : showDokkaebiHub());
   document.querySelector('#lineup-reset').addEventListener('click', () => { battleDummy.lineupOrder = []; renderBattleLineup(); });
   document.querySelectorAll('[data-lineup-unit]').forEach((button) => button.addEventListener('click', () => {
     if (button.disabled) return;
     const id = button.dataset.lineupUnit, index = order.indexOf(id);
-    if (index >= 0) order.splice(index,1); else if (order.length < roster.length) order.push(id);
+    if (index >= 0) order.splice(index,1); else if (order.length < 4) order.push(id);
     battleDummy.lineupOrder = order; renderBattleLineup();
   }));
   document.querySelectorAll('[data-lineup-remove]').forEach((button) => button.addEventListener('click', () => {
@@ -1089,21 +1089,9 @@ function renderBattleLineup() {
 
 function startBattleLineup(order) {
   const roster = createBattleRoster().filter(unit => !battleTutorial || unit.id !== 'eodo');
-  if (order.length !== roster.length || new Set(order).size !== roster.length || order.some((id) => !roster.some((unit) => unit.id === id))) return false;
+  if (order.length !== 4 || new Set(order).size !== 4 || order.some((id) => !roster.some((unit) => unit.id === id))) return false;
   const units = order.map((id,index) => ({ ...roster.find((unit) => unit.id === id), formationOrder: index + 1 }));
-  battleDummy.allies = units.slice(0,4);
-  const positions = [[2,3],[1,2],[2,1],[1,4]];
-  battleDummy.allies.forEach((unit,index) => { [unit.startX,unit.startY] = positions[index]; });
-  resetBattleDummy();
-  battleDummy.bench = units.slice(4);
-  battleDummy.bench.forEach((unit) => {
-    unit.x = null; unit.y = null; unit.queuedActions = []; unit.buffs = []; unit.debuffs = [];
-    unit.drawPile = shuffleCards(makeSkillBag()); unit.discardPile = []; unit.hand = []; drawBattleHand(unit);
-  });
-  battleDummy.lineupOrder = [...order]; battleDummy.lineupReady = true;
-  battleDummy.selected = units[0].id; battleDummy.focusedActionUnitId = units[0].id;
-  battleDummy.selectedActionSlot = null;
-  showBattleDummy();
+  launchIrudaCardBattle(units, Boolean(battleTutorial));
   return true;
 }
 

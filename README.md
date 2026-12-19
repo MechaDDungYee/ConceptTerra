@@ -39,6 +39,8 @@
 - [《이루다 2팀》 목차](01-Projects/%EC%BD%98%EC%85%89%ED%8A%B8%ED%85%8C%EB%9D%BC%20%EC%86%8C%EC%84%A4/%EC%9D%B4%EB%A3%A8%EB%8B%A4%20%EC%86%8C%EC%84%A4/%EC%9D%B4%EB%A3%A8%EB%8B%A4%202%ED%8C%80/%EC%9D%B4%EB%A3%A8%EB%8B%A4%202%ED%8C%80%20-%20%EB%AA%A9%EC%B0%A8.md)
 - [ConceptTerra: Last Passengers](https://conceptterra-last-passengers.vcorea-kr.chatgpt.site/)
 - [PTRPG · 제8국 폐병원 플레이](https://ptrpg-hospital-eight.woodsybow3.chatgpt.site/game/)
+- [이루다 1팀 게임 플레이](https://conceptterra-iruda-team-one.vcorea-kr.chatgpt.site/)
+- [펜타 R 컴퍼니 싱글플레이](https://conceptterra-penta-r.vcorea-kr.chatgpt.site/)
 - [Last Passengers 총 대본 및 진행 가이드](01-Projects/Last%20Passengers/%EC%8B%9C%EB%82%98%EB%A6%AC%EC%98%A4%EC%99%80%20%EA%B5%AC%ED%98%84/%EB%9D%BC%EC%8A%A4%ED%8A%B8%20%ED%8C%A8%EC%8B%A0%EC%A0%80%20%EC%B4%9D%20%EB%8C%80%EB%B3%B8%20%EB%B0%8F%20%EA%B2%8C%EC%9E%84%20%EC%A7%84%ED%96%89%20%EA%B0%80%EC%9D%B4%EB%93%9C.md)
 - [《이루다 1팀》 게임 기획서](01-Projects/%EC%9D%B4%EB%A3%A8%EB%8B%A4%201%ED%8C%80%20%EA%B2%8C%EC%9E%84/%EA%B8%B0%ED%9A%8D/%EC%BD%98%EC%85%89%ED%8A%B8%ED%85%8C%EB%9D%BC_%EC%9D%B4%EB%A3%A8%EB%8B%A41%ED%8C%80_%EC%84%9C%EB%B9%84%EC%8A%A4%ED%98%95%EA%B2%8C%EC%9E%84_%EA%B0%9C%ED%8E%B8%EA%B8%B0%ED%9A%8D%EC%84%9C.txt)
 - [《펜타 R 컴퍼니》 기초 기획서](01-Projects/%ED%8E%9C%ED%83%80%20R%20%EC%BB%B4%ED%8D%BC%EB%8B%88%20%EA%B2%8C%EC%9E%84/%EA%B8%B0%EC%B4%88%20%EA%B8%B0%ED%9A%8D%EC%84%9C.md)

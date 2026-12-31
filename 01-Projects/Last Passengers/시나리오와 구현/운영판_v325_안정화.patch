@@ -1,0 +1,912 @@
+diff --git a/public/battle-forecast.js b/public/battle-forecast.js
+index a2f1d0f..5116c39 100644
+--- a/public/battle-forecast.js
++++ b/public/battle-forecast.js
+@@ -1,3 +1,4 @@
++import {stageRulesForUnit,gameStagePower,gameStageShares,gameStageDamageValue} from './rules.js';
+ import {
+   applauseAttack, applyPowerRatio, awakeningPower, battlePowerShares, battleShieldDamage, cardHitPowers,
+   criticalDamagePercent, flowMathTerms, mentalPower, parsePower, powerAbilityStats, powerAdjustmentStages,
+@@ -89,7 +90,7 @@ function knownAdjustments(card,unit,target,round,clash,units){
+   }
+   return {action,status};
+ }
+-function hitDamage(card,unit,target,hits,round,adjustments,upper){
++function hitDamage(card,unit,target,hits,round,adjustments,upper,limits){
+   const {hitDamageBonus=0,outgoingShieldDamage:shieldFixed=0,outgoingShieldDamagePercent:shieldPercent=0}=adjustments;
+   const type=card.baseDamageType||'hp';
+   const hp=!type.toLowerCase().endsWith('mind'),mind=type==='both'||!hp;
+@@ -116,7 +117,10 @@ function hitDamage(card,unit,target,hits,round,adjustments,upper){
+     if(mind&&!target?.collapsed){
+       const resistance=fixed?0:Math.min(100,(target?.combat?.mindGuard||0)+
+         (target?.mindStatuses?.mindGuard?.through>=round?target.mindStatuses.mindGuard.amount:0));
+-      result.mind+=receive(Math.max(0,Math.floor(Math.floor(power*(type==='both'?card.mindDamagePercent??100:100)/100)*(100-resistance)/100)));
++      const base=Math.floor(power*(type==='both'?card.mindDamagePercent??100:100)/100);
++      const amount=Math.max(0,Math.floor(base*(100-resistance)/100));
++      result.mind+=receive(gameStageDamageValue(limits,amount,
++        Math.floor(hit*(type==='both'?card.mindDamagePercent??100:100)/100)));
+     }
+     const damage=hp?Math.floor(power*(type==='both'?card.hpDamagePercent??100:100)/100):0;
+     if(damage>0){
+@@ -125,7 +129,8 @@ function hitDamage(card,unit,target,hits,round,adjustments,upper){
+         (target.boss??(target.enemy&&target.id==='enemy')?unit.bossOutgoingDamage||0:0)+
+         (unit.boss??(unit.enemy&&unit.id==='enemy')?target.bossIncomingDamage||0:0):0;
+       const ratio=hostile&&!fixed?(unit.outgoingDamagePercent||0)+(target.incomingDamagePercent||0):0;
+-      result.hp+=receive(applyPowerRatio(Math.max(0,damage+fixedBonus-(fixed?0:reduce)),ratio));
++      const amount=applyPowerRatio(Math.max(0,damage+fixedBonus-(fixed?0:reduce)),ratio);
++      result.hp+=receive(gameStageDamageValue(limits,amount,Math.floor(hit*(type==='both'?card.hpDamagePercent??100:100)/100)));
+       if(!fixed)reduce=0;
+     }
+   }
+@@ -183,10 +188,11 @@ function forecastCritical(card,unit){
+   return {chance:disabled?0:Math.max(0,Math.min(100,chance)),charges:disabled?0:unit.critCharges||0,
+     damagePercent:criticalDamagePercent((unit.combat?.critDamageBonus||0)+(unit.critMultiplier||0)+(unit.stacks?.강타||0))};
+ }
+-export function forecastAction(card,unit,target,{round=1,clash=false,intercept=false,distribution=false,units}={}){
++export function forecastAction(card,unit,target,{round=1,clash=false,intercept=false,distribution=false,units,stageLimits}={}){
+   if(!card||!unit)return null;
+   const formulas=cardHitPowers(card).map(parsePower);
+   if(formulas.some(formula=>!formula))return null;
++  const limits=stageRulesForUnit(stageLimits,unit);
+   const {action,status}=knownAdjustments(card,unit,target,round,clash,units);
+   const applause=applauseAttack(card);
+   if(unit.inkBuff?.includes('magenta')&&!['self','tile'].includes(card.target))formulas.push(formulas.at(-1));
+@@ -219,11 +225,11 @@ export function forecastAction(card,unit,target,{round=1,clash=false,intercept=f
+   const lowHits=shares(low),highHits=shares(high);
+   const penalty=clash&&unit.judgmentMark&&target?.enemy&&!intercept?6:0;
+   const clashBonus=clash?(action.hitClashBonus||0)*options.length:0;
+-  const total=hits=>Math.max(0,hits.reduce((sum,value)=>sum+value,0)+clashBonus-penalty);
++  const total=hits=>gameStagePower(limits,Math.max(0,hits.reduce((sum,value)=>sum+value,0)+clashBonus-penalty));
+   const lowPower=total(lowHits),highPower=total(highHits);
+-  const minDamage=hitDamage(card,unit,target,lowHits,round,action);
+-  const maxDamage=hitDamage(card,unit,target,highHits,round,action,true);
+-  let outcomes;
++  const minDamage=hitDamage(card,unit,target,gameStageShares(limits,lowHits),round,action,false,limits);
++  const maxDamage=hitDamage(card,unit,target,gameStageShares(limits,highHits),round,action,true,limits);
++  let outcomes, sampled=false;
+   if(distribution){
+     const hits=options.length>1?options.map(hit=>{
+       const sums=new Map(hit);
+@@ -234,7 +240,9 @@ export function forecastAction(card,unit,target,{round=1,clash=false,intercept=f
+       }
+       return sums;
+     }):options;
+-    const sums=combineSums(hits)||sampledSums(hits);
++    const exact=combineSums(hits);
++    const sums=exact||sampledSums(hits);
++    sampled=!exact;
+     if(sums){
+       outcomes=new Map();
+       for(const [sum,weight] of sums){
+@@ -245,7 +253,7 @@ export function forecastAction(card,unit,target,{round=1,clash=false,intercept=f
+   }
+   return {power:[Math.min(lowPower,highPower),Math.max(lowPower,highPower)],
+     hp:[Math.min(minDamage.hp,maxDamage.hp),Math.max(minDamage.hp,maxDamage.hp)],
+-    mind:[Math.min(minDamage.mind,maxDamage.mind),Math.max(minDamage.mind,maxDamage.mind)],critical:forecastCritical(card,unit),outcomes};
++    mind:[Math.min(minDamage.mind,maxDamage.mind),Math.max(minDamage.mind,maxDamage.mind)],critical:forecastCritical(card,unit),outcomes,sampled};
+ }
+ export function forecastWin(left,right){
+   if(!left||!right)return null;
+diff --git a/public/effect-help.js b/public/effect-help.js
+index 1934da6..857df7d 100644
+--- a/public/effect-help.js
++++ b/public/effect-help.js
+@@ -1,4 +1,15 @@
+ const standardEffectHelp={
++  emitEvent:'효과에 지정한 전투 이벤트를 발생시켜 연결된 효과를 확인합니다.',
++  playSound:'지정한 효과음을 현재 행동 연출에 추가합니다.',
++  imitateEffects:'지정한 카드나 패시브에서 조건에 맞는 효과를 찾아 실행합니다.',
++  forceClashWin:'현재 진행 중인 합의 승자를 지정된 쪽으로 결정합니다.',
++  forceBreakAction:'지정한 행동을 진행할 수 없게 파괴합니다.',
++  forceBreakUnstoppable:'저지불가 속성이 있는 행동도 지정해 파괴할 수 있습니다.',
++  battleCollection:'지정한 구역의 카드나 소지품을 읽고 골라 냅니다. 쓰기가 허용된 항목은 선택한 방식으로 수정합니다.',
++  editList:'선택한 리스트의 항목을 읽거나 추가하고, 제거 또는 순서 변경 결과를 저장합니다.',
++  setVariable:'고른 변수나 키워드 값에 이 블록에서 계산한 값을 대입합니다.',
++  changeVariable:'고른 변수나 키워드 값에 이 블록에서 계산한 차이를 적용합니다.',
++  battleSay:'전투 중 지정된 유닛의 대사를 화면에 표시합니다.',
+   battleMusicCue:'방에 올린 음악을 재생하거나 종료합니다. 재생 우선순위와 기존 BGM을 함께 틀지 여부를 설정합니다.',
+   focusedAreaDamage:'발동 직전 현재 체력이 가장 많은 적을 정합니다. 적 전원에게 보호막 관통 고정 피해를 준 뒤, 선택한 적이 살아 있으면 실제로 깎인 체력의 합계만큼 추가 관통 고정 피해를 줍니다.',
+   mindCostDiscount:'대상의 이후 정신력 비용을 고정값이나 비율로 줄입니다. 카드 기본 비용, 정신력 지불 효과 또는 둘 다에 적용할 수 있습니다. 실제로 비용을 줄인 결제마다 횟수가 차감됩니다. 같은 블록으로 다시 부여하면 기간과 횟수를 갱신합니다.',
+diff --git a/public/game.js b/public/game.js
+index a67b0e2..f4b4781 100644
+--- a/public/game.js
++++ b/public/game.js
+@@ -60,6 +60,28 @@ const turnActions=new Set(['plan','unplan','instantMove','confirmDiscard']);
+ const battleTurn=battle=>battle&&[battle.id,battle.round,battle.phase,!!battle.discardPhase,!!battle.postAttackMovement].join(':');
+ let displayedBattleTurn;
+ const quickTurnActions=new Set(['plan','confirmDiscard']);
++const turnTimingLabels={plan:'행동 확정',confirmDiscard:'버리기 확정',advanceReady:'라운드 진행'};
++const turnTimingSamples=new Map();
++function recordTurnTiming(action,startedAt,retries=0){
++  if(!Object.hasOwn(turnTimingLabels,action))return;
++  const samples=turnTimingSamples.get(action)||[];
++  samples.push({ms:Math.round(performance.now()-startedAt),retries});
++  if(samples.length>100)samples.shift();
++  turnTimingSamples.set(action,samples);
++}
++function battleTimingPanel(){
++  const body=el('div',undefined,{class:'stack'});
++  body.append(note('이 브라우저에서 요청을 보내고 응답을 적용하기까지의 시간입니다. 다른 승객 화면의 반영 시간은 별도로 측정해야 합니다.'));
++  for(const [action,label] of Object.entries(turnTimingLabels)){
++    const samples=turnTimingSamples.get(action)||[];
++    const sorted=samples.map(row=>row.ms).sort((a,b)=>a-b);
++    const at=p=>sorted[Math.ceil(sorted.length*p)-1];
++    body.append(note(samples.length?
++      label+' · '+samples.length+'건 · 중앙값 '+at(.5)+'ms · 95백분위 '+at(.95)+'ms · 충돌 재시도 '+samples.reduce((sum,row)=>sum+row.retries,0)+'회':
++      label+' · 아직 측정된 요청 없음'));
++  }
++  return body;
++}
+ let automaticRoundError;
+ 
+ function canRetryTurn(action,previous,next){
+@@ -79,7 +101,7 @@ function battleSubmitButton(label,pending,action,payload=()=>({})){
+     try{
+       const sent=await send(action,payload());
+       const message=errors.textContent||feedback.textContent;
+-      if(action==='plan'&&!sent&&control.isConnected&&message){
++      if(!sent&&control.isConnected&&message){
+         control.after(el('p',message,{class:'battle-submit-error','role':'alert'}));
+       }
+     }
+@@ -269,16 +291,19 @@ async function send(action,payload={},reportImport=false,form=null){
+     if(typeof payload==='function')payload=await payload();
+     const releasedUnit=action==='unplan'?state.battle?.units.find(u=>u.id===state.me):null;
+     const released=releasedUnit?.plan;
+-    const submitAction=()=>request({action,revision:state.revision,collectionRevision:state.collectionRevision,...payload});
++    const submitAction=()=>request({action,revision:state.revision,collectionRevision:state.collectionRevision,
++      ...(action==='plan'?{autoAdvance:true}:{}),...payload});
++    const timingStart=performance.now();
+     const beforeSubmit=state;
+     const retryLimit=action==='plan'?3:1;
+     for(let retries=0;;retries++){
+       try{
+         state=await submitAction();
++        recordTurnTiming(action,timingStart,retries);
+         break;
+       }catch(error){
+         const turn=quickTurnActions.has(action);
+-        if(retries>=retryLimit||error.status!==409||!turn&&!['dialogue','battleMusic','dialogueCheckCreate','dialogueCheckAttempt','dialogueCheckClose','dialogueSceneStart','storyTunnel','trainPurchase','trainCraft','trainDeckRequest','trainDeckReview','requestEdit','reviewEdit','storyPublish','storyChoice','grantReward'].includes(action))throw error;
++        if(retries>=retryLimit||error.status!==409||!turn&&!['dialogue','battleMusic','dialogueCheckCreate','dialogueCheckAttempt','dialogueCheckClose','dialogueSceneStart','storyTunnel','trainPurchase','trainCraft','trainDeckRequest','trainDeckReview','requestEdit','reviewEdit','storyPublish','storyChoice','storyRecordVirtue','grantReward'].includes(action))throw error;
+         state=await request();
+         if(turn&&!canRetryTurn(action,beforeSubmit,state)){
+           if(action==='plan'&&battleTurn(beforeSubmit.battle)===battleTurn(state.battle)&&state.battle?.units.some(unit=>unit.id===state.me&&unit.ready))break;
+@@ -305,7 +330,7 @@ async function send(action,payload={},reportImport=false,form=null){
+       passiveEdit=conceptToolEdit=null;
+       artForm='normal';artPose='idle';
+       for(const kind of ['character','passive','conceptTool','stack']){
+-        characterJsonDrafts.delete(kind);
++        writeAuthoringDraft(kind,'');
+         authoringReports.delete(kind);
+       }
+     }
+@@ -3738,9 +3763,28 @@ async function downloadCharacterFile(kind,id){
+   }catch(err){errors.textContent=err.message;}
+ }
+ const characterJsonDrafts=new Map();
++function authoringDraftKey(kind){
++  return 'conceptterra:authoring-json:v1:'+(studio?'studio':code)+':'+state.me+':'+kind;
++}
++function readAuthoringDraft(kind){
++  const key=authoringDraftKey(kind);
++  if(!characterJsonDrafts.has(key)){
++    try{characterJsonDrafts.set(key,localStorage.getItem(key)||'');}
++    catch{characterJsonDrafts.set(key,'');}
++  }
++  return characterJsonDrafts.get(key);
++}
++function writeAuthoringDraft(kind,text){
++  const key=authoringDraftKey(kind);
++  characterJsonDrafts.set(key,text);
++  try{
++    if(text&&new Blob([text]).size<=maxCardFileBytes)localStorage.setItem(key,text);
++    else localStorage.removeItem(key);
++  }catch{/* The draft remains available in the current tab. */}
++}
+ const authoringReports=new Map();
+ function authoringJsonEditor(kind,label,format,locked,importJson){
+-  const draft=characterJsonDrafts.get(kind)||'';
++  const draft=readAuthoringDraft(kind);
+   const paste=el('details',undefined,{class:'character-json-import'});
+   paste.open=!!draft;
+   const json=el('textarea',draft,{rows:7,wrap:'off',spellcheck:'false',autocapitalize:'off',autocomplete:'off',
+@@ -3771,7 +3815,7 @@ function authoringJsonEditor(kind,label,format,locked,importJson){
+     paste.open=true;
+     if(json.value!==text){
+       json.value=text;
+-      characterJsonDrafts.set(kind,json.value);
++      writeAuthoringDraft(kind,json.value);
+     }
+     const lines=json.value.split('\n');
+     let start=0;
+@@ -3804,14 +3848,14 @@ function authoringJsonEditor(kind,label,format,locked,importJson){
+   }
+   paste.dataset.authoringEditor=kind;
+   paste.addEventListener('authoring-refresh',()=>{
+-    json.value=characterJsonDrafts.get(kind)||'';
++    json.value=readAuthoringDraft(kind);
+     if(json.value)paste.open=true;
+     syncNumbers();
+     showReport();
+   });
+   json.addEventListener('scroll',syncNumbers,{passive:true});
+   json.addEventListener('input',()=>{
+-    characterJsonDrafts.set(kind,json.value);
++    writeAuthoringDraft(kind,json.value);
+     syncNumbers();
+   });
+   const save=button('JSON 저장',async()=>{
+@@ -3851,7 +3895,7 @@ function characterFileControls(kind,locked,empty=false){
+   const refresh=()=>panel.querySelector('[data-authoring-editor="'+kind+'"]')?.dispatchEvent(new Event('authoring-refresh'));
+   const importJson=async(text,size)=>{
+     if(busy)return;
+-    const draft=characterJsonDrafts.get(kind)||'';
++    const draft=readAuthoringDraft(kind);
+     const source=text.replace(/^\uFEFF/,'');
+     try{
+       if(size>maxCardFileBytes)throw new Error('JSON은 1.2MB 이하여야 해요.');
+@@ -3864,9 +3908,9 @@ function characterFileControls(kind,locked,empty=false){
+       if(!saved)return;
+       const rows=jsonDiagnosticLines(source,saved.importDiagnostics||[]);
+       authoringReports.set(kind,{rows,text:rows.length?source:''});
+-      if((characterJsonDrafts.get(kind)||'')===draft){
+-        if(rows.length)characterJsonDrafts.set(kind,source.replace(/\r\n?/g,'\n'));
+-        else if(draft===text)characterJsonDrafts.delete(kind);
++      if((readAuthoringDraft(kind))===draft){
++        if(rows.length)writeAuthoringDraft(kind,source.replace(/\r\n?/g,'\n'));
++        else if(draft===text)writeAuthoringDraft(kind,'');
+       }
+     }catch(err){
+       const message=err instanceof SyntaxError?jsonSyntaxMessage(source,err):err.message;
+@@ -4721,7 +4765,8 @@ function cards(){
+ function saveSlotsPanel(){
+   if(!state.manager||studio)return null;
+   const panel=el('details',undefined,{class:'stack campaign-saves'});
+-  panel.append(el('summary','캠페인 저장 · 불러오기'));
++  panel.append(el('summary','캠페인 저장 · 불러오기'),
++    note('이 방의 전투, 열차 진행, 승객 자원, 스토리 장면·판정을 복원합니다. 참가자·카드 보관함·상점·채팅 기록은 별도로 유지됩니다.'));
+   if(state.savedAt)panel.append(note('자동 저장됨 · '+new Date(state.savedAt).toLocaleString()));
+   for(let slot=1;slot<=3;slot++){
+     const saved=state.saveSlots?.find(item=>item.slot===slot);
+@@ -4732,7 +4777,7 @@ function saveSlotsPanel(){
+       if(saved&&!window.confirm(slot+'번 저장을 덮어쓸까요?'))return;
+       return send('saveSlot',{slot});
+     });
+-    write.disabled=!state.battle&&!state.campaign;
++    write.disabled=!state.battle&&!state.campaign&&!state.storyOpening&&!state.storyMode?.index;
+     actions.append(write);
+     if(saved)actions.append(
+       button('이어하기',()=>{if(window.confirm('현재 진행을 이 저장으로 바꿀까요?'))return send('loadSlot',{slot});}),
+@@ -5066,13 +5111,31 @@ function openCharacterBoarding(){
+ }
+ function startPanel(){
+   const showReport=()=>button('전투 통계',openBattleReport);
+-  if(state.storyOpening||state.storyFinale&&state.storyFinale.phase!=='complete')return section(state.storyOpening?.title||'종막',
+-    button('대화창에서 장면 진행',openDialogue,true),...(state.battleReport?[showReport()]:[]));
++  const saves=saveSlotsPanel();
++  const progress=state.storyMode;
++  const result=progress?.settlement;
++  const journeySummary=el('div',undefined,{class:'stack'});
++  if(result)journeySummary.append(note([result.title,result.result,result.orb?'개념구 획득':null].filter(Boolean).join(' · ')));
++  if(progress?.index||state.storyOpening)journeySummary.append(note('기믹으로 얻은 개념구 '+progress.puzzleOrbs+' / '+progress.requiredOrbs));
++  for(const record of progress?.virtues||[])journeySummary.append(note(record));
++  if(progress?.virtuePassengers?.length){
++    const form=formFor('storyRecordVirtue',(_,data)=>({target:data.get('target'),record:data.get('record')}));
++    form.append(field('승객',select('target',progress.virtuePassengers.map(({id,name})=>[id,name]))),
++      field('미덕과 이를 보여 준 선택',input('record','','text',{required:true,maxlength:160})),
++      submit('미덕 기록'));
++    const details=el('details');
++    details.append(el('summary','GM · 미덕 기록'),form);
++    journeySummary.append(details);
++  }
++  if(state.storyOpening||state.storyFinale&&state.storyFinale.phase!=='complete'){
++    return section(state.storyOpening?.title||'종막',button('대화창에서 장면 진행',openDialogue,true),
++      journeySummary,...(saves?[saves]:[]),...(state.battleReport?[showReport()]:[]));
++  }
+   const root=section('빈 객차',note('눈을 뜨자 객차에는 남은 승객들뿐입니다. 존속의 집행체가 열차에 들어옵니다.'));
+   if(state.battleReport)root.append(showReport());
+   if(!studio)root.append(button('캐릭터 선택',openCharacterBoarding));
+-  const saves=saveSlotsPanel();
+   if(saves)root.append(saves);
++  root.append(journeySummary);
+   root.append(battleSettingsButton());
+   const train=trainCheckpoints();
+   if(train)root.append(train);
+@@ -5081,7 +5144,6 @@ function startPanel(){
+   addStoryButtons(root);
+   if(!state.manager){root.append(note('GM 또는 방장이 전투를 시작할 때까지 기다려 주세요.'));return root;}
+   if(state.canGrantRewards)root.append(button('GM 보상 지급',openRewardGrant));
+-  const progress=state.storyMode;
+   const modes=el('div',undefined,{class:'row'});
+   const chooseMode=mode=>{selectedBattleMode=mode;render();};
+   const story=button('스토리 모드',()=>chooseMode('story'),selectedBattleMode==='story');
+@@ -5094,7 +5156,6 @@ function startPanel(){
+   root.append(modes);
+   if(!selectedBattleMode)return root;
+   const storyMode=selectedBattleMode==='story';
+-  if(storyMode)root.append(note('기믹으로 얻은 개념구 '+progress.puzzleOrbs+' / '+progress.requiredOrbs));
+   if(storyMode&&progress.index===progress.length){root.append(note('스토리 모드의 모든 장면을 마쳤습니다.'));return root;}
+   const form=formFor('start',async(_,data)=>{
+     const visuals=storyMode?[]:await Promise.all(Object.entries(battleVisualLimits).map(async([key,{bytes,side}])=>
+@@ -5216,8 +5277,8 @@ function renderActionForecast(panel,{left,right,target,targets,centerTile,relate
+   const leftTarget=clash?right?.unit:target||right?.unit;
+   const rightTarget=clash?left.unit:right?.target;
+   const units=state.battle?.units;
+-  const ours=forecastAction(left.intent.card,left.unit,leftTarget,{round,clash,intercept,distribution:clash,units});
+-  const theirs=right&&forecastAction(right.intent.card,right.unit,rightTarget,{round,clash,distribution:clash,units});
++  const ours=forecastAction(left.intent.card,left.unit,leftTarget,{round,clash,intercept,distribution:clash,units,stageLimits:state.battle?.stageLimits});
++  const theirs=right&&forecastAction(right.intent.card,right.unit,rightTarget,{round,clash,distribution:clash,units,stageLimits:state.battle?.stageLimits});
+   const win=clash?forecastWin(ours?.outcomes,theirs?.outcomes):null;
+   const loss=clash?forecastWin(theirs?.outcomes,ours?.outcomes):null;
+   const percent=value=>new Intl.NumberFormat('ko-KR',{style:'percent',maximumFractionDigits:1}).format(value);
+@@ -5310,7 +5371,8 @@ function renderActionForecast(panel,{left,right,target,targets,centerTile,relate
+   const point=centerTile==null?null:gridPoint(centerTile);
+   const aimed=[point&&'광역 중심 '+String.fromCharCode(65+point.x)+(point.y+1),
+     targets?.length&&targets.map(unit=>unit.name).join(' · ')].filter(Boolean).join(' / ');
+-  const caption=el('small',[aimed,clash?'왼쪽 기준':'','예상 수치 · 기본 타격 적중 기준'].filter(Boolean).join(' · '),{class:'forecast-footnote'});
++  const caption=el('small',[aimed,clash?'왼쪽 기준':'','추정치 · 기본 타격 적중 기준 · 조건부 효과와 패시브 일부 미반영',
++    (ours?.sampled||theirs?.sampled)&&'승률 표본 추정'].filter(Boolean).join(' · '),{class:'forecast-footnote'});
+   panel.replaceChildren(scores,cards,caption);
+   panel.hidden=false;
+   scrollActionForecast(panel);
+@@ -6098,6 +6160,27 @@ function battlePanel(){
+   if(editControls)menuItems.append(editControls);
+   const saves=saveSlotsPanel();
+   if(saves)menuItems.append(saves);
++  if(state.manager){
++    menuItems.append(button('전투 응답 시간',()=>{
++      const dialog=battleDialog('전투 응답 시간',battleTimingPanel());
++      document.body.append(dialog);
++      dialog.addEventListener('close',()=>dialog.remove(),{once:true});
++      dialog.showModal();
++    }));
++    if(b.roundWait?.units.length){
++      const labels={plan:'행동 대기',movement:'즉시 이동 건너뛰기',discard:'최소 패 버리기'};
++      const label=labels[b.roundWait.phase];
++      const recovery=el('details');
++      recovery.append(el('summary','대기 승객 대신 처리'));
++      for(const passenger of b.roundWait.units){
++        recovery.append(button(passenger.name+' · '+label,()=>{
++          if(!confirm(passenger.name+' 승객을 대신해 이번 입력을 처리할까요?'))return;
++          return send('skipRoundInput',{battleId:b.id,round:b.round,phase:b.roundWait.phase,target:passenger.id});
++        }));
++      }
++      menuItems.append(recovery);
++    }
++  }
+   if(state.manager&&b.phase==='planning'&&!discardPhase&&!b.postAttackMovement){
+     const choices=b.units.filter(u=>!u.enemy&&u.hp>0);
+     const settings=formFor('intent',(_,data)=>({target:data.get('target'),foeIntent:data.get('foeIntent')}));
+@@ -6371,7 +6454,9 @@ function battlePanel(){
+   const dock=el('div',undefined,{class:'battle-dock'});
+   const status=el('p','',{class:'battle-turn-status','aria-live':'polite'});
+   const progressError=el('p',automaticRoundError?.turn===battleTurn(b)?automaticRoundError.message:'',{class:'battle-progress-error error',role:'alert'});
+-  dock.append(progressError);
++  const waiting=el('p',undefined,{class:'battle-wait-status','aria-live':'polite'});
++  dock.append(progressError,waiting);
++  updateBattleWait(b,waiting);
+   if(b.survival){
+     const {stage,count,available}=b.survival;
+     const status=note('존속 '+stage+'/3단계 · 내보인 개념구 '+count+'/3');
+@@ -8109,6 +8194,16 @@ const activePointers=new Set();
+ let activeBattleDrag=null;
+ const popoversSupported=typeof HTMLElement.prototype.showPopover==='function';
+ 
++function updateBattleWait(b,node=panel.querySelector('.battle-wait-status')){
++  if(!node)return;
++  const wait=b?.roundWait;
++  const labels={plan:'행동 미확정',movement:'즉시 이동 대기',discard:'패 버리기 대기'};
++  const message=!wait?'':wait.phase==='paused'?'판정 일시 정지':wait.units.length?
++    labels[wait.phase]+' · '+wait.units.map(unit=>unit.name).join(', '):
++    '입력 완료 · 라운드 진행 준비';
++  if(node.textContent!==message)node.textContent=message;
++  node.hidden=!message;
++}
+ function editingSessionView(){
+   const focused=document.activeElement;
+   return activePointers.size>0||!!activeBattleDrag||
+@@ -8130,6 +8225,7 @@ function applyRemoteState(previous){
+   syncEditInbox();
+   syncBattleToolInventory();
+   const before=previous.battle, after=state.battle;
++  updateBattleWait(after);
+   if(before?.id!==after?.id||before?.round!==after?.round||before?.phase!==after?.phase)battleDraft=null;
+   syncBattleMusic(after,state.battleMusic);
+   if(tab==='battle'&&battleDialogue?.root.isConnected&&!hasPendingJudgments(after)&&!panel.querySelector('[data-cinematic]')){
+@@ -8257,7 +8353,7 @@ try{
+   });
+   const fullRefreshInterval=2300;
+   const battlePollInterval=200;
+-  let lastFullRefresh=performance.now();
++  let lastFullRefresh=performance.now(),pollFailures=0;
+   // Room membership and collection changes can happen without updating the battle revision.
+   const battleIsActive=()=>!studio&&state?.battle?.phase==='planning';
+   const pollInterval=()=>battleIsActive()?battlePollInterval:fullRefreshInterval;
+@@ -8270,12 +8366,15 @@ try{
+       const checkRevision=battleIsActive()&&startedAt-lastFullRefresh<fullRefreshInterval;
+       const next=await request(undefined,checkRevision?before.revision:undefined);
+       if(busy||paperSending||state!==before)return;
++      pollFailures=0;
++      flushRemoteRender();
+       if(!next){
+-        flushRemoteRender();
+         const battle=state.battle;
+         if(battle?.readyToAdvance&&!panel.querySelector('.judgment-map,[data-cinematic]')){
+           try{
++            const started=performance.now();
+             const advanced=await request({action:'advanceReady',revision:state.revision,battleId:battle.id,round:battle.round});
++            recordTurnTiming('advanceReady',started);
+             if(!busy&&!paperSending&&state===before){
+               automaticRoundError=null;
+               state=advanced;
+@@ -8306,8 +8405,10 @@ try{
+       flushRemoteRender();
+     }catch{
+       failed=true;
++      pollFailures++;
++      if(pollFailures===2)showFeedback('연결이 불안정해요. 자동으로 다시 연결하고 있어요.');
+     }finally{
+-      const delay=failed?fullRefreshInterval:pollInterval();
++      const delay=failed?Math.min(12000,fullRefreshInterval*2**Math.min(3,pollFailures-1)):pollInterval();
+       setTimeout(pollGameState,Math.max(0,delay-(performance.now()-startedAt)));
+     }
+   }
+diff --git a/public/rules.js b/public/rules.js
+index c87af1e..e68f214 100644
+--- a/public/rules.js
++++ b/public/rules.js
+@@ -1081,6 +1081,33 @@ export function cardUsable(unit,card,round){
+ 
+ export const cardUsesAuxiliaryHand=card=>!!card&&(card.temporary||card.concept||card.role==='overload'||
+   ['collapsed','awakened'].includes(cardState(card.requiredState))||['demonOffer','selfMeaning','rebuildShell'].includes(card.id));
++export function stageRulesForUnit(limits,actor){
++  return limits&&(limits.side==='all'||(limits.side==='enemies'?actor?.enemy:actor&&!actor.enemy))?limits:null;
++}
++export function gameStagePower(limits,power){
++  if(!limits||power<=0)return power;
++  return Math.max(limits.powerMin??0,Math.min(limits.powerMax??Number.MAX_SAFE_INTEGER,power));
++}
++export function gameStageShares(limits,rolls){
++  if(!limits)return rolls;
++  const sum=rolls.reduce((total,roll)=>total+roll,0);
++  const limited=gameStagePower(limits,sum);
++  if(limited===sum)return rolls;
++  let weight=0,last=0;
++  return rolls.map(roll=>{
++    weight+=roll;
++    const boundary=weight===sum?limited:Math.round(limited*(weight/sum));
++    const share=boundary-last;
++    last=boundary;
++    return share;
++  });
++}
++export function gameStageDamageValue(limits,damage,base){
++  if(damage<=0||!limits)return damage;
++  const bound=(value,round)=>limits.damageUnit==='percent'?round(Math.max(0,base)*value/100):value;
++  const maximum=limits.damageMax==null?Number.MAX_SAFE_INTEGER:bound(limits.damageMax,Math.floor);
++  return Math.max(Math.min(maximum,bound(limits.damageMin??0,Math.ceil)),Math.min(maximum,damage));
++}
+ export const deckSize = 10;
+ export const deckCopyLimit = 3;
+ 
+diff --git a/scripts/battle-forecast.test.mjs b/scripts/battle-forecast.test.mjs
+index 2322b81..f4aabbd 100644
+--- a/scripts/battle-forecast.test.mjs
++++ b/scripts/battle-forecast.test.mjs
+@@ -64,3 +64,15 @@ test('clash forecast sums only living units in the selected stack scope',()=>{
+   const attack={...card('0'),hitPowerExpressions:[{type:'stackValue',subject:'all',metric:'count',tag:'표식'}]};
+   assert.deepEqual(forecastAction(attack,left,right,{clash:true,units:[left,right,down]}).power,[5,5]);
+ });
++
++test('stage limits cap both forecast rolls and damage on the configured side',()=>{
++  const attack={...card('12'),baseDamageType:'piercingFixedHp'};
++  const stageLimits={side:'allies',powerMax:6,damageUnit:'fixed',damageMax:4};
++  const allied=forecastAction(attack,player,enemy,{stageLimits,distribution:true});
++  assert.deepEqual(allied.power,[6,6]);
++  assert.deepEqual(allied.hp,[4,4]);
++  assert.deepEqual([...allied.outcomes],[[6,1]]);
++  const opposing=forecastAction(attack,enemy,player,{stageLimits});
++  assert.deepEqual(opposing.power,[12,12]);
++  assert.deepEqual(opposing.hp,[12,12]);
++});
+diff --git a/scripts/effect-help.test.mjs b/scripts/effect-help.test.mjs
+index b1f817e..1a549e0 100644
+--- a/scripts/effect-help.test.mjs
++++ b/scripts/effect-help.test.mjs
+@@ -67,7 +67,7 @@ test('encounter card body links use encounter-specific rules',()=>{
+     railPierce:['보호막','조준선'],
+     judgeNail:['표식','보호막'],
+     collectOverdue:['미수금'],
+-    blissWhisper:['세뇌','황홀한 빛'],
++    blissWhisper:['황홀한 빛'],
+   };
+   for(const [id,names] of Object.entries(expected)){
+     const body=enemyCardNotes[id];
+diff --git a/scripts/game.test.mjs b/scripts/game.test.mjs
+index 0beaaee..4cb4d3b 100644
+--- a/scripts/game.test.mjs
++++ b/scripts/game.test.mjs
+@@ -3500,7 +3500,7 @@ test('shared cards enter a different collection as independent copies and file i
+   guest=take.body;
+   const copy=guest.profile.cards[0];
+   assert.notEqual(copy.id,original.id);
+-  assert.deepEqual({...copy,id:original.id},original);
++  assert.deepEqual(copy,{...original,id:copy.id,importedCard:true});
+   await f.act('cardUnshare',{id:post.id});
+   assert.equal((await f.send(f.endpoint,undefined,join.cookie)).body.profile.cards[0].id,copy.id);
+   const upload=cards=>f.send(f.endpoint+'?import=1',{action:'cardImport',collectionRevision:guest.collectionRevision,
+@@ -6537,15 +6537,15 @@ test('concept tools equip independently, activate in battle, and survive charact
+   assert.equal(f.state.profile.conceptTools[0].enabled,true);
+ });
+ 
+-test('equipment accepts ten items and a stack scan counts qualified allies rather than stacks',async()=>{
++test('the collection accepts more than ten tools and a stack scan counts qualified allies rather than stacks',async()=>{
+   const f=await fixture();
+   const condition={type:'condition',condition:'stackScan',tag:'집중',scope:'allies',metric:'count',minimum:1,threshold:2,op:'gte'};
+   const tool={name:'두 사람의 호흡',enabled:true,effects:[{when:'turnStart',kind:'shield',amount:9,to:'self',
+     flow:[{kind:'if',id:1,branch:'then',test:condition}]}]};
+   await f.act('conceptTool',{tool});
+   for(let index=1;index<10;index++)await f.act('conceptTool',{tool:{...tool,name:'장신구 '+index,enabled:false}});
+-  const overflow=await f.send(f.endpoint,{action:'conceptTool',tool,revision:f.state.revision},f.host.cookie);
+-  assert.equal(overflow.status,400);
++  await f.act('conceptTool',{tool:{...tool,name:'열한 번째 도구',enabled:false}});
++  assert.equal(f.state.profile.conceptTools.length,11);
+   await f.act('start',{solo:true,bots:2});
+   assert.equal(livingForm(f).shield,0);
+   configureBattle(f,(b,self)=>{
+@@ -7460,7 +7460,7 @@ test('a room BGM upload can be played by room members and a card can override it
+   await f.act('battleMusic',{track:'auto'});
+   await f.act('start',{solo:true,bots:0,encounter:'artist01'});
+   configureBattle(f,(b,self)=>{self.hand=[card.id,'hold'];b.units.enemy.blockedRounds=1;});
+-  await f.act('plan',{card:card.id,targets:[]});
++  await f.act('plan',{card:card.id,targets:[],requestDiscard:true});
+   await f.act('round',{}, {autoDiscard:false});
+   assert.deepEqual(f.state.battle.musicCues,[]);
+   await f.act('confirmDiscard',{battleId:f.state.battle.id,round:f.state.battle.round,cards:[]});
+@@ -8857,7 +8857,10 @@ test('ordinary boss turns follow the party action budget and reserve a finisher
+     // A bot damaging the judge would mark it and unlock the two-hit axe pattern.
+     Object.assign(b.units.bot0,{hp:3000,maxHp:3000,hand:[],deck:[],grave:[],auxHand:[]});
+     b.foeDeck.index=0;
+-    b.units.enemy.blockedRounds=1;
++    // Keep the pattern budget test independent of the scales' random area debuffs.
++    self.pos=0;
++    b.units.bot0.pos=1;
++    Object.assign(b.units.enemy,{pos:39,immovable:true,blockedRounds:1});
+   });
+   const next=async()=>{await f.act('plan',{cards:[]});await f.act('round');};
+   await next();
+@@ -9191,3 +9194,76 @@ test('a player can request voluntary discard below the hand limit when confirmin
+   assert.equal(f.state.battle.discardPhase,undefined);
+   assert.equal(livingForm(f).graveCount,1);
+ });
++
++test('the GM can skip one missing passenger input and the final submission resolves exactly once',async()=>{
++  const f=await fixture();
++  const passengers=[];
++  for(let seat=1;seat<=4;seat++){
++    const passenger=await f.send(f.room+'/join',{name:'승객 '+seat});
++    await f.send(f.room+'/seat',{id:passenger.body.me,seat},f.host.cookie);
++    passengers.push(passenger);
++  }
++  await f.act('start',{bots:0,mode:'custom'});
++  configureBattle(f,b=>{b.units.enemy.blockedRounds=1;});
++  let current=f.state;
++  const {id,round}=current.battle;
++  const submit=(action,cookie,fields={})=>f.send(f.endpoint,{
++    action,battleId:id,round,revision:current.revision,...fields
++  },cookie);
++  const [,second,third,absent]=passengers;
++  const target=absent.body.me;
++  for(const passenger of passengers.slice(0,2)){
++    const planned=await submit('plan',passenger.cookie,{cards:[],autoAdvance:true});
++    assert.equal(planned.status,200,JSON.stringify(planned.body));
++    current=planned.body;
++  }
++  assert.equal(current.battle.round,round);
++  assert.deepEqual(current.battle.roundWait.units.map(unit=>unit.id),[third.body.me,target]);
++  assert.equal((await submit('skipRoundInput',second.cookie,{phase:'plan',target})).status,403);
++  assert.equal((await submit('skipRoundInput',f.host.cookie,{phase:'discard',target})).status,400);
++  const skipped=await submit('skipRoundInput',f.host.cookie,{phase:'plan',target});
++  assert.equal(skipped.status,200,JSON.stringify(skipped.body));
++  current=skipped.body;
++  assert.deepEqual(current.battle.roundWait.units.map(unit=>unit.id),[third.body.me]);
++  const last=await submit('plan',third.cookie,{cards:[],autoAdvance:true});
++  assert.equal(last.status,200,JSON.stringify(last.body));
++  assert.equal(last.body.battle.round,round+1);
++  const duplicate=await submit('plan',third.cookie,{cards:[],autoAdvance:true,revision:last.body.revision});
++  assert.equal(duplicate.status,400);
++  const rejoined=(await f.send(f.endpoint,undefined,absent.cookie)).body;
++  assert.equal(rejoined.me,target);
++  assert.equal(rejoined.battle.round,round+1);
++  assert.ok(rejoined.battle.roundWait.units.some(unit=>unit.id===target));
++});
++
++test('GM can skip instant movement and voluntary discard without removing the passenger',async()=>{
++  const f=await fixture();
++  await f.act('start',{solo:true,bots:0});
++  configureBattle(f,(b,self)=>{self.instantMove=1;self.hand=['strike','guard'];b.units.enemy.blockedRounds=1;});
++  const {id,round}=f.state.battle;
++  const scope={battleId:id,round,target:f.state.me};
++  await f.act('skipRoundInput',{...scope,phase:'movement'});
++  assert.equal(f.state.battle.roundWait.phase,'plan');
++  await f.act('plan',{...scope,cards:[],autoAdvance:true,requestDiscard:true});
++  assert.equal(f.state.battle.roundWait.phase,'discard');
++  assert.equal(f.state.battle.discardPhase.minimum,0);
++  await f.act('skipRoundInput',{...scope,phase:'discard'});
++  assert.equal(f.state.battle.round,round+1);
++  assert.ok(livingForm(f));
++});
++
++test('a scene can be saved in the first room slot and restored to its saved cursor',async()=>{
++  const f=await fixture();
++  await f.act('start',{mode:'story',opening:true,solo:true,bots:0});
++  const {id,cursor}=f.state.storyOpening;
++  assert.ok(f.state.storyMode.virtuePassengers.some(passenger=>passenger.id===f.state.me));
++  await f.act('storyRecordVirtue',{target:f.state.me,record:'용기 · 먼저 빈 객차를 확인했다'});
++  await f.act('saveSlot',{slot:1});
++  await f.act('storyRecordVirtue',{target:f.state.me,record:'배려 · 뒤에 남은 승객을 기다렸다'});
++  await f.act('storyAdvance',{id,cursor});
++  assert.notEqual(f.state.storyOpening.cursor,cursor);
++  await f.act('loadSlot',{slot:1});
++  assert.equal(f.state.storyOpening.id,id);
++  assert.equal(f.state.storyOpening.cursor,cursor);
++  assert.deepEqual(f.state.storyMode.virtues,['용기 · 먼저 빈 객차를 확인했다']);
++});
+diff --git a/worker/game.js b/worker/game.js
+index 5e65555..adf5169 100644
+--- a/worker/game.js
++++ b/worker/game.js
+@@ -1,3 +1,4 @@
++import {stageRulesForUnit,gameStagePower,gameStageShares,gameStageDamageValue} from '../public/rules.js';
+ import {recipientProgramModes,recipientCandidatePools,recipientRankModes,recipientProgramRange,maxRecipientRules,systemVariableFields,battleCollectionZones,battleCollectionFields,writableCollectionFields,cardSelectionFilter,listOperations,listValueOperations,listResultOperations,listFormulaOperations} from '../public/rules.js';
+ import {cardGifPath} from '../public/rules.js';
+ import {maxRoomMusicBytes,battleMusicCueModes,battleMusicCueEnds} from '../public/rules.js';
+@@ -3192,35 +3193,10 @@ function gameStageBounds(state,settings){
+   }
+   return state.stageLimitOverrides?.[key]??defaults;
+ }
+-function gameStageRules(b,actor){
+-  const limits=b.stageLimits;
+-  return limits&&(limits.side==='all'||(limits.side==='enemies'?actor?.enemy:actor&&!actor.enemy))?limits:null;
+-}
+-function gameStagePower(limits,power){
+-  if(!limits||power<=0)return power;
+-  return bounded(power,limits.powerMin??0,limits.powerMax??Number.MAX_SAFE_INTEGER);
+-}
+-function gameStageShares(limits,rolls){
+-  if(!limits)return rolls;
+-  const sum=rolls.reduce((total,roll)=>total+roll,0);
+-  const limited=gameStagePower(limits,sum);
+-  if(limited===sum)return rolls;
+-  let weight=0,last=0;
+-  return rolls.map(roll=>{
+-    weight+=roll;
+-    const boundary=weight===sum?limited:Math.round(limited*(weight/sum));
+-    const share=boundary-last;
+-    last=boundary;
+-    return share;
+-  });
+-}
++const gameStageRules=(battle,actor)=>stageRulesForUnit(battle.stageLimits,actor);
+ function gameStageDamage(b,actor,damage,base,origin){
+-  if(damage<=0||origin.capReplacement||origin.deferred)return damage;
+-  const limits=gameStageRules(b,actor);
+-  if(!limits)return damage;
+-  const bound=(value,round)=>limits.damageUnit==='percent'?round(Math.max(0,base)*value/100):value;
+-  const maximum=limits.damageMax==null?Number.MAX_SAFE_INTEGER:bound(limits.damageMax,Math.floor);
+-  return bounded(damage,Math.min(maximum,bound(limits.damageMin??0,Math.ceil)),maximum);
++  if(origin.capReplacement||origin.deferred)return damage;
++  return gameStageDamageValue(gameStageRules(b,actor),damage,base);
+ }
+ function gameStoryStop(index,route){
+   const stop=storyStops[index];
+@@ -3255,6 +3231,10 @@ function gameStoryParty(b,members,actor,solo){
+ }
+ function gameRecordStoryOutcome(run,b){
+   const id=b.encounter?.id, result=b.outcome;
++  run.lastSettlement={
++    title:gameStoryStageName(b)||b.encounter?.name||'정류장',
++    result:b.result,kind:result?.tier||result?.kind,orb:!!result?.orb
++  };
+   const puzzle=!!storyOrbs[id]&&result?.tier==='puzzleSolved'&&result.orb===storyOrbs[id];
+   if(puzzle)(run.puzzleOrbs??={})[id]=result.orb;
+   if(b.result!=='승리')return;
+@@ -6947,7 +6927,12 @@ function gameLoopRevert(state,input){
+   campaign.residue++;
+   campaign.station=checkpoint.station;
+   campaign.party=party;
+-  if(checkpoint.storyRun)state.storyRun=structuredClone(checkpoint.storyRun);
++  if(checkpoint.storyRun){
++    const remembered=state.storyRun?.virtues||{};
++    const run=state.storyRun=structuredClone(checkpoint.storyRun);
++    const virtues=run.virtues??={};
++    for(const [id,records] of Object.entries(remembered))virtues[id]={...virtues[id],...records};
++  }
+   campaign.checkpoints=campaign.checkpoints.slice(0,campaign.checkpoints.indexOf(checkpoint)+1);
+   for(const unit of party)Object.assign(state.profiles[unit.id]??={cards:[],deck:[]},{mind:unit.mind,orbs:unit.orbs});
+   state.battle=null;
+@@ -11818,6 +11803,19 @@ function gamePendingDiscards(b,members){
+       !Object.hasOwn(b.roundDiscard.confirmed,id)?[unit]:[];
+   });
+ }
++function gameRoundWait(b,members){
++  if(!gameActive(b))return null;
++  if(b.paper?.paused)return {phase:'paused',units:[]};
++  const moving=gamePendingInstantMoves(b,members);
++  const phase=moving.length?'movement':b.roundDiscard?'discard':'plan';
++  const pending=moving.length?moving:phase==='discard'?gamePendingDiscards(b,members):gameAwaiting(b,members);
++  return {phase,units:pending.map(({id,name})=>({id,name}))};
++}
++function gameResolveReadyRound(b,members){
++  if(!gameRoundReady(b,members))return;
++  if(b.roundDiscard||b.postAttackMovement)gameAdvanceRoundCleanup(b,members);
++  else gameResolve(b,members);
++}
+ function gameRoundReady(b,members){
+   return gameActive(b)&&!b.paper?.paused&&!gamePendingInstantMoves(b,members).length&&
+     (b.roundDiscard||b.postAttackMovement?!gamePendingDiscards(b,members).length:!gameAwaiting(b,members).length);
+@@ -11911,6 +11909,7 @@ function gameView(state,revision,actor,manager,members) {
+       ...(gameNewConcept(b)?{mechanic:{proof:b.encounter.proof,elevator:b.encounter.elevator,entry:b.encounter.entry,
+         recorded:b.encounter.names?.length,censusBan:b.encounter.censusBan,monuments:b.encounter.monuments,coreHits:b.encounter.coreHits,coreExposed:b.encounter.coreRound===b.round,
+         warm:b.encounter.warmRound===b.round,aura:b.encounter.aura}}:{}),subdueOrder:b.encounter.subdueOrder,rank:Array.isArray(b.encounter.rank)?b.encounter.rank:undefined,difficulty:b.encounter.difficulty??(typeof b.encounter.rank==='string'?b.encounter.rank:undefined),negotiating:b.encounter.breakRound===b.round,...(gameIsBright(b)&&(manager||b.encounter.stage>1)?{stage:b.encounter.stage}:{})},zones:b.zones,outcome:b.outcome}:{}),log:gameVisibleLog(b.log,manager),walls:b.walls,extraWalls:b.extraWalls,tiles:b.tiles,poses:b.poses||[],
++    roundWait:gameRoundWait(b,members),
+     readyToAdvance:gameRoundReady(b,members)&&(manager||!!b.units[actor]&&!b.units[actor].bot&&!b.units[actor].enemy),
+     awaiting:gameActive(b)?gameAwaiting(b,members).map(u=>u.name):[],clashActor:Object.keys(b.plans||{}).find(id=>gameHasClash(b.plans[id])),
+     units:Object.values(b.units).filter(unit=>!unit.excluded||unit.id===actor).map(({library,hand,deck,grave,exile,auxHand,cardMoves,cover,effectUsage,passives,cardMarks,configuredDeck,lifeSteal,poisonSources,shieldSlots,queuedShields,activityLocations,locationTags,stackTraits,stackDefinitions,sealedHighest,stackRuns,damageDebt,damageOverTime,delayedStrike,battleRecovery,controlledIndex,controlledPower,cardUseCounts,rewardCardNames,rewardSeals,lastRewardCardName,rewardDebtSource,rewardDebtInterest,rewardCensusCost,rewardCensusGenerated,keywordUses,mindCostDiscounts,conceptTools,consumedConceptTools,...unit})=>({
+@@ -11963,7 +11962,8 @@ function gameSaveSnapshot(state){
+   const party=Object.fromEntries(Object.entries(state.profiles).map(([id,profile])=>[
+     id,{mind:profile.mind,orbs:profile.orbs,guilt:profile.guilt,debt:profile.debt,collapsed:profile.collapsed}
+   ]));
+-  return {saveVersion:gameSaveVersion,battle,campaign:state.campaign??null,party,storyRun:state.storyRun??null};
++  return {saveVersion:gameSaveVersion,battle,campaign:state.campaign??null,party,storyRun:state.storyRun??null,
++    storyFrame:{opening:state.storyOpening??null,published:state.publishedStory??[],checks:state.dialogueChecks??[]}};
+ }
+ function gameLoadSnapshot(state,snapshot,members){
+   if(!snapshot||snapshot.saveVersion!==gameSaveVersion||!snapshot.party)
+@@ -11989,7 +11989,11 @@ function gameLoadSnapshot(state,snapshot,members){
+   gameUpgradeCampaignDecks(saved);
+   state.campaign=saved;
+   if(Object.hasOwn(snapshot,'storyRun'))state.storyRun=snapshot.storyRun;
+-  delete state.storyOpening;
++  if(snapshot.storyFrame){
++    state.storyOpening=snapshot.storyFrame.opening??undefined;
++    state.publishedStory=snapshot.storyFrame.published;
++    state.dialogueChecks=snapshot.storyFrame.checks;
++  }else delete state.storyOpening;
+   if(live&&saved){
+     saved.memory??={intel:{}};
+     saved.memory.intel??={};
+@@ -12151,7 +12155,7 @@ async function gameRoomMusicResponse(db,code,bucket,id,requestedRange){
+     'Content-Range':'bytes '+start+'-'+end+'/'+object.size}}):error('음악을 찾을 수 없어요.',404);
+ }
+ 
+-const gameTurnSubmissions=new Set(['plan','confirmDiscard','advanceReady']);
++const gameTurnSubmissions=new Set(['plan','confirmDiscard','advanceReady','skipRoundInput']);
+ 
+ async function gameApi(db,room,actor,input,artQuery,account=null,collectionId=null,studio=false,bucket=null,cachedCatalogueKey=null){
+   const [{results:members},current]=await Promise.all([query(db,'SELECT id, name, seat, collection_id, account_collection_id FROM members WHERE room_code = ? ORDER BY seat, joined_at',room.code).all(),
+@@ -12415,6 +12419,9 @@ async function gameApi(db,room,actor,input,artQuery,account=null,collectionId=nu
+         virtues:Object.entries(run.virtues?.[actor]||{})};
+       if(manager)data.stageLimitOverrides=state.stageLimitOverrides||{};
+       data.storyMode={index,defaultLimits:gameStoryCeilings(index),route:run?.route||null,length:storyStops.length,title:storyStageTitles[index],lastPeaceful:!!run?.lastPeaceful,
++        settlement:run?.lastSettlement,virtues:Object.values(run?.virtues?.[actor]||{}),
++        virtuePassengers:run&&canManageStory&&(!run.finale||run.finale.phase==='setup')?
++          members.filter(member=>member.seat>0||run.solo&&member.id===actor).map(({id,name})=>({id,name})):undefined,
+         puzzleOrbs:Object.keys(run?.puzzleOrbs||{}).length,requiredOrbs:Object.keys(storyOrbs).length};
+       const opening=state.storyOpening;
+       if(opening){
+@@ -12480,7 +12487,7 @@ async function gameApi(db,room,actor,input,artQuery,account=null,collectionId=nu
+     }
+     if(input.revision!==revision)return error('다른 창에서 변경되었습니다. 다시 시도하세요.',409);
+     if(input.action==='saveSlot'){
+-      if(!state.battle&&!state.campaign)return error('저장할 전투나 열차 기록이 없어요.');
++      if(!state.battle&&!state.campaign&&!state.storyOpening&&!state.storyRun?.index)return error('저장할 전투나 열차 기록이 없어요.');
+       const label=gameText(input.label,40)||state.battle?.encounter?.name||'열차 기록';
+       await query(db,'INSERT INTO campaign_saves(room_code,slot,data,label,updated_at,round) VALUES (?,?,?,?,?,?) ON CONFLICT(room_code,slot) DO UPDATE SET data=excluded.data,label=excluded.label,updated_at=excluded.updated_at,round=excluded.round',
+         room.code,input.slot,JSON.stringify(gameSaveSnapshot(state)),label,new Date().toISOString(),state.battle?.round??null).run();
+@@ -12763,6 +12770,18 @@ async function gameApi(db,room,actor,input,artQuery,account=null,collectionId=nu
+           paper?'“회수 장치를 쓰지 않으시겠다면, 그 결정도 기록하겠습니다.”':'“알겠어요. 메모는 여기 둘게요. 당신이 한 말은 저만 기억해 둘게요.”');
+         break;
+       }
++      case 'storyRecordVirtue': {
++        if(!canManageStory)return error('GM만 승객의 미덕을 기록할 수 있어요.',403);
++        const run=state.storyRun;
++        const target=members.find(member=>member.id===input.target&&(member.seat>0||run?.solo&&member.id===actor));
++        const record=gameText(input.record,160);
++        if(!run||!target||!record||run.finale&&run.finale.phase!=='setup')gameFail('미덕을 기록할 승객과 선택을 확인하세요.');
++        const virtues=((run.virtues??={})[target.id]??={});
++        if(Object.values(virtues).includes(record))gameFail('이미 기록한 미덕이에요.');
++        if(Object.keys(virtues).filter(id=>id.startsWith('gm-')).length>=32)gameFail('승객에게 미덕을 32개까지 직접 기록할 수 있어요.');
++        virtues['gm-'+gameId()]=record;
++        break;
++      }
+       case 'storyAnswer': {
+         const run=state.storyRun, finale=run?.finale;
+         if(finale?.phase!=='answer'||!finale.party.some(member=>member.id===actor)||finale.answers[actor])
+@@ -13399,8 +13418,24 @@ async function gameApi(db,room,actor,input,artQuery,account=null,collectionId=nu
+             (run.skipped??=[]).push(opening.index);
+             run.index++;
+             run.lastPeaceful=true;
++            const collections=await roomCollections(ownCollection,true);
++            const party=gameStoryParty(null,members,actor,opening.solo);
++            if(party.length){
++              const units=Object.fromEntries(party.map(({id,name})=>{
++                const {cards}=gameCampaignDeck(state,id,collections.get(id));
++                const profile=state.profiles[id];
++                return [id,{id,name:profile?.name||name,mind:profile?.mind??50,
++                  configuredDeck:cards.map(card=>card.id),library:Object.fromEntries(cards.map(card=>[card.id,card]))}];
++              }));
++              run.lastSettlement={title:opening.title,result:'비전투 통과',kind:'peaceful',orb:false};
++              gameCheckpoint(state,{units});
++            }
+             const transition=opening.index===0?'3.1.4':null;
+-            if(opening.reference==='3.6.3')gameBeginStoryFinale(state,gameStoryParty(null,members,actor,opening.solo));
++            if(opening.reference==='3.6.3'){
++              gameBeginStoryFinale(state,party);
++              const checkpoint=state.campaign?.checkpoints.at(-1);
++              if(checkpoint&&checkpoint.id!==previousCheckpoint)checkpoint.storyRun=structuredClone(run);
++            }
+             if(transition){
+               gameStartPublishedScene(state,transition);
+               gameReadStoryBlock(state,gameStorySection(transition),'읽어 줄 장면');
+@@ -13438,6 +13473,7 @@ async function gameApi(db,room,actor,input,artQuery,account=null,collectionId=nu
+             const slots=players+Number(settings.solo===true);
+             if(slots>4||players&&settings.solo===true||!gameInt(Number(settings.bots),0,4-slots)||!slots&&!Number(settings.bots))
+               gameFail('승객과 봇 인원을 확인하세요.');
++            run.solo=settings.solo===true;
+             delete run.lastPeaceful;
+             gamePrepareStoryOpening(state,run,reference,{...settings,tunnelParty:input.opening===true?gameStoryParty(null,members,actor,settings.solo):[]});
+             if(input.opening===true||reference==='3.6.3')break;
+@@ -13582,6 +13618,7 @@ async function gameApi(db,room,actor,input,artQuery,account=null,collectionId=nu
+         if(scoped&&(input.battleId!==b.id||input.round!==b.round))gameFail('현재 라운드를 확인하세요.');
+         b.plans[actor]=gameSelectTurn(b,b.units[actor],input);
+         if(gameIsPaper(b))gamePaperUi(b,actor,{activity:true});
++        if(scoped&&input.autoAdvance===true)gameResolveReadyRound(b,members);
+         break;
+       }
+       case 'unplan':
+@@ -13626,8 +13663,24 @@ async function gameApi(db,room,actor,input,artQuery,account=null,collectionId=nu
+         if(input.battleId!=null&&input.battleId!==b?.id||input.round!=null&&input.round!==b?.round)
+           gameFail('현재 라운드를 확인하세요.');
+         if(!gameRoundReady(b,members))gameFail('라운드에 필요한 입력을 기다리는 중이에요.');
+-        if(b.roundDiscard||b.postAttackMovement)gameAdvanceRoundCleanup(b,members);
+-        else gameResolve(b,members);
++        gameResolveReadyRound(b,members);
++        break;
++      }
++      case 'skipRoundInput': {
++        if(!manager)return error('GM 또는 방장만 대기 중인 승객의 입력을 건너뛸 수 있어요.',403);
++        const wait=gameRoundWait(b,members);
++        if(!wait||wait.phase!==input.phase||b.id!==input.battleId||b.round!==input.round||
++          !wait.units.some(unit=>unit.id===input.target))
++          gameFail('현재 라운드에서 대기 중인 승객과 입력 단계를 다시 확인하세요.');
++        const unit=b.units[input.target];
++        if(wait.phase==='movement')delete unit.instantMove;
++        if(wait.phase==='discard'){
++          const minimum=Math.max(0,unit.hand.length-handLimit);
++          b.roundDiscard.confirmed[unit.id]=unit.hand.slice(unit.hand.length-minimum);
++        }
++        if(wait.phase==='plan')b.plans[unit.id]={pos:unit.pos,cards:[]};
++        gameLog(b,unit.name+' · GM 대리 '+({movement:'즉시 이동 건너뜀',discard:'최소 패 버리기',plan:'대기'})[wait.phase]);
++        gameResolveReadyRound(b,members);
+         break;
+       }
+       case 'reset':
+@@ -13649,7 +13702,7 @@ async function gameApi(db,room,actor,input,artQuery,account=null,collectionId=nu
+     }
+     throw e;
+   }
+-  if(['plan','advanceReady','instantMove','confirmDiscard','conceptToolUse'].includes(input.action)&&b?.phase==='finished'&&b.result!==previousResult){
++  if(['plan','advanceReady','instantMove','confirmDiscard','skipRoundInput','conceptToolUse'].includes(input.action)&&b?.phase==='finished'&&b.result!==previousResult){
+     gameCarryPendingEdits(state,b);
+     if(b.mode!=='custom'&&gameIsSurvival(b))state.paperOrigin=b.outcome.kind==='survivalTalk'?'pioneer':b.outcome.kind==='survivalBreak'?'grind':'collapse';
+     if(b.mode==='custom')gameAwardBattleOrb(state,b);
+@@ -13701,7 +13754,7 @@ async function gameApi(db,room,actor,input,artQuery,account=null,collectionId=nu
+     }
+   }
+   const check=state.dialogueChecks?.find(entry=>entry.id===input.id);
+-  if(['dialogue','start','storyAdvance','storyTunnel','storyChoice','storyResolveVote','storyContinue','storyMask','storyAnswer','storyFinaleAdvance','plan','advanceReady','paperUi'].includes(input.action)&&state.dialogue?.at(-1)?.id!==lastDialogueId){
++  if(['dialogue','start','storyAdvance','storyTunnel','storyChoice','storyResolveVote','storyContinue','storyMask','storyAnswer','storyFinaleAdvance','plan','advanceReady','skipRoundInput','paperUi'].includes(input.action)&&state.dialogue?.at(-1)?.id!==lastDialogueId){
+     const start=(state.dialogue||[]).findIndex(entry=>entry.id===lastDialogueId)+1;
+     journey.push(...state.dialogue.slice(start).map(journeyDialogueLine));
+   }

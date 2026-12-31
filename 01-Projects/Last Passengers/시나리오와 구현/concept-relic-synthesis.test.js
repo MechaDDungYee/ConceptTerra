@@ -11,22 +11,25 @@ const S = require('./concept-relic-synthesis.js');
 
 const cloneCatalog = () => S.CATALOG.map(item => JSON.parse(JSON.stringify(item)));
 
-test('카탈로그 무결성: 정본 등급 3단계 · 재료 25종 · 완성 8종', () => {
+test('카탈로그 무결성: 정본 등급 3단계 · 재료 25종 · 완성 8종 · 단독 10종 = 43종', () => {
   assert.deepEqual([...S.CONCEPT_GRADES], ['소문', '괴담', '전설']);
   assert.equal(S.MATERIALS.length, 25);
   assert.equal(S.COMPLETED_TOOLS.length, 8);
-  assert.equal(S.CATALOG.length, 33);
+  assert.equal(S.STANDALONE_TOOLS.length, 10);
+  assert.equal(S.CATALOG.length, 43);
 
   const report = S.validateCatalog();
   assert.equal(report.ok, true, report.errors.join('\n'));
   assert.deepEqual(report.errors, []);
   assert.deepEqual(report.stats, {
-    total: 33,
+    total: 43,
     materials: 25,
     completed: 8,
+    standalone: 10,
     grades: ['소문', '괴담', '전설'],
     materialGrades: { '소문': 20, '괴담': 5 },
-    completedGrades: { '괴담': 6, '전설': 2 }
+    completedGrades: { '괴담': 6, '전설': 2 },
+    standaloneGrades: { '소문': 3, '괴담': 4, '전설': 3 }
   });
 
   // 승인 사양의 재료 25종 이름이 그대로 들어 있다.
@@ -77,9 +80,35 @@ test('카탈로그 무결성: 정본 등급 3단계 · 재료 25종 · 완성 8�
   assert.equal(new Set(slots).size, 25);
   assert.deepEqual([...slots].sort(), S.MATERIALS.map(m => m.id).sort());
 
-  // 전투 훅 요약: 모든 트리거에 한국어 시점 설명이 있다.
+  // 단독 개념 도구 10종: 승인 사양의 이름·등급, isCraftable: false, source '단독 획득', top-level triggers.
+  assert.deepEqual(S.STANDALONE_TOOLS.map(t => [t.name, t.grade]), [
+    ['녹슨 검표원의 펀치', '소문'],
+    ['젖은 성냥갑', '소문'],
+    ['남겨 둔 우산', '소문'],
+    ['깨진 시계태엽', '괴담'],
+    ['피 묻은 영수증', '괴담'],
+    ['오방색 부적', '괴담'],
+    ['거울 속 도장', '괴담'],
+    ['멈추지 않는 톱니 심장', '전설'],
+    ['빈 의자의 주인', '전설'],
+    ['지워진 마지막 정류장', '전설']
+  ]);
+  for (const t of S.STANDALONE_TOOLS) {
+    assert.equal(t.kind, 'standalone', t.name);
+    assert.equal(t.isCraftable, false, t.name);
+    assert.equal(t.source, '단독 획득', t.name);
+    assert.equal(t.cost, 0, t.name);
+    assert.equal(t.recipe, null, t.name);
+    assert.ok(Array.isArray(t.triggers) && t.triggers.length > 0, t.name);
+    const effectTriggers = [...new Set(t.effects.flatMap(e => e.triggers))];
+    assert.deepEqual(t.triggers.slice().sort(), effectTriggers.sort(), t.name);
+    for (const effect of t.effects) assert.ok(['고유 지속', '사용', '위기 발동'].includes(effect.type), t.name);
+  }
+
+  // 전투 훅 요약: 25 + 15 + 11 = 51개, 모든 트리거에 한국어 시점 설명이 있다.
   const hooks = S.listCombatHooks();
-  assert.equal(hooks.length, 25 + 7 * 2 + 1);
+  assert.equal(hooks.length, 25 + 15 + 11);
+  assert.equal(hooks.filter(h => h.kind === 'standalone').length, 11);
   for (const hook of hooks) {
     for (const trigger of hook.triggers) assert.ok(S.TRIGGER_LABELS[trigger], `${hook.toolName}: ${trigger}`);
   }
@@ -600,4 +629,637 @@ test('이름을 지운 호적부: 빈칸의 무게 3중첩 상한 · 이름 소�
   assert.equal(ne2.ok, false);
   assert.equal(ne2.reason, 'already_used_this_battle');
   assert.equal(state.shield, 12);
+});
+
+test('validateCatalog는 손상된 단독 도구 카탈로그를 잡아낸다', () => {
+  let broken = cloneCatalog();
+  broken.find(i => i.id === 'wet-matchbox').isCraftable = true;
+  let report = S.validateCatalog(broken);
+  assert.equal(report.ok, false);
+  assert.ok(report.errors.some(e => e.includes('isCraftable')));
+
+  broken = cloneCatalog();
+  broken.find(i => i.id === 'wet-matchbox').source = '합성';
+  report = S.validateCatalog(broken);
+  assert.equal(report.ok, false);
+  assert.ok(report.errors.some(e => e.includes('source')));
+
+  broken = cloneCatalog();
+  broken.find(i => i.id === 'wet-matchbox').cost = 14;
+  report = S.validateCatalog(broken);
+  assert.equal(report.ok, false);
+  assert.ok(report.errors.some(e => e.includes('조각 비용이 0')));
+
+  broken = cloneCatalog();
+  broken.find(i => i.id === 'wet-matchbox').triggers = [];
+  report = S.validateCatalog(broken);
+  assert.equal(report.ok, false);
+  assert.ok(report.errors.some(e => e.includes('triggers 배열')));
+
+  broken = cloneCatalog();
+  broken.find(i => i.id === 'wet-matchbox').triggers = ['roundFirstAttack', 'roundFirstAttack'];
+  report = S.validateCatalog(broken);
+  assert.equal(report.ok, false);
+  assert.ok(report.errors.some(e => e.includes('중복')));
+
+  broken = cloneCatalog();
+  broken.find(i => i.id === 'wet-matchbox').triggers = ['roundFirstAttack', 'turnStart'];
+  report = S.validateCatalog(broken);
+  assert.equal(report.ok, false);
+  assert.ok(report.errors.some(e => e.includes('turnStart')));
+
+  broken = cloneCatalog();
+  broken.find(i => i.id === 'wet-matchbox').triggers = ['whenever'];
+  report = S.validateCatalog(broken);
+  assert.equal(report.ok, false);
+  assert.ok(report.errors.some(e => e.includes('whenever')));
+
+  broken = cloneCatalog();
+  broken.find(i => i.id === 'wet-matchbox').recipe = ['wet-matchbox'];
+  report = S.validateCatalog(broken);
+  assert.equal(report.ok, false);
+  assert.ok(report.errors.some(e => e.includes('recipe')));
+
+  broken = cloneCatalog();
+  broken.find(i => i.id === 'wet-matchbox').grade = '일반';
+  report = S.validateCatalog(broken);
+  assert.equal(report.ok, false);
+  assert.ok(report.errors.some(e => e.includes('등급')));
+
+  broken = cloneCatalog().filter(i => i.id !== 'wet-matchbox');
+  report = S.validateCatalog(broken);
+  assert.equal(report.ok, false);
+  assert.ok(report.errors.some(e => e.includes('10종')));
+});
+
+test('단독 개념 도구는 조합 대상이 아니다: canCraft·craftConceptTool 거부, 재고 보유는 가능', () => {
+  const inv = S.createInventory({ pieces: 50, items: { 'wet-matchbox': 1, 'bloody-receipt': 1, 'red-paper': 1 } });
+  const snapshot = structuredClone(inv);
+  for (const tool of S.STANDALONE_TOOLS) {
+    const check = S.canCraft(inv, tool.id);
+    assert.equal(check.ok, false, tool.name);
+    assert.equal(check.reason, 'not_a_recipe', tool.name);
+    assert.ok(check.message.includes('단독 획득'), tool.name);
+    const result = S.craftConceptTool(inv, tool.name);
+    assert.equal(result.ok, false, tool.name);
+    assert.equal(result.reason, 'not_a_recipe', tool.name);
+    assert.equal(result.inventory, inv);
+  }
+  assert.deepEqual(inv, snapshot);
+  assert.equal(inv.items['wet-matchbox'], 1);
+  // 이름·id로 찾을 수 있고, 조합식 매칭에는 끼지 않는다.
+  assert.equal(S.findItem('녹슨 검표원의 펀치').id, 'rusty-conductor-punch');
+  assert.equal(S.findItem('obang-charm').name, '오방색 부적');
+  assert.equal(S.findRecipeByMaterials(['wet-matchbox', 'bloody-receipt']), null);
+});
+
+test('녹슨 검표원의 펀치: 전투당 1회 적 1명의 다음 공격 무효화 + 정차 1턴(행동 순서 맨 뒤)', () => {
+  const state = S.createRustyPunchState();
+  const enemy = { id: 'enemy-1', nextAttackNullified: 0 };
+  const r1 = S.resolveRustyPunchUse(state, enemy);
+  assert.equal(r1.ok, true);
+  assert.equal(r1.targetId, 'enemy-1');
+  assert.equal(r1.nullifiedNextAttack, true);
+  assert.equal(enemy.nextAttackNullified, 1);
+  assert.equal(enemy.statuses['정차'], 1);
+  assert.equal(enemy.initiativeToLastNextTurn, true);
+  assert.deepEqual(r1.statusApplied, { name: '정차', turns: 1, initiativeToLastNextTurn: true });
+
+  const r2 = S.resolveRustyPunchUse(state, { id: 'enemy-2' });
+  assert.equal(r2.ok, false);
+  assert.equal(r2.reason, 'already_used_this_battle');
+
+  assert.equal(S.resolveRustyPunchUse(S.createRustyPunchState(), {}).reason, 'no_target');
+  assert.equal(S.resolveRustyPunchUse(S.createRustyPunchState({ equipped: false }), enemy).reason, 'not_equipped');
+});
+
+test('젖은 성냥갑: 매 라운드 첫 공격에 화상 1, 이미 화상이면 피해 +12%, 물·침수면 불발', () => {
+  const state = S.createWetMatchboxState();
+  const fresh = { id: 'e1', burnStacks: 0 };
+  const r1 = S.resolveWetMatchboxAttack(state, { round: 1, target: fresh });
+  assert.equal(r1.ok, true);
+  assert.equal(r1.firstAttackThisRound, true);
+  assert.equal(r1.misfired, false);
+  assert.equal(r1.burnApplied, 1);
+  assert.equal(r1.bonusDamagePercent, 0);
+  assert.equal(fresh.burnStacks, 1);
+
+  // 같은 라운드 두 번째 공격은 발동하지 않는다.
+  const dup = S.resolveWetMatchboxAttack(state, { round: 1, target: fresh });
+  assert.equal(dup.ok, false);
+  assert.equal(dup.reason, 'already_attacked_this_round');
+  assert.equal(fresh.burnStacks, 1);
+
+  // 다음 라운드 첫 공격: 이미 화상 상태 → 화상 +1, 이번 공격 피해 +12%
+  const r2 = S.resolveWetMatchboxAttack(state, { round: 2, target: fresh });
+  assert.equal(r2.ok, true);
+  assert.equal(r2.alreadyBurning, true);
+  assert.equal(r2.bonusDamagePercent, 12);
+  assert.equal(r2.burnApplied, 1);
+  assert.equal(fresh.burnStacks, 2);
+
+  // 물/침수 상태 → 불발(화상 미부여, 보너스 없음)
+  const wetTarget = { id: 'e2', burnStacks: 0 };
+  const r3 = S.resolveWetMatchboxAttack(state, { round: 3, target: wetTarget, wet: true });
+  assert.equal(r3.ok, true);
+  assert.equal(r3.misfired, true);
+  assert.equal(r3.reason, 'misfired_wet');
+  assert.equal(r3.burnApplied, 0);
+  assert.equal(wetTarget.burnStacks, 0);
+  assert.equal(state.misfires, 1);
+
+  // 불발도 그 라운드의 첫 공격은 소진한다.
+  assert.equal(S.resolveWetMatchboxAttack(state, { round: 3, target: wetTarget }).reason, 'already_attacked_this_round');
+  assert.equal(S.resolveWetMatchboxAttack(S.createWetMatchboxState({ equipped: false }), { round: 1, target: fresh }).reason, 'not_equipped');
+});
+
+test('남겨 둔 우산: 체력 비율이 더 낮은 인접 아군의 피해 30% 대신 맞기 + 다음 턴 방어/보호막 +4', () => {
+  const state = S.createUmbrellaState({ hp: 30, maxHp: 30 }); // 100%
+  const ally = { id: 'ally-2', hp: 10, maxHp: 30, adjacent: true }; // 33%
+  const r = S.resolveUmbrellaAllyHit(state, { ally, damage: 10 });
+  assert.equal(r.ok, true);
+  assert.equal(r.triggered, true);
+  assert.equal(r.redirectedDamage, 3);
+  assert.equal(r.allyDamageTaken, 7);
+  assert.equal(state.hp, 27);
+  assert.equal(state.nextTurnDefenseBonus, 4);
+  assert.equal(r.nextTurnDefenseBonus, 4);
+
+  // 체력 비율이 낮지 않은 아군은 보호하지 않는다.
+  const state2 = S.createUmbrellaState({ hp: 15, maxHp: 30 }); // 50%
+  const healthyAlly = { id: 'ally-3', hp: 25, maxHp: 30, adjacent: true }; // 83%
+  const no = S.resolveUmbrellaAllyHit(state2, { ally: healthyAlly, damage: 10 });
+  assert.equal(no.triggered, false);
+  assert.equal(no.reason, 'ally_hp_ratio_not_lower');
+  assert.equal(state2.hp, 15);
+  assert.equal(no.allyDamageTaken, 10);
+  assert.equal(state2.nextTurnDefenseBonus, 0);
+
+  // 비율이 같아도 발동하지 않는다(더 낮은 아군만).
+  const equalAlly = { id: 'ally-4', hp: 15, maxHp: 30 };
+  assert.equal(S.resolveUmbrellaAllyHit(state2, { ally: equalAlly, damage: 10 }).reason, 'ally_hp_ratio_not_lower');
+
+  // 인접하지 않으면 발동하지 않는다.
+  const farAlly = { id: 'ally-5', hp: 3, maxHp: 30, adjacent: false };
+  assert.equal(S.resolveUmbrellaAllyHit(state2, { ally: farAlly, damage: 10 }).reason, 'not_adjacent');
+  assert.equal(state2.hp, 15);
+  assert.equal(S.resolveUmbrellaAllyHit(state2, {}).reason, 'no_ally');
+});
+
+test('깨진 시계태엽: 짝수 라운드 속도 +3 · 다음 스킬 코스트 -1, 홀수 라운드는 받는 피해 +10%', () => {
+  const state = S.createBrokenClockworkState({ speed: 5 });
+  const r1 = S.resolveBrokenClockworkRoundStart(state, 1);
+  assert.equal(r1.mode, 'odd');
+  assert.equal(r1.damageTakenPercent, 10);
+  assert.equal(r1.speedBonus, 0);
+  assert.equal(r1.nextSkillCostReduction, 0);
+  assert.equal(state.speed, 5);
+  const dmg = S.resolveBrokenClockworkTakeDamage(state, { damage: 20 });
+  assert.equal(dmg.damageTaken, 22); // 20 × 1.10
+  assert.equal(dmg.damageTakenPercent, 10);
+
+  const r2 = S.resolveBrokenClockworkRoundStart(state, 2);
+  assert.equal(r2.mode, 'even');
+  assert.equal(r2.speedBonus, 3);
+  assert.equal(state.speed, 8);
+  assert.equal(r2.nextSkillCostReduction, 1);
+  assert.equal(r2.damageTakenPercent, 0);
+  const dmg2 = S.resolveBrokenClockworkTakeDamage(state, { damage: 20 });
+  assert.equal(dmg2.damageTaken, 20);
+
+  // 다음 스킬 1회 코스트 -1, 소모되면 사라진다.
+  const use1 = S.resolveBrokenClockworkSkillUse(state, { cost: 3 });
+  assert.equal(use1.reduction, 1);
+  assert.equal(use1.paidCost, 2);
+  const use2 = S.resolveBrokenClockworkSkillUse(state, { cost: 3 });
+  assert.equal(use2.reduction, 0);
+  assert.equal(use2.paidCost, 3);
+
+  // 짝수→홀수로 돌아오면 속도 보너스가 사라지고 받는 피해 +10%가 돌아온다.
+  const r3 = S.resolveBrokenClockworkRoundStart(state, 3);
+  assert.equal(r3.mode, 'odd');
+  assert.equal(state.speed, 5);
+  // 코스트 0 스킬에는 감소가 붙지 않는다.
+  const r4 = S.resolveBrokenClockworkRoundStart(state, 4);
+  assert.equal(r4.mode, 'even');
+  const zero = S.resolveBrokenClockworkSkillUse(state, { cost: 0 });
+  assert.equal(zero.reduction, 0);
+  assert.equal(zero.paidCost, 0);
+});
+
+test('피 묻은 영수증: 잃은 체력 5마다 미수금 +1 · 전투 종료 조각 최대 +12 · 사용(1회) 폭발', () => {
+  // 누적 계산: 4 잃음 → 0, 1 더 잃음 → 1(나머지 0), 13 잃음 → 2(나머지 3)
+  const state = S.createBloodyReceiptState();
+  assert.equal(S.resolveBloodyReceiptHealthLost(state, 4).stacksGained, 0);
+  assert.equal(state.debt, 0);
+  const r = S.resolveBloodyReceiptHealthLost(state, 1);
+  assert.equal(r.stacksGained, 1);
+  assert.equal(state.debt, 1);
+  const r2 = S.resolveBloodyReceiptHealthLost(state, 13);
+  assert.equal(r2.stacksGained, 2);
+  assert.equal(r2.remainder, 3);
+  assert.equal(state.debt, 3);
+  // 남은 나머지 3 + 2 = 5 → +1
+  assert.equal(S.resolveBloodyReceiptHealthLost(state, 2).stacksGained, 1);
+  assert.equal(state.debt, 4);
+
+  // 전투 종료: 미수금만큼 조각
+  const end1 = S.resolveBloodyReceiptBattleEnd(state);
+  assert.equal(end1.piecesGained, 4);
+  assert.equal(end1.capped, false);
+
+  // 상한 12조각: 미수금 20이어도 12조각
+  const rich = S.createBloodyReceiptState();
+  S.resolveBloodyReceiptHealthLost(rich, 100); // 20
+  assert.equal(rich.debt, 20);
+  const end2 = S.resolveBloodyReceiptBattleEnd(rich);
+  assert.equal(end2.piecesGained, 12);
+  assert.equal(end2.capped, true);
+  assert.equal(rich.piecesEarned, 12);
+
+  // 사용(1회): 미수금 전량 소모 → 중첩당 고정 피해 +3
+  const burstState = S.createBloodyReceiptState();
+  S.resolveBloodyReceiptHealthLost(burstState, 30); // 6
+  const burst = S.resolveBloodyReceiptBurst(burstState);
+  assert.equal(burst.ok, true);
+  assert.equal(burst.spentDebt, 6);
+  assert.equal(burst.flatDamage, 18);
+  assert.equal(burstState.debt, 0);
+  assert.equal(S.resolveBloodyReceiptBurst(burstState).reason, 'already_used_this_battle');
+  assert.equal(S.resolveBloodyReceiptBurst(S.createBloodyReceiptState()).reason, 'no_debt');
+  assert.equal(S.resolveBloodyReceiptHealthLost(S.createBloodyReceiptState(), 0).reason, 'no_health_lost');
+});
+
+test('오방색 부적: 라운드 시작 시 오방 자동 부여 · 면역 발동 시 정신력 +5 & 공격자 방어 -10%', () => {
+  const state = S.createObangCharmState({ allies: [{ id: 'ally-1' }, { id: 'ally-2' }] });
+  const r1 = S.resolveObangCharmRoundStart(state);
+  assert.equal(r1.ok, true);
+  assert.equal(r1.grantedTo, 'ally-1');
+  assert.equal(state.allies[0].obang, 1);
+  // 다음 라운드는 아직 오방이 없는 아군에게 우선 부여
+  const r2 = S.resolveObangCharmRoundStart(state);
+  assert.equal(r2.grantedTo, 'ally-2');
+
+  // ally-1 에 대한 디버프 시도: 오방이 대신 막고, 시전자 정신력 +5, 공격자 방어 -10%
+  const attacker = { id: 'enemy-1' };
+  const blocked = S.resolveObangCharmDebuffAttempt(state, { allyId: 'ally-1', attacker });
+  assert.equal(blocked.blocked, true);
+  assert.equal(blocked.mindGained, 5);
+  assert.equal(state.mind, 5);
+  assert.equal(blocked.attackerDefensePercent, -10);
+  assert.equal(attacker.defenseModifierPercent, -10);
+  assert.equal(state.allies[0].obang, 0);
+
+  // 오방이 소진된 뒤 같은 아군에 대한 디버프는 막지 못한다.
+  const after = S.resolveObangCharmDebuffAttempt(state, { allyId: 'ally-1', attacker });
+  assert.equal(after.blocked, false);
+  assert.equal(after.reason, 'no_obang');
+  assert.equal(state.mind, 5);
+  assert.equal(attacker.defenseModifierPercent, -10);
+
+  // 두 번째 면역: 누적 방어 감소 -20%
+  const blocked2 = S.resolveObangCharmDebuffAttempt(state, { allyId: 'ally-2', attacker });
+  assert.equal(blocked2.blocked, true);
+  assert.equal(attacker.defenseModifierPercent, -20);
+  assert.equal(state.mind, 10);
+  assert.equal(state.immunitiesTriggered, 2);
+});
+
+test('거울 속 도장: 전투당 1회 직전 아군 공격 스킬 50% 즉시 복제(코스트 0 · 연속 2턴 불가)', () => {
+  const state = S.createMirrorStampState();
+  const skill = { name: '관통 사격', baseDamage: 22 };
+  const r = S.resolveMirrorStampUse(state, { lastAttackSkill: skill, turn: 3 });
+  assert.equal(r.ok, true);
+  assert.equal(r.copiedSkillName, '관통 사격');
+  assert.equal(r.powerPercent, 50);
+  assert.equal(r.cost, 0);
+  assert.equal(r.immediate, true);
+  assert.equal(r.damage, 11); // 22 × 50%
+  assert.equal(state.used, true);
+  // 전투당 1회
+  assert.equal(S.resolveMirrorStampUse(state, { lastAttackSkill: skill, turn: 5 }).reason, 'already_used_this_battle');
+
+  // 연속 2턴 사용 불가: 턴 3에 썼으면 턴 4에는 다시 써도 막힌다(새 충전 상태 가정).
+  state.used = false;
+  const consecutive = S.resolveMirrorStampUse(state, { lastAttackSkill: skill, turn: 4 });
+  assert.equal(consecutive.ok, false);
+  assert.equal(consecutive.reason, 'consecutive_turn_forbidden');
+  // 한 턴 건너뛰면 사용 가능
+  const later = S.resolveMirrorStampUse(state, { lastAttackSkill: skill, turn: 5 });
+  assert.equal(later.ok, true);
+  assert.equal(later.damage, 11);
+
+  // 복제할 스킬이 없으면 발동하지 않는다.
+  const noSkill = S.resolveMirrorStampUse(S.createMirrorStampState(), { turn: 1 });
+  assert.equal(noSkill.ok, false);
+  assert.equal(noSkill.reason, 'no_skill_to_copy');
+});
+
+test('멈추지 않는 톱니 심장: 턴 시작 체력 4 지불 → 피해 +30% · 치명타 +20%, 처치 시 환급 + 정신력 6', () => {
+  const state = S.createTickingHeartState({ hp: 30, maxHp: 30 });
+  const t1 = S.resolveTickingHeartTurnStart(state);
+  assert.equal(t1.hpPaid, 4);
+  assert.equal(state.hp, 26);
+  assert.equal(t1.attackDamagePercent, 30);
+  assert.equal(t1.critRatePercent, 20);
+  assert.equal(state.attackDamagePercent, 30);
+  assert.equal(state.critRatePercent, 20);
+
+  // 처치: 이번 턴 지불한 4를 되돌려받고 정신력 +6
+  const k1 = S.resolveTickingHeartKill(state);
+  assert.equal(k1.refundedHp, 4);
+  assert.equal(state.hp, 30);
+  assert.equal(k1.mindGained, 6);
+  assert.equal(state.mind, 6);
+
+  // 같은 턴 두 번째 처치에는 환급이 중복되지 않지만 정신력 +6은 얻는다.
+  const k2 = S.resolveTickingHeartKill(state);
+  assert.equal(k2.refundedHp, 0);
+  assert.equal(state.hp, 30);
+  assert.equal(state.mind, 12);
+
+  // 다음 턴 지불 → 환급 상한은 최대 체력
+  S.resolveTickingHeartTurnStart(state);
+  assert.equal(state.hp, 26);
+  state.hp = 29;
+  const k3 = S.resolveTickingHeartKill(state);
+  assert.equal(k3.refundedHp, 4);
+  assert.equal(state.hp, 30); // 29 + 4 = 33 → 30 상한
+
+  // 체력이 4보다 적으면 남은 체력만 지불한다.
+  const low = S.createTickingHeartState({ hp: 3, maxHp: 30 });
+  const t2 = S.resolveTickingHeartTurnStart(low);
+  assert.equal(t2.hpPaid, 3);
+  assert.equal(low.hp, 0);
+  assert.equal(t2.attackDamagePercent, 30);
+  // 체력이 0이면 지불할 수 없다.
+  assert.equal(S.resolveTickingHeartTurnStart(low).reason, 'no_hp');
+});
+
+test('빈 의자의 주인: 빈 슬롯 1칸당 피해 +20% · 최대 체력 +10 · 라운드당 정신력 +3, 1인 출격 시 행동 +1', () => {
+  // 4인 파티에 2명 → 빈 슬롯 2칸
+  const state = S.createEmptyChairState({
+    partySlots: 4,
+    allies: [{ id: 'a1', hp: 20, maxHp: 30 }, { id: 'a2', hp: 30, maxHp: 30 }]
+  });
+  assert.equal(state.emptySlots, 2);
+  assert.equal(state.soloSortie, false);
+  assert.equal(state.partyDamagePercent, 40);
+  assert.equal(state.partyMaxHpBonus, 20);
+  assert.equal(state.partyMindPerRound, 6);
+  assert.equal(state.extraActionsPerRound, 0);
+
+  const start = S.resolveEmptyChairBattleStart(state);
+  assert.equal(start.partyDamagePercent, 40);
+  assert.equal(start.partyMaxHpBonus, 20);
+  assert.equal(state.allies[0].maxHp, 50); // 30 + 20
+  assert.equal(state.allies[1].maxHp, 50);
+  // 최대 체력 보너스는 한 번만 적용된다.
+  S.resolveEmptyChairBattleStart(state);
+  assert.equal(state.allies[0].maxHp, 50);
+
+  const r1 = S.resolveEmptyChairRoundStart(state);
+  assert.equal(r1.mindGainedPerAlly, 6);
+  assert.equal(state.allies[0].mind, 6);
+  assert.equal(state.allies[1].mind, 6);
+  assert.equal(r1.extraActions, 0);
+
+  // 빈 슬롯 0칸 → 보너스 없음
+  const full = S.createEmptyChairState({
+    partySlots: 4,
+    allies: [
+      { id: 'a1', hp: 30, maxHp: 30 }, { id: 'a2', hp: 30, maxHp: 30 },
+      { id: 'a3', hp: 30, maxHp: 30 }, { id: 'a4', hp: 30, maxHp: 30 }
+    ]
+  });
+  assert.equal(full.emptySlots, 0);
+  assert.equal(full.partyDamagePercent, 0);
+  assert.equal(full.partyMaxHpBonus, 0);
+  assert.equal(full.partyMindPerRound, 0);
+  assert.equal(full.extraActionsPerRound, 0);
+  const fs = S.resolveEmptyChairBattleStart(full);
+  assert.equal(fs.appliedMaxHp.length, 0);
+  assert.equal(S.resolveEmptyChairRoundStart(full).mindGainedPerAlly, 0);
+
+  // 1인 단독 출격: 빈 슬롯 3칸 + 매 라운드 행동 횟수 +1
+  const solo = S.createEmptyChairState({ partySlots: 4, allies: [{ id: 'solo', hp: 30, maxHp: 30 }] });
+  assert.equal(solo.soloSortie, true);
+  assert.equal(solo.emptySlots, 3);
+  assert.equal(solo.partyDamagePercent, 60);
+  assert.equal(solo.partyMaxHpBonus, 30);
+  assert.equal(solo.partyMindPerRound, 9);
+  assert.equal(solo.extraActionsPerRound, 1);
+  const sr = S.resolveEmptyChairRoundStart(solo);
+  assert.equal(sr.extraActions, 1);
+  assert.equal(sr.mindGainedPerAlly, 9);
+  assert.equal(solo.allies[0].mind, 9);
+});
+
+test('지워진 마지막 정류장: 라운드 스냅샷 → 턴 종료 직전 되감기(전투당 1회)로 라운드 전 상태 복구', () => {
+  const saveSnapshot = S.saveRoundSnapshot;
+  const state = S.createRewindStationState({
+    round: 2, hp: 30, maxHp: 30, mind: 4, shield: 12,
+    consumables: { '회복 물약': 2, '폭탄': 1 },
+    enemyState: { 'enemy-1': { hp: 40, acted: false }, 'enemy-2': { hp: 20, acted: false } }
+  });
+  const saved = saveSnapshot(state);
+  assert.equal(saved.ok, true);
+  assert.equal(saved.round, 2);
+  assert.equal(state.snapshot.round, 2);
+
+  // 라운드가 진행되며 상태가 바뀐다.
+  state.hp = 9;
+  state.mind = 0;
+  state.shield = 0;
+  state.consumables['회복 물약'] = 0;
+  state.consumables['폭탄'] = 0;
+  state.enemyState['enemy-1'].hp = 5;
+  state.enemyState['enemy-1'].acted = true;
+  state.enemyState['enemy-2'].acted = true;
+
+  const rewind = S.resolveRewindRound(state);
+  assert.equal(rewind.ok, true);
+  assert.equal(rewind.round, 2);
+  assert.equal(rewind.restoredRound, 2);
+  assert.equal(rewind.retryRound, true);
+  assert.equal(rewind.used, true);
+  assert.equal(state.round, 2);
+  assert.equal(state.hp, 30);
+  assert.equal(state.mind, 4);
+  assert.equal(state.shield, 12);
+  assert.deepEqual(state.consumables, { '회복 물약': 2, '폭탄': 1 });
+  assert.deepEqual(state.enemyState, { 'enemy-1': { hp: 40, acted: false }, 'enemy-2': { hp: 20, acted: false } });
+  assert.deepEqual(rewind.restored.enemyState, state.enemyState);
+  assert.equal(state.used, true);
+  assert.equal(state.rewindCount, 1);
+
+  // 스냅샷과 현재 상태는 분리되어 있다(스냅샷은 되감은 뒤에도 그대로).
+  state.consumables['폭탄'] = 5;
+  assert.equal(state.snapshot.consumables['폭탄'], 1);
+
+  // 전투당 1회: 두 번째 되감기는 거부되고 상태가 그대로다.
+  const snapshot = structuredClone(state);
+  const second = S.resolveRewindRound(state);
+  assert.equal(second.ok, false);
+  assert.equal(second.reason, 'already_used_this_battle');
+  assert.deepEqual(state, snapshot);
+
+  // 스냅샷이 없으면 되감을 수 없다.
+  const fresh = S.createRewindStationState();
+  const none = S.resolveRewindRound(fresh);
+  assert.equal(none.ok, false);
+  assert.equal(none.reason, 'no_snapshot');
+  assert.equal(fresh.used, false);
+});
+
+test('흰색 미로의 실타래: 라운드 시작 50% 보호막 재생 · 보호막 파괴 시 공격자 순서 뒤로 + 피해 감소 · 길 잃기', () => {
+  const state = S.createWhiteMazeState({ shield: 20 });
+  // 1라운드: 직전 라운드 시작 보호막이 없으니 재생 0, 20을 기록
+  const r1 = S.resolveWhiteMazeRoundStart(state);
+  assert.equal(r1.restored, 0);
+  assert.equal(state.lastRoundStartShield, 20);
+  assert.equal(state.shield, 20);
+
+  // 보호막이 깨진다
+  const attacker = { id: 'enemy-1' };
+  state.shield = 0;
+  const br = S.resolveWhiteMazeShieldBreak(state, attacker);
+  assert.equal(br.ok, true);
+  assert.equal(br.attackerOrderPushedBack, true);
+  assert.equal(br.debuffApplied, '피해 감소');
+  assert.equal(attacker.orderPushedBack, true);
+  assert.equal(attacker.initiativeToLast, true);
+  assert.deepEqual(attacker.debuffs, ['피해 감소']);
+  assert.equal(br.pushBackCount, 1);
+  assert.equal(br.attackerId, 'enemy-1');
+
+  // 2라운드 시작: 직전 라운드 시작 보호막 20의 50% → 10 재생
+  const r2 = S.resolveWhiteMazeRoundStart(state);
+  assert.equal(r2.previousRoundStartShield, 20);
+  assert.equal(r2.restored, 10);
+  assert.equal(state.shield, 10);
+  assert.equal(state.lastRoundStartShield, 10);
+
+  // 3라운드 시작: 10의 50% → 5 재생
+  const r3 = S.resolveWhiteMazeRoundStart(state);
+  assert.equal(r3.restored, 5);
+  assert.equal(state.shield, 15);
+
+  // 길 잃기: 전투당 1회, 적 버프 1개 무효화 + 정신력 +6
+  const target = { id: 'enemy-2', buffs: ['방어 강화', '가속'] };
+  const lw1 = S.resolveWhiteMazeLoseWay(state, target);
+  assert.equal(lw1.ok, true);
+  assert.equal(lw1.nullifiedBuff, '방어 강화');
+  assert.equal(lw1.buffsRemaining, 1);
+  assert.deepEqual(target.buffs, ['가속']);
+  assert.equal(lw1.mindGained, 6);
+  assert.equal(state.mind, 6);
+  const lw2 = S.resolveWhiteMazeLoseWay(state, target);
+  assert.equal(lw2.ok, false);
+  assert.equal(lw2.reason, 'already_used_this_battle');
+  assert.deepEqual(target.buffs, ['가속']);
+});
+
+test('빈 관을 끄는 종: 체력 손실·지불마다 침수 +1(최대 4) · 공격당 중첩×2 고정 피해 · 만조의 종', () => {
+  const state = S.createEmptyCoffinState({ hp: 30, maxHp: 30 });
+  for (let i = 1; i <= 4; i += 1) {
+    const r = S.resolveEmptyCoffinHealthLoss(state, { amount: 3 });
+    assert.equal(r.ok, true);
+    assert.equal(r.stackGained, 1);
+    assert.equal(state.floodStacks, i);
+    assert.equal(r.capped, false);
+  }
+  // 상한 4중첩
+  const over = S.resolveEmptyCoffinHealthLoss(state, { amount: 10 });
+  assert.equal(over.stackGained, 0);
+  assert.equal(over.capped, true);
+  assert.equal(state.floodStacks, 4);
+
+  // 매 공격 시 중첩당 고정 추가 피해 +2
+  const atk = S.resolveEmptyCoffinAttack(state, { baseDamage: 10 });
+  assert.equal(atk.flatBonus, 8);
+  assert.equal(atk.totalDamage, 18);
+
+  // 만조의 종: 전투당 1회, 체력 8 지불 → 4중첩 · 임시 보호막 18 · 적 전체 속도 감소
+  const tide = S.resolveEmptyCoffinTideOfBell(state);
+  assert.equal(tide.ok, true);
+  assert.equal(tide.healthPaid, 8);
+  assert.equal(state.hp, 22);
+  assert.equal(state.floodStacks, 4);
+  assert.equal(tide.shieldGained, 18);
+  assert.equal(state.shield, 18);
+  assert.equal(tide.enemySpeedDownAll, true);
+  const tide2 = S.resolveEmptyCoffinTideOfBell(state);
+  assert.equal(tide2.ok, false);
+  assert.equal(tide2.reason, 'already_used_this_battle');
+  assert.equal(state.hp, 22);
+
+  // 침수가 없는 상태에서도 사용 가능, 4중첩으로 채운다
+  const fresh = S.createEmptyCoffinState({ hp: 20 });
+  const freshTide = S.resolveEmptyCoffinTideOfBell(fresh);
+  assert.equal(freshTide.stacksBefore, 0);
+  assert.equal(freshTide.stacks, 4);
+  assert.equal(fresh.hp, 12);
+
+  // 체력이 8 이하면 지불할 수 없다
+  const weak = S.createEmptyCoffinState({ hp: 8 });
+  assert.equal(S.resolveEmptyCoffinTideOfBell(weak).reason, 'insufficient_hp');
+  assert.equal(weak.tideUsed, false);
+});
+
+test('미식가의 상차림: 처치·강타 최대치 시 가장 많이 다친 아군 회복(10)+정신력 4 · 만찬 배분', () => {
+  const state = S.createGourmetState({
+    hp: 30, maxHp: 30,
+    party: [
+      { id: 'ally-1', hp: 30, maxHp: 30 },
+      { id: 'ally-2', hp: 12, maxHp: 30 }, // 18 missing
+      { id: 'ally-3', hp: 25, maxHp: 30 }  // 5 missing
+    ]
+  });
+  // 처치 → 가장 많이 다친 ally-2 회복 10, 정신력 +4
+  const k = S.resolveGourmetTrigger(state, 'kill');
+  assert.equal(k.triggered, true);
+  assert.equal(k.healedAllyId, 'ally-2');
+  assert.equal(k.healed, 10);
+  assert.equal(state.party[1].hp, 22);
+  assert.equal(k.mindGained, 4);
+  assert.equal(state.mind, 4);
+
+  // 강타 최대치 → 다시 가장 많이 다친 ally-2(잃은 8) 회복 8(상한), 정신력 +4
+  const f = S.resolveGourmetTrigger(state, { type: 'forceMax' });
+  assert.equal(f.triggered, true);
+  assert.equal(f.healedAllyId, 'ally-2');
+  assert.equal(f.healed, 8);
+  assert.equal(state.party[1].hp, 30);
+  assert.equal(state.mind, 8);
+  assert.equal(state.healsResolved, 2);
+
+  // 상처 없는 아군만 있으면 회복 0, 정신력 +4는 얻는다
+  const healthy = S.createGourmetState({ party: [{ id: 'a', hp: 30, maxHp: 30 }] });
+  const h = S.resolveGourmetTrigger(healthy, 'forceMax');
+  assert.equal(h.healed, 0);
+  assert.equal(h.healedAllyId, null);
+  assert.equal(healthy.mind, 4);
+  assert.equal(S.resolveGourmetTrigger(healthy, 'allyHeal').reason, 'unknown_event');
+
+  // 만찬 배분: 전투당 1회, 체력 8 지불 → 아군 전체 8 회복 + 이번 라운드 피해 +15%
+  const b = S.resolveGourmetBanquet(state);
+  assert.equal(b.ok, true);
+  assert.equal(b.healthPaid, 8);
+  assert.equal(state.hp, 22);
+  assert.equal(b.totalHealed, 5); // ally-3 5 회복(30 상한), 나머지는 이미 최대
+  assert.equal(state.party[2].hp, 30);
+  assert.equal(state.partyDamageBonusThisRound, 15);
+  assert.equal(b.partyDamageBonusThisRound, 15);
+  const b2 = S.resolveGourmetBanquet(state);
+  assert.equal(b2.ok, false);
+  assert.equal(b2.reason, 'already_used_this_battle');
+  // 라운드가 끝나면 이번 라운드 피해 보너스는 초기화
+  S.resetGourmetRoundBonus(state);
+  assert.equal(state.partyDamageBonusThisRound, 0);
+
+  // 체력 8 이하면 만찬 배분 불가
+  const weak = S.createGourmetState({ hp: 8 });
+  assert.equal(S.resolveGourmetBanquet(weak).reason, 'insufficient_hp');
+  assert.equal(weak.banquetUsed, false);
 });

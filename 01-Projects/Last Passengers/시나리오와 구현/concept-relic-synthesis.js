@@ -1,8 +1,8 @@
 /*
  * 라스트 패신저 — 개념물 합성 공방 v2
  *
- * 독립 실행 가능한 카탈로그(재료 개념 도구 25종 · 완성 개념 도구 8종)와
- * 합성(조합) 엔진, 대표 전투 훅 리졸버를 담은 모듈이다.
+ * 독립 실행 가능한 카탈로그(재료 개념 도구 25종 · 완성 개념 도구 8종 · 단독 개념 도구 10종 = 43종)와
+ * 합성(조합) 엔진, 전투 훅 리졸버를 담은 모듈이다.
  * 브라우저에서는 globalThis.ConceptRelicSynthesis, Node에서는 require()로 쓴다.
  *
  * 등급 정본: 소문 → 괴담 → 전설
@@ -10,6 +10,8 @@
  *  - 2재료 조합: 괴담 · 8조각 / 3재료 조합: 괴담 · 10조각 / 4재료 조합: 전설 · 12조각
  *  - 조합은 재료 2~4개의 순서 무관 매칭이며, 실패 시 아무것도 소모하지 않는다(원자적 실패).
  *  - 완성 개념 도구는 1회 한정이며 이미 보유하고 있으면 다시 조합할 수 없다.
+ *  - 단독 개념 도구 10종(소문 3 · 괴담 4 · 전설 3)은 조합 대상이 아니며(isCraftable: false),
+ *    전투·필드에서 단독으로 획득한다(source: '단독 획득').
  */
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory();
@@ -30,7 +32,9 @@
     minRecipeSize: 2,
     maxRecipeSize: 4,
     expectedMaterialCount: 25,
-    expectedCompletedCount: 8
+    expectedCompletedCount: 8,
+    expectedStandaloneCount: 10,
+    standaloneSource: '단독 획득'
   });
 
   // 전투 훅(트리거) 식별자와 한국어 시점 설명.
@@ -62,7 +66,13 @@
     consecutiveAttack: '같은 적을 연속 2회 공격 시',
     shieldBreak: '보호막이 깨졌을 때',
     healthPaidOrLost: '체력을 지불하거나 잃을 때',
-    allyDowned: '장착자나 아군이 쓰러질 때'
+    allyDowned: '장착자나 아군이 쓰러질 때',
+    roundFirstAttack: '매 라운드 첫 공격 시',
+    lowerHpRatioAllyHit: '체력 비율이 더 낮은 인접 아군 피격 시',
+    healthLost: '체력 손실 시',
+    debuffImmunityTriggered: '디버프 면역 발동 시',
+    turnStart: '턴 시작 시',
+    beforeTurnEnd: '턴 종료 선언 직전'
   });
 
   /* ------------------------------------------------------------------ *
@@ -377,7 +387,208 @@
       ])
   ];
 
-  const CATALOG = Object.freeze([...MATERIALS, ...COMPLETED_TOOLS]);
+  /* ------------------------------------------------------------------ *
+   *  단독 개념 도구 10종 (소문 3 · 괴담 4 · 전설 3)
+   *  조합 없이 바로 얻어 쓰는 롤/림컴 스타일 고유 효과 도구. isCraftable: false.
+   * ------------------------------------------------------------------ */
+
+  function standalone(id, name, grade, description, effects) {
+    const triggers = [];
+    for (const effect of effects) {
+      for (const trigger of effect.triggers) {
+        if (!triggers.includes(trigger)) triggers.push(trigger);
+      }
+    }
+    return {
+      id,
+      name,
+      kind: 'standalone',
+      grade,
+      cost: 0,
+      recipe: null,
+      target: null,
+      isCraftable: false,
+      source: SYNTHESIS_RULES.standaloneSource,
+      description,
+      effects,
+      triggers
+    };
+  }
+
+  const STANDALONE_TOOLS = [
+    standalone('rusty-conductor-punch', '녹슨 검표원의 펀치', '소문',
+      '종이 표를 한 번에 꽉 찍어 내던 낡은 펀치. 찍힌 자리는 그 턴을 건너뛴다.',
+      [
+        {
+          type: '사용',
+          name: '정차 검표',
+          triggers: ['use'],
+          text: '사용(전투당 1회): 적 1명의 다음 공격을 무효화하고, 그 적에게 `정차` 1턴을 부여한다(다음 턴 행동 순서 맨 뒤).',
+          params: {
+            oncePerBattle: true,
+            nullifyNextAttack: 1,
+            applyStatus: { name: '정차', turns: 1, initiativeToLastNextTurn: true }
+          }
+        }
+      ]),
+
+    standalone('wet-matchbox', '젖은 성냥갑', '소문',
+      '눅눅해서 겨우 한 개비 붙는 성냥갑. 그래도 한 번은 불이 옮겨 붙는다.',
+      [
+        {
+          type: '고유 지속',
+          name: '한 개비의 불씨',
+          triggers: ['roundFirstAttack'],
+          text: '매 라운드 첫 공격 시 적에게 `화상` 1을 부여한다. 대상이 이미 `화상` 상태면 이번 공격 피해 +12%. 물·침수 상태일 때는 불발한다.',
+          params: {
+            oncePerRound: true,
+            applyStatus: { name: '화상', stacks: 1 },
+            bonusDamagePercentIfAlreadyBurning: 12,
+            misfiresWhenWet: true
+          }
+        }
+      ]),
+
+    standalone('left-behind-umbrella', '남겨 둔 우산', '소문',
+      '누군가 놓고 간 우산. 우산을 쓴 쪽보다 더 젖은 사람 쪽으로 살짝 기울어져 있다.',
+      [
+        {
+          type: '고유 지속',
+          name: '기울어진 우산',
+          triggers: ['lowerHpRatioAllyHit'],
+          text: '자신보다 체력 비율이 낮은 인접 아군이 피격될 때, 피해의 30%를 대신 맞고 다음 턴 자신의 방어/보호막 +4.',
+          params: {
+            requiresLowerHpRatioThanSelf: true,
+            adjacentOnly: true,
+            redirectDamagePercent: 30,
+            nextTurnDefenseOrShield: 4
+          }
+        }
+      ]),
+
+    standalone('broken-clockwork-spring', '깨진 시계태엽', '괴담',
+      '한 칸씩 걸렀다가 다시 세 칸을 뛰는 태엽. 박자가 어긋난 만큼 대가도 어긋난다.',
+      [
+        {
+          type: '고유 지속',
+          name: '어긋난 박자',
+          triggers: ['roundStart'],
+          text: '매 짝수 라운드 시작 시 행동 속도 +3 & 다음 스킬 코스트 -1. 단, 매 홀수 라운드에는 받는 피해 +10%.',
+          params: {
+            evenRound: { speed: 3, nextSkillCostReduction: 1 },
+            oddRound: { damageTakenPercent: 10 }
+          }
+        }
+      ]),
+
+    standalone('bloody-receipt', '피 묻은 영수증', '괴담',
+      '잃은 것을 하나하나 적어 두는 영수증. 끝에는 반드시 갚으라고 적혀 있다.',
+      [
+        {
+          type: '고유 지속',
+          name: '외상 장부',
+          triggers: ['healthLost'],
+          text: '전투 중 자신이 잃은 체력 5마다 `미수금` +1. 전투 종료 시 `미수금`만큼 조각(재화)을 추가 획득한다(최대 +12조각).',
+          params: {
+            stack: '미수금',
+            hpLostPerStack: 5,
+            rewardPiecesPerStack: 1,
+            maxRewardPieces: 12
+          }
+        },
+        {
+          type: '사용',
+          name: '청구 폭발',
+          triggers: ['use'],
+          text: '전투 중 사용(1회): `미수금`을 전량 소모해 중첩당 고정 피해 +3으로 터뜨린다.',
+          params: { oncePerBattle: true, spendAllStacks: true, flatDamagePerStack: 3 }
+        }
+      ]),
+
+    standalone('obang-charm', '오방색 부적', '괴담',
+      '다섯 방위의 색을 고루 물들인 부적. 진도사의 옷고름에서 떨어져 나온 듯하다.',
+      [
+        {
+          type: '고유 지속',
+          name: '오방 수호',
+          triggers: ['roundStart', 'debuffImmunityTriggered'],
+          text: '라운드 시작 시 아군 1명에게 `오방` 버프(다음 디버프 1회 완전 면역)를 자동 부여한다. 면역이 터질 때마다 시전자 정신력 +5 회복 & 공격자 방어 -10%.',
+          params: {
+            grantBuff: { name: '오방', debuffImmunity: 1, targets: 1 },
+            onImmunityTriggered: { mindRecover: 5, attackerDefensePercent: -10 }
+          }
+        }
+      ]),
+
+    standalone('mirror-stamp', '거울 속 도장', '괴담',
+      '거울에 비친 동작을 그대로 찍어 내는 도장. 이름은 없고 자국만 남는다.',
+      [
+        {
+          type: '사용',
+          name: '복제 날인',
+          triggers: ['use'],
+          text: '전투당 1회, 사용으로 직전에 사용한 아군의 공격 스킬을 50% 위력으로 즉시 복제 발동한다(코스트 0, 연속 2턴 사용 불가).',
+          params: {
+            oncePerBattle: true,
+            copyLastAllyAttackSkill: true,
+            powerPercent: 50,
+            cost: 0,
+            forbidConsecutiveTurns: true
+          }
+        }
+      ]),
+
+    standalone('unstoppable-gear-heart', '멈추지 않는 톱니 심장', '전설',
+      '피를 연료로 돌아가는 톱니 심장. 멈추지 않는 대신 몸을 태운다.',
+      [
+        {
+          type: '고유 지속',
+          name: '피로 도는 톱니',
+          triggers: ['turnStart', 'kill'],
+          text: '매 턴 시작 시 체력 4를 자동 지불하는 대신 모든 공격 피해 +30% · 치명타율 +20%. 처치 시 이번 턴 지불한 체력을 되돌려받고 정신력 +6 회복.',
+          params: {
+            hpCostPerTurn: 4,
+            attackDamagePercent: 30,
+            critRatePercent: 20,
+            onKill: { refundTurnHpPaid: true, mindRecover: 6 }
+          }
+        }
+      ]),
+
+    standalone('master-of-empty-chair', '빈 의자의 주인', '전설',
+      '아무도 앉지 않은 의자 하나가 식탁 전체의 힘을 키운다. 빈 자리가 곧 주인이다.',
+      [
+        {
+          type: '고유 지속',
+          name: '빈 의자의 몫',
+          triggers: ['battleStart', 'roundStart'],
+          text: '파티에 빈 슬롯이 1칸 있을 때마다 생존 아군 전체가 피해 +20% · 최대 체력 +10 · 라운드당 정신력 +3을 획득한다. 1인 단독 출격 시 매 라운드 행동 횟수 +1.',
+          params: {
+            perEmptySlot: { partyDamagePercent: 20, partyMaxHp: 10, partyMindPerRound: 3 },
+            soloSortie: { extraActionsPerRound: 1 }
+          }
+        }
+      ]),
+
+    standalone('erased-last-stop', '지워진 마지막 정류장', '전설',
+      '노선도 끝에서 지워진 정류장. 그 자리에서 라운드는 처음으로 되감긴다.',
+      [
+        {
+          type: '사용',
+          name: '라운드 되감기',
+          triggers: ['beforeTurnEnd'],
+          text: '전투당 1회, 턴 종료 선언 직전에 발동한다. 현재 라운드를 통째로 되감아(아군 체력·정신력·보호막·소모품·적 행동 전 상태 복구) 이번 라운드만 1회 재도전한다.',
+          params: {
+            oncePerBattle: true,
+            rewindCurrentRound: true,
+            restore: { allyHp: true, mind: true, shield: true, consumables: true, enemyStateBeforeAction: true },
+            retryCurrentRound: 1
+          }
+        }
+      ])
+  ];
+
+  const CATALOG = Object.freeze([...MATERIALS, ...COMPLETED_TOOLS, ...STANDALONE_TOOLS]);
   const CATALOG_BY_ID = new Map(CATALOG.map(item => [item.id, item]));
   const CATALOG_BY_NAME = new Map(CATALOG.map(item => [item.name, item]));
 
@@ -400,6 +611,7 @@
     const byId = new Map();
     const materials = [];
     const completedTools = [];
+    const standaloneTools = [];
 
     for (const item of catalog) {
       if (!item || typeof item !== 'object') { errors.push('카탈로그 항목이 객체가 아닙니다.'); continue; }
@@ -412,7 +624,7 @@
       else seenNames.add(item.name);
       if (!CONCEPT_GRADES.includes(item.grade)) errors.push(`${label}: 등급 '${item.grade}'이(가) 정본 등급(소문·괴담·전설)이 아닙니다.`);
       if (typeof item.description !== 'string' || !item.description.trim()) errors.push(`${label}: 설명이 비어 있습니다.`);
-      if (typeof item.cost !== 'number' || !Number.isInteger(item.cost) || item.cost <= 0) errors.push(`${label}: 조각 비용이 올바른 양의 정수가 아닙니다.`);
+      if (item.kind !== 'standalone' && (typeof item.cost !== 'number' || !Number.isInteger(item.cost) || item.cost <= 0)) errors.push(`${label}: 조각 비용이 올바른 양의 정수가 아닙니다.`);
       if (!Array.isArray(item.effects) || item.effects.length === 0) {
         errors.push(`${label}: 효과가 비어 있습니다.`);
       } else {
@@ -429,7 +641,8 @@
       }
       if (item.kind === 'material') materials.push(item);
       else if (item.kind === 'complete') completedTools.push(item);
-      else errors.push(`${label}: kind가 material 또는 complete가 아닙니다.`);
+      else if (item.kind === 'standalone') standaloneTools.push(item);
+      else errors.push(`${label}: kind가 material, complete, standalone 중 하나가 아닙니다.`);
     }
 
     for (const item of materials) {
@@ -472,13 +685,43 @@
       });
     }
 
+    for (const item of standaloneTools) {
+      if (item.cost !== 0) errors.push(`${item.id}: 단독 획득 도구는 조각 비용이 0이어야 합니다(현재 ${item.cost}).`);
+      if (item.isCraftable !== false) errors.push(`${item.id}: 단독 획득 도구는 isCraftable이 false여야 합니다.`);
+      if (item.source !== SYNTHESIS_RULES.standaloneSource) errors.push(`${item.id}: 단독 획득 도구의 source는 '${SYNTHESIS_RULES.standaloneSource}'여야 합니다.`);
+      if (item.recipe !== null && item.recipe !== undefined) errors.push(`${item.id}: 단독 획득 도구는 recipe를 가질 수 없습니다.`);
+      if (item.target !== null && item.target !== undefined) errors.push(`${item.id}: 단독 획득 도구는 target을 가질 수 없습니다.`);
+      const effectTriggers = [];
+      for (const effect of (Array.isArray(item.effects) ? item.effects : [])) {
+        if (!effect || typeof effect !== 'object') continue;
+        if (!['고유 지속', '사용', '위기 발동'].includes(effect.type)) errors.push(`${item.id}: 효과 종류 '${effect.type}'가 올바르지 않습니다.`);
+        if (typeof effect.name !== 'string' || !effect.name.trim()) errors.push(`${item.id}: 효과 이름이 비어 있습니다.`);
+        for (const trigger of (Array.isArray(effect.triggers) ? effect.triggers : [])) {
+          if (!effectTriggers.includes(trigger)) effectTriggers.push(trigger);
+        }
+      }
+      if (!Array.isArray(item.triggers) || item.triggers.length === 0) {
+        errors.push(`${item.id}: 단독 획득 도구에는 triggers 배열이 필요합니다.`);
+      } else {
+        if (new Set(item.triggers).size !== item.triggers.length) errors.push(`${item.id}: triggers에 같은 트리거가 중복됩니다.`);
+        for (const trigger of item.triggers) {
+          if (!Object.hasOwn(TRIGGER_LABELS, trigger)) errors.push(`${item.id}: triggers에 알 수 없는 트리거 '${trigger}'가 있습니다.`);
+          else if (!effectTriggers.includes(trigger)) errors.push(`${item.id}: triggers의 '${trigger}'가 어떤 효과의 트리거에도 없습니다.`);
+        }
+        for (const trigger of effectTriggers) {
+          if (!item.triggers.includes(trigger)) errors.push(`${item.id}: 효과 트리거 '${trigger}'가 도구 triggers에 빠졌습니다.`);
+        }
+      }
+    }
+
     for (const mat of materials) {
       if (!materialUsedBy.has(mat.id)) errors.push(`${mat.id}: 어떤 조합식에도 쓰이지 않습니다.`);
     }
 
     if (materials.length !== SYNTHESIS_RULES.expectedMaterialCount) errors.push(`재료 개념 도구는 ${SYNTHESIS_RULES.expectedMaterialCount}종이어야 합니다(현재 ${materials.length}종).`);
     if (completedTools.length !== SYNTHESIS_RULES.expectedCompletedCount) errors.push(`완성 개념 도구는 ${SYNTHESIS_RULES.expectedCompletedCount}종이어야 합니다(현재 ${completedTools.length}종).`);
-    const expectedTotal = SYNTHESIS_RULES.expectedMaterialCount + SYNTHESIS_RULES.expectedCompletedCount;
+    if (standaloneTools.length !== SYNTHESIS_RULES.expectedStandaloneCount) errors.push(`단독 획득 개념 도구는 ${SYNTHESIS_RULES.expectedStandaloneCount}종이어야 합니다(현재 ${standaloneTools.length}종).`);
+    const expectedTotal = SYNTHESIS_RULES.expectedMaterialCount + SYNTHESIS_RULES.expectedCompletedCount + SYNTHESIS_RULES.expectedStandaloneCount;
     if (catalog.length !== expectedTotal) errors.push(`카탈로그는 ${expectedTotal}종이어야 합니다(현재 ${catalog.length}종).`);
 
     return {
@@ -488,6 +731,7 @@
         total: catalog.length,
         materials: materials.length,
         completed: completedTools.length,
+        standalone: standaloneTools.length,
         grades: [...CONCEPT_GRADES],
         materialGrades: {
           '소문': materials.filter(m => m.grade === '소문').length,
@@ -496,6 +740,11 @@
         completedGrades: {
           '괴담': completedTools.filter(t => t.grade === '괴담').length,
           '전설': completedTools.filter(t => t.grade === '전설').length
+        },
+        standaloneGrades: {
+          '소문': standaloneTools.filter(t => t.grade === '소문').length,
+          '괴담': standaloneTools.filter(t => t.grade === '괴담').length,
+          '전설': standaloneTools.filter(t => t.grade === '전설').length
         }
       }
     };
@@ -538,7 +787,7 @@
       return {
         ok: false, reason: 'not_a_recipe', target, targetId: target.id, targetName: target.name,
         missingMaterials: [], missingMaterialNames: [], missingPieces: 0, requiredPieces: 0, ownedPieces,
-        message: `${target.name}은(는) 조합 대상 완성 도구가 아닌 재료 개념 도구입니다.`
+        message: `${target.name}은(는) 조합 대상 완성 도구가 아닌 ${target.kind === 'standalone' ? '단독 획득 개념 도구' : '재료 개념 도구'}입니다.`
       };
     }
     if ((inventory.items[target.id] || 0) > 0) {
@@ -909,6 +1158,690 @@
     return { ok: true, reason: null, targetId: target?.id ?? null, sealedTurns: 2, sealStackGain: true, shieldGained: 12, shield: state.shield };
   }
 
+  /* ---- 5. 흰색 미로의 실타래 (되감기 · 길 잃기) ---- */
+
+  function createWhiteMazeState({ equipped = true, shield = 0, mind = 0 } = {}) {
+    return {
+      equipped,
+      shield,
+      mind,
+      lastRoundStartShield: null,
+      roundStartsResolved: 0,
+      pushBackCount: 0,
+      debuffsApplied: 0,
+      lostWayUsed: false
+    };
+  }
+
+  // 라운드 시작: 직전 라운드 시작 보호막의 50%(내림)를 재생한다. 첫 라운드는 기록만 한다.
+  function resolveWhiteMazeRoundStart(state) {
+    const result = {
+      ok: true, reason: null,
+      previousRoundStartShield: state.lastRoundStartShield,
+      restored: 0, shieldBefore: state.shield, shield: state.shield,
+      roundStartShieldRecorded: state.lastRoundStartShield
+    };
+    if (!state.equipped) { result.ok = false; result.reason = 'not_equipped'; return result; }
+    const previous = state.lastRoundStartShield;
+    const restored = previous === null ? 0 : Math.floor(previous * 0.5);
+    state.shield += restored;
+    state.lastRoundStartShield = state.shield;
+    state.roundStartsResolved += 1;
+    result.restored = restored;
+    result.shield = state.shield;
+    result.roundStartShieldRecorded = state.lastRoundStartShield;
+    return result;
+  }
+
+  // 보호막이 깨졌을 때: 공격자의 행동 순서를 뒤로 밀고 피해 감소 디버프를 부여한다.
+  function resolveWhiteMazeShieldBreak(state, attacker = {}) {
+    const result = {
+      ok: true, reason: null, shield: 0, attackerId: null,
+      attackerOrderPushedBack: false, debuffApplied: null,
+      pushBackCount: state.pushBackCount, debuffsApplied: state.debuffsApplied
+    };
+    if (!state.equipped) { result.ok = false; result.reason = 'not_equipped'; return result; }
+    state.shield = 0;
+    state.pushBackCount += 1;
+    state.debuffsApplied += 1;
+    if (attacker && typeof attacker === 'object') {
+      attacker.orderPushedBack = true;
+      attacker.initiativeToLast = true;
+      if (!Array.isArray(attacker.debuffs)) attacker.debuffs = [];
+      if (!attacker.debuffs.includes('피해 감소')) attacker.debuffs.push('피해 감소');
+      result.attackerId = attacker.id ?? null;
+    }
+    result.attackerOrderPushedBack = true;
+    result.debuffApplied = '피해 감소';
+    result.pushBackCount = state.pushBackCount;
+    result.debuffsApplied = state.debuffsApplied;
+    return result;
+  }
+
+  // 사용(전투당 1회): 적 1명의 강화/버프 1개를 무효화하고 정신력 +6.
+  function resolveWhiteMazeLoseWay(state, target = {}) {
+    const result = {
+      ok: true, reason: null, targetId: target?.id ?? null,
+      nullifiedBuff: null, buffsRemaining: null,
+      mindGained: 0, mind: state.mind
+    };
+    if (!state.equipped) { result.ok = false; result.reason = 'not_equipped'; return result; }
+    if (state.lostWayUsed) { result.ok = false; result.reason = 'already_used_this_battle'; return result; }
+    state.lostWayUsed = true;
+    if (target && Array.isArray(target.buffs)) {
+      result.nullifiedBuff = target.buffs.length ? target.buffs.shift() : null;
+      result.buffsRemaining = target.buffs.length;
+    }
+    state.mind += 6;
+    result.mindGained = 6;
+    result.mind = state.mind;
+    return result;
+  }
+
+  /* ---- 6. 빈 관을 끄는 종 (물이 차오른다 · 만조의 종) ---- */
+
+  function createEmptyCoffinState({ equipped = true, hp = 30, maxHp = 30, shield = 0 } = {}) {
+    return {
+      equipped, hp, maxHp, shield,
+      floodStacks: 0, maxFloodStacks: 4,
+      healthLossEvents: 0, tideUsed: false, enemySpeedDownAll: false
+    };
+  }
+
+  // 체력을 지불하거나 잃을 때마다 침수 +1(최대 4). amount는 이번 이벤트에서 잃거나 지불한 체력.
+  function resolveEmptyCoffinHealthLoss(state, { amount = 0 } = {}) {
+    const result = {
+      ok: true, reason: null, healthLost: 0, stackGained: 0,
+      stacks: state.floodStacks, capped: false
+    };
+    if (!state.equipped) { result.ok = false; result.reason = 'not_equipped'; return result; }
+    const lost = Number(amount) || 0;
+    if (lost <= 0) { result.ok = false; result.reason = 'no_health_lost'; return result; }
+    state.healthLossEvents += 1;
+    const before = state.floodStacks;
+    state.floodStacks = Math.min(state.maxFloodStacks, state.floodStacks + 1);
+    result.healthLost = lost;
+    result.stackGained = state.floodStacks - before;
+    result.stacks = state.floodStacks;
+    result.capped = state.floodStacks === before;
+    return result;
+  }
+
+  // 매 공격 시 침수 중첩당 고정 추가 피해 +2.
+  function resolveEmptyCoffinAttack(state, attack = {}) {
+    const result = {
+      ok: true, reason: null, stacks: state.floodStacks,
+      flatBonusPerStack: 2, flatBonus: 0, baseDamage: 0, totalDamage: 0
+    };
+    if (!state.equipped) { result.ok = false; result.reason = 'not_equipped'; return result; }
+    const baseDamage = Number(attack.baseDamage ?? attack.damage ?? 0);
+    const flatBonus = state.floodStacks * 2;
+    result.baseDamage = baseDamage;
+    result.flatBonus = flatBonus;
+    result.totalDamage = baseDamage + flatBonus;
+    return result;
+  }
+
+  // 사용(전투당 1회): 체력 8 지불 → 침수 4중첩 · 임시 보호막 18 · 적 전체 속도 감소.
+  function resolveEmptyCoffinTideOfBell(state) {
+    const result = {
+      ok: true, reason: null, healthPaid: 0, hp: state.hp,
+      stacksBefore: state.floodStacks, stacks: state.floodStacks,
+      shieldGained: 0, shield: state.shield, enemySpeedDownAll: false
+    };
+    if (!state.equipped) { result.ok = false; result.reason = 'not_equipped'; return result; }
+    if (state.tideUsed) { result.ok = false; result.reason = 'already_used_this_battle'; return result; }
+    if (state.hp <= 8) { result.ok = false; result.reason = 'insufficient_hp'; return result; }
+    state.tideUsed = true;
+    state.hp -= 8;
+    state.floodStacks = state.maxFloodStacks;
+    state.shield += 18;
+    state.enemySpeedDownAll = true;
+    result.healthPaid = 8;
+    result.hp = state.hp;
+    result.stacks = state.floodStacks;
+    result.shieldGained = 18;
+    result.shield = state.shield;
+    result.enemySpeedDownAll = true;
+    return result;
+  }
+
+  /* ---- 8. 미식가의 상차림 (값을 치르고 먹다 · 만찬 배분) ---- */
+
+  function createGourmetState({ equipped = true, hp = 30, maxHp = 30, party } = {}) {
+    const roster = (party && party.length ? party : [
+      { id: 'ally-1', hp: 20, maxHp: 30 },
+      { id: 'ally-2', hp: 30, maxHp: 30 }
+    ]).map(ally => ({ id: ally.id, hp: ally.hp, maxHp: ally.maxHp ?? ally.hp }));
+    return {
+      equipped, hp, maxHp, party: roster, mind: 0,
+      banquetUsed: false, healsResolved: 0, partyDamageBonusThisRound: 0
+    };
+  }
+
+  // event: 'kill' | 'forceMax' (또는 { type }). 가장 많이 다친 아군 1명을 10 회복, 정신력 +4.
+  function resolveGourmetTrigger(state, event) {
+    const payload = typeof event === 'string' ? { type: event } : (event || {});
+    const type = payload.type;
+    const result = {
+      ok: true, event: type, reason: null, triggered: false,
+      healedAllyId: null, healed: 0,
+      mindGained: 0, mind: state.mind,
+      partyDamageBonusThisRound: state.partyDamageBonusThisRound
+    };
+    if (!state.equipped) { result.ok = false; result.reason = 'not_equipped'; return result; }
+    if (type !== 'kill' && type !== 'forceMax') { result.ok = false; result.reason = 'unknown_event'; return result; }
+    result.triggered = true;
+    let target = null;
+    let maxMissing = 0;
+    for (const ally of state.party) {
+      if (ally.hp <= 0) continue;
+      const missing = Math.max(0, ally.maxHp - ally.hp);
+      if (missing > maxMissing) { maxMissing = missing; target = ally; }
+    }
+    if (target) {
+      const healed = Math.min(10, maxMissing);
+      target.hp += healed;
+      result.healedAllyId = target.id;
+      result.healed = healed;
+    }
+    state.mind += 4;
+    state.healsResolved += 1;
+    result.mindGained = 4;
+    result.mind = state.mind;
+    return result;
+  }
+
+  // 사용(전투당 1회): 체력 8 지불 → 아군 전체 체력 8 회복 + 이번 라운드 피해 +15%.
+  function resolveGourmetBanquet(state) {
+    const result = {
+      ok: true, reason: null, healthPaid: 0, hp: state.hp,
+      healed: [], totalHealed: 0, partyDamageBonusThisRound: 0
+    };
+    if (!state.equipped) { result.ok = false; result.reason = 'not_equipped'; return result; }
+    if (state.banquetUsed) { result.ok = false; result.reason = 'already_used_this_battle'; return result; }
+    if (state.hp <= 8) { result.ok = false; result.reason = 'insufficient_hp'; return result; }
+    state.banquetUsed = true;
+    state.hp -= 8;
+    result.healthPaid = 8;
+    result.hp = state.hp;
+    for (const ally of state.party) {
+      const missing = Math.max(0, ally.maxHp - ally.hp);
+      const healed = Math.min(8, missing);
+      ally.hp += healed;
+      result.healed.push({ id: ally.id, healed });
+      result.totalHealed += healed;
+    }
+    state.partyDamageBonusThisRound = 15;
+    result.partyDamageBonusThisRound = 15;
+    return result;
+  }
+
+  function resetGourmetRoundBonus(state) {
+    state.partyDamageBonusThisRound = 0;
+    return { ok: true, partyDamageBonusThisRound: 0 };
+  }
+
+  /* ---- 9. 녹슨 검표원의 펀치 (정차 검표) ---- */
+
+  function createRustyPunchState({ equipped = true } = {}) {
+    return { equipped, used: false };
+  }
+
+  // 사용(전투당 1회): 적 1명의 다음 공격 무효화 + `정차` 1턴(다음 턴 행동 순서 맨 뒤).
+  function resolveRustyPunchUse(state, target = {}) {
+    const result = {
+      ok: true, reason: null, targetId: null,
+      nullifiedNextAttack: false, statusApplied: null, initiativeToLastNextTurn: false,
+      used: state.used
+    };
+    if (!state.equipped) { result.ok = false; result.reason = 'not_equipped'; return result; }
+    if (state.used) { result.ok = false; result.reason = 'already_used_this_battle'; return result; }
+    if (!target || typeof target !== 'object' || !target.id) { result.ok = false; result.reason = 'no_target'; return result; }
+    state.used = true;
+    target.nextAttackNullified = (Number(target.nextAttackNullified) || 0) + 1;
+    if (!target.statuses || typeof target.statuses !== 'object') target.statuses = {};
+    target.statuses['정차'] = 1;
+    target.initiativeToLastNextTurn = true;
+    result.targetId = target.id;
+    result.nullifiedNextAttack = true;
+    result.statusApplied = { name: '정차', turns: 1, initiativeToLastNextTurn: true };
+    result.initiativeToLastNextTurn = true;
+    result.used = true;
+    return result;
+  }
+
+  /* ---- 10. 젖은 성냥갑 (한 개비의 불씨) ---- */
+
+  function createWetMatchboxState({ equipped = true, wet = false } = {}) {
+    return { equipped, wet, lastAttackRound: null, burnsApplied: 0, bonusAttacks: 0, misfires: 0 };
+  }
+
+  // round: 현재 라운드 번호. target: { id?, burnStacks? }. wet: 물/침수 상태 여부(생략 시 state.wet).
+  function resolveWetMatchboxAttack(state, { round = 1, target = {}, wet } = {}) {
+    const targetBurnStacks = Number(target?.burnStacks) || 0;
+    const result = {
+      ok: true, reason: null, round, targetId: target?.id ?? null,
+      firstAttackThisRound: false, misfired: false,
+      alreadyBurning: targetBurnStacks > 0, burnApplied: 0, bonusDamagePercent: 0,
+      targetBurnStacksAfter: targetBurnStacks
+    };
+    if (!state.equipped) { result.ok = false; result.reason = 'not_equipped'; return result; }
+    if (state.lastAttackRound === round) { result.ok = false; result.reason = 'already_attacked_this_round'; return result; }
+    state.lastAttackRound = round;
+    result.firstAttackThisRound = true;
+    const isWet = wet === undefined ? Boolean(state.wet) : Boolean(wet);
+    if (isWet) {
+      state.misfires += 1;
+      result.misfired = true;
+      result.reason = 'misfired_wet';
+      return result;
+    }
+    if (target && typeof target === 'object') {
+      target.burnStacks = targetBurnStacks + 1;
+      result.targetBurnStacksAfter = target.burnStacks;
+    }
+    result.burnApplied = 1;
+    state.burnsApplied += 1;
+    if (targetBurnStacks > 0) {
+      result.bonusDamagePercent = 12;
+      state.bonusAttacks += 1;
+    }
+    return result;
+  }
+
+  /* ---- 11. 남겨 둔 우산 (기울어진 우산) ---- */
+
+  function createUmbrellaState({ equipped = true, hp = 30, maxHp = 30, defense = 0, shield = 0 } = {}) {
+    return {
+      equipped, hp, maxHp, defense, shield,
+      nextTurnDefenseBonus: 0, redirects: 0, totalRedirected: 0
+    };
+  }
+
+  // ally: { id, hp, maxHp, adjacent? }. damage: 이번 피격 피해량.
+  function resolveUmbrellaAllyHit(state, { ally, damage = 0 } = {}) {
+    const dmg = Math.max(0, Number(damage) || 0);
+    const result = {
+      ok: true, reason: null, allyId: ally?.id ?? null, triggered: false,
+      incomingDamage: dmg, redirectedDamage: 0, allyDamageTaken: dmg,
+      selfHp: state.hp, nextTurnDefenseBonus: state.nextTurnDefenseBonus
+    };
+    if (!state.equipped) { result.ok = false; result.reason = 'not_equipped'; return result; }
+    if (!ally || typeof ally !== 'object') { result.ok = false; result.reason = 'no_ally'; return result; }
+    if (ally.adjacent === false) { result.reason = 'not_adjacent'; return result; }
+    const allyRatio = ally.maxHp > 0 ? ally.hp / ally.maxHp : 0;
+    const selfRatio = state.maxHp > 0 ? state.hp / state.maxHp : 0;
+    if (!(allyRatio < selfRatio)) { result.reason = 'ally_hp_ratio_not_lower'; return result; }
+    const redirected = Math.floor(dmg * 0.3);
+    state.hp = Math.max(0, state.hp - redirected);
+    state.nextTurnDefenseBonus = 4;
+    state.redirects += 1;
+    state.totalRedirected += redirected;
+    result.triggered = true;
+    result.redirectedDamage = redirected;
+    result.allyDamageTaken = dmg - redirected;
+    result.selfHp = state.hp;
+    result.nextTurnDefenseBonus = 4;
+    return result;
+  }
+
+  /* ---- 12. 깨진 시계태엽 (어긋난 박자) ---- */
+
+  function createBrokenClockworkState({ equipped = true, speed = 0 } = {}) {
+    return { equipped, baseSpeed: speed, speed, nextSkillCostReduction: 0, damageTakenPercent: 0, round: 0, mode: null };
+  }
+
+  // 짝수 라운드: 행동 속도 +3 · 다음 스킬 코스트 -1 / 홀수 라운드: 받는 피해 +10%.
+  function resolveBrokenClockworkRoundStart(state, round) {
+    const r = Number.isInteger(round) ? round : state.round + 1;
+    const even = r % 2 === 0;
+    const result = {
+      ok: true, reason: null, round: r, mode: even ? 'even' : 'odd',
+      speedBonus: 0, speed: state.speed, nextSkillCostReduction: 0, damageTakenPercent: 0
+    };
+    if (!state.equipped) { result.ok = false; result.reason = 'not_equipped'; return result; }
+    state.round = r;
+    state.mode = result.mode;
+    if (even) {
+      state.speed = state.baseSpeed + 3;
+      state.nextSkillCostReduction = 1;
+      state.damageTakenPercent = 0;
+      result.speedBonus = 3;
+      result.nextSkillCostReduction = 1;
+    } else {
+      state.speed = state.baseSpeed;
+      state.nextSkillCostReduction = 0;
+      state.damageTakenPercent = 10;
+      result.damageTakenPercent = 10;
+    }
+    result.speed = state.speed;
+    return result;
+  }
+
+  function resolveBrokenClockworkTakeDamage(state, { damage = 0 } = {}) {
+    const base = Math.max(0, Number(damage) || 0);
+    const percent = state.damageTakenPercent || 0;
+    const damageTaken = Math.floor(base * (100 + percent) / 100);
+    return {
+      ok: state.equipped !== false, reason: state.equipped === false ? 'not_equipped' : null,
+      round: state.round, mode: state.mode, damageTakenPercent: percent,
+      damage, damageTaken
+    };
+  }
+
+  // 다음 스킬 1회에 한해 코스트 -1(최소 0)을 적용하고 감소치를 소모한다.
+  function resolveBrokenClockworkSkillUse(state, { cost = 0 } = {}) {
+    const baseCost = Math.max(0, Number(cost) || 0);
+    const reduction = Math.min(state.nextSkillCostReduction || 0, baseCost);
+    const paidCost = baseCost - reduction;
+    state.nextSkillCostReduction = 0;
+    return { ok: true, reason: null, round: state.round, baseCost, reduction, paidCost };
+  }
+
+  /* ---- 13. 피 묻은 영수증 (외상 장부 · 청구 폭발) ---- */
+
+  function createBloodyReceiptState({ equipped = true } = {}) {
+    return { equipped, hpLostAccumulated: 0, debt: 0, burstUsed: false, piecesEarned: 0 };
+  }
+
+  // 전투 중 잃은 체력 5마다 `미수금` +1.
+  function resolveBloodyReceiptHealthLost(state, amount) {
+    const raw = typeof amount === 'object' && amount !== null ? amount.amount : amount;
+    const lost = Math.max(0, Number(raw) || 0);
+    const result = {
+      ok: true, reason: null, hpLost: lost, stacksGained: 0,
+      debt: state.debt, remainder: state.hpLostAccumulated
+    };
+    if (!state.equipped) { result.ok = false; result.reason = 'not_equipped'; return result; }
+    if (lost <= 0) { result.ok = false; result.reason = 'no_health_lost'; return result; }
+    state.hpLostAccumulated += lost;
+    const gained = Math.floor(state.hpLostAccumulated / 5);
+    state.hpLostAccumulated %= 5;
+    state.debt += gained;
+    result.stacksGained = gained;
+    result.debt = state.debt;
+    result.remainder = state.hpLostAccumulated;
+    return result;
+  }
+
+  // 전투 종료: `미수금`만큼 조각 추가 획득(최대 +12조각).
+  function resolveBloodyReceiptBattleEnd(state) {
+    const result = { ok: true, reason: null, debt: state.debt, piecesGained: 0, capped: false, piecesEarned: state.piecesEarned };
+    if (!state.equipped) { result.ok = false; result.reason = 'not_equipped'; return result; }
+    const pieces = Math.min(12, state.debt);
+    state.piecesEarned += pieces;
+    result.piecesGained = pieces;
+    result.capped = state.debt > 12;
+    result.piecesEarned = state.piecesEarned;
+    return result;
+  }
+
+  // 사용(1회): `미수금` 전량 소모 → 중첩당 고정 피해 +3.
+  function resolveBloodyReceiptBurst(state) {
+    const result = { ok: true, reason: null, spentDebt: 0, flatDamage: 0, debt: state.debt, burstUsed: state.burstUsed };
+    if (!state.equipped) { result.ok = false; result.reason = 'not_equipped'; return result; }
+    if (state.burstUsed) { result.ok = false; result.reason = 'already_used_this_battle'; return result; }
+    if (state.debt <= 0) { result.ok = false; result.reason = 'no_debt'; return result; }
+    state.burstUsed = true;
+    result.spentDebt = state.debt;
+    result.flatDamage = state.debt * 3;
+    state.debt = 0;
+    result.debt = 0;
+    result.burstUsed = true;
+    return result;
+  }
+
+  /* ---- 14. 오방색 부적 (오방 수호) ---- */
+
+  function createObangCharmState({ equipped = true, mind = 0, allies } = {}) {
+    const roster = (allies && allies.length ? allies : [
+      { id: 'ally-1', mind: 0 },
+      { id: 'ally-2', mind: 0 }
+    ]).map(ally => ({ id: ally.id, mind: ally.mind ?? 0, obang: 0 }));
+    return { equipped, mind, allies: roster, buffsGranted: 0, immunitiesTriggered: 0 };
+  }
+
+  // 라운드 시작: 아군 1명에게 `오방`(다음 디버프 1회 완전 면역)을 자동 부여한다.
+  function resolveObangCharmRoundStart(state, { allyId } = {}) {
+    const result = { ok: true, reason: null, grantedTo: null, obang: 0 };
+    if (!state.equipped) { result.ok = false; result.reason = 'not_equipped'; return result; }
+    const ally = allyId
+      ? state.allies.find(a => a.id === allyId)
+      : (state.allies.find(a => a.obang <= 0) || state.allies[0]);
+    if (!ally) { result.ok = false; result.reason = 'no_ally'; return result; }
+    ally.obang = 1;
+    state.buffsGranted += 1;
+    result.grantedTo = ally.id;
+    result.obang = ally.obang;
+    return result;
+  }
+
+  // 디버프가 들어오려 할 때 호출. `오방`이 있으면 완전 면역 → 시전자 정신력 +5, 공격자 방어 -10%.
+  function resolveObangCharmDebuffAttempt(state, { allyId, attacker = {} } = {}) {
+    const result = {
+      ok: true, reason: null, allyId: allyId ?? null, blocked: false,
+      mindGained: 0, mind: state.mind, attackerDefensePercent: 0, attackerDefenseModifierPercent: null
+    };
+    if (!state.equipped) { result.ok = false; result.reason = 'not_equipped'; return result; }
+    const ally = allyId ? state.allies.find(a => a.id === allyId) : state.allies.find(a => a.obang > 0);
+    if (!ally) { result.ok = false; result.reason = 'no_ally'; return result; }
+    result.allyId = ally.id;
+    if (ally.obang <= 0) { result.reason = 'no_obang'; return result; }
+    ally.obang -= 1;
+    state.mind += 5;
+    state.immunitiesTriggered += 1;
+    if (attacker && typeof attacker === 'object') {
+      attacker.defenseModifierPercent = (Number(attacker.defenseModifierPercent) || 0) - 10;
+      attacker.defenseDebuffed = true;
+      result.attackerDefenseModifierPercent = attacker.defenseModifierPercent;
+    }
+    result.blocked = true;
+    result.mindGained = 5;
+    result.mind = state.mind;
+    result.attackerDefensePercent = -10;
+    return result;
+  }
+
+  /* ---- 15. 거울 속 도장 (복제 날인) ---- */
+
+  function createMirrorStampState({ equipped = true } = {}) {
+    return { equipped, used: false, lastUsedTurn: null, copiesResolved: 0 };
+  }
+
+  // 전투당 1회 · 연속 2턴 사용 불가 · 코스트 0. lastAttackSkill: { name, baseDamage }.
+  function resolveMirrorStampUse(state, { lastAttackSkill = null, turn = 1 } = {}) {
+    const result = {
+      ok: true, reason: null, turn, copiedSkillName: null, powerPercent: 50, cost: 0,
+      immediate: false, baseDamage: 0, damage: 0
+    };
+    if (!state.equipped) { result.ok = false; result.reason = 'not_equipped'; return result; }
+    if (state.used) { result.ok = false; result.reason = 'already_used_this_battle'; return result; }
+    if (state.lastUsedTurn !== null && turn - state.lastUsedTurn <= 1) { result.ok = false; result.reason = 'consecutive_turn_forbidden'; return result; }
+    if (!lastAttackSkill || typeof lastAttackSkill !== 'object') { result.ok = false; result.reason = 'no_skill_to_copy'; return result; }
+    state.used = true;
+    state.lastUsedTurn = turn;
+    state.copiesResolved += 1;
+    const baseDamage = Number(lastAttackSkill.baseDamage ?? lastAttackSkill.damage ?? 0);
+    result.copiedSkillName = lastAttackSkill.name ?? null;
+    result.baseDamage = baseDamage;
+    result.damage = Math.floor(baseDamage * 0.5);
+    result.immediate = true;
+    return result;
+  }
+
+  /* ---- 16. 멈추지 않는 톱니 심장 (피로 도는 톱니) ---- */
+
+  function createTickingHeartState({ equipped = true, hp = 30, maxHp = 30 } = {}) {
+    return {
+      equipped, hp, maxHp, mind: 0, hpPaidThisTurn: 0,
+      turnsPaid: 0, kills: 0, attackDamagePercent: 0, critRatePercent: 0
+    };
+  }
+
+  // 매 턴 시작: 체력 4 자동 지불 → 모든 공격 피해 +30% · 치명타율 +20%.
+  function resolveTickingHeartTurnStart(state) {
+    const result = { ok: true, reason: null, hpPaid: 0, hp: state.hp, attackDamagePercent: 0, critRatePercent: 0 };
+    if (!state.equipped) { result.ok = false; result.reason = 'not_equipped'; return result; }
+    if (state.hp <= 0) { result.ok = false; result.reason = 'no_hp'; return result; }
+    const paid = Math.min(4, state.hp);
+    state.hp -= paid;
+    state.hpPaidThisTurn = paid;
+    state.turnsPaid += 1;
+    state.attackDamagePercent = 30;
+    state.critRatePercent = 20;
+    result.hpPaid = paid;
+    result.hp = state.hp;
+    result.attackDamagePercent = 30;
+    result.critRatePercent = 20;
+    return result;
+  }
+
+  // 처치 시 이번 턴 지불한 체력을 되돌려받고 정신력 +6.
+  function resolveTickingHeartKill(state) {
+    const result = { ok: true, reason: null, refundedHp: 0, hp: state.hp, mindGained: 0, mind: state.mind };
+    if (!state.equipped) { result.ok = false; result.reason = 'not_equipped'; return result; }
+    const refund = state.hpPaidThisTurn;
+    state.hp = Math.min(state.maxHp, state.hp + refund);
+    state.hpPaidThisTurn = 0;
+    state.mind += 6;
+    state.kills += 1;
+    result.refundedHp = refund;
+    result.hp = state.hp;
+    result.mindGained = 6;
+    result.mind = state.mind;
+    return result;
+  }
+
+  /* ---- 17. 빈 의자의 주인 (빈 의자의 몫) ---- */
+
+  const EMPTY_CHAIR_PER_SLOT = Object.freeze({ partyDamagePercent: 20, partyMaxHp: 10, partyMindPerRound: 3 });
+  const EMPTY_CHAIR_SOLO_EXTRA_ACTIONS = 1;
+
+  function createEmptyChairState({ equipped = true, partySlots = 4, allies } = {}) {
+    const roster = (allies && allies.length ? allies : [
+      { id: 'ally-1', hp: 30, maxHp: 30 },
+      { id: 'ally-2', hp: 30, maxHp: 30 }
+    ]).map(ally => ({
+      id: ally.id, hp: ally.hp, maxHp: ally.maxHp ?? ally.hp,
+      mind: ally.mind ?? 0, alive: ally.alive !== false
+    }));
+    const partySize = roster.length;
+    const emptySlots = Math.max(0, partySlots - partySize);
+    const soloSortie = partySize === 1;
+    return {
+      equipped, partySlots, partySize, emptySlots, soloSortie, allies: roster,
+      partyDamagePercent: emptySlots * EMPTY_CHAIR_PER_SLOT.partyDamagePercent,
+      partyMaxHpBonus: emptySlots * EMPTY_CHAIR_PER_SLOT.partyMaxHp,
+      partyMindPerRound: emptySlots * EMPTY_CHAIR_PER_SLOT.partyMindPerRound,
+      extraActionsPerRound: soloSortie ? EMPTY_CHAIR_SOLO_EXTRA_ACTIONS : 0,
+      maxHpApplied: false, roundsResolved: 0
+    };
+  }
+
+  // 전투 시작: 빈 슬롯 1칸당 생존 아군 전체 최대 체력 +10 (1회).
+  function resolveEmptyChairBattleStart(state) {
+    const result = {
+      ok: true, reason: null,
+      partySize: state.partySize, emptySlots: state.emptySlots, soloSortie: state.soloSortie,
+      partyDamagePercent: state.partyDamagePercent, partyMaxHpBonus: state.partyMaxHpBonus,
+      partyMindPerRound: state.partyMindPerRound, extraActionsPerRound: state.extraActionsPerRound,
+      appliedMaxHp: []
+    };
+    if (!state.equipped) { result.ok = false; result.reason = 'not_equipped'; return result; }
+    if (!state.maxHpApplied && state.partyMaxHpBonus > 0) {
+      for (const ally of state.allies) {
+        if (!ally.alive) continue;
+        ally.maxHp += state.partyMaxHpBonus;
+        result.appliedMaxHp.push({ id: ally.id, maxHp: ally.maxHp });
+      }
+      state.maxHpApplied = true;
+    }
+    return result;
+  }
+
+  // 라운드 시작: 생존 아군 전체 정신력 +3×빈슬롯, 1인 단독 출격이면 행동 횟수 +1.
+  function resolveEmptyChairRoundStart(state) {
+    const result = {
+      ok: true, reason: null, emptySlots: state.emptySlots, soloSortie: state.soloSortie,
+      mindGainedPerAlly: 0, mindByAlly: [], extraActions: 0
+    };
+    if (!state.equipped) { result.ok = false; result.reason = 'not_equipped'; return result; }
+    state.roundsResolved += 1;
+    const mind = state.partyMindPerRound;
+    for (const ally of state.allies) {
+      if (!ally.alive) continue;
+      ally.mind += mind;
+      result.mindByAlly.push({ id: ally.id, mind: ally.mind });
+    }
+    result.mindGainedPerAlly = mind;
+    result.extraActions = state.soloSortie ? state.extraActionsPerRound : 0;
+    return result;
+  }
+
+  /* ---- 18. 지워진 마지막 정류장 (라운드 되감기) ---- */
+
+  function cloneJsonValue(value) {
+    return value === undefined || value === null ? null : JSON.parse(JSON.stringify(value));
+  }
+
+  function createRewindStationState({
+    equipped = true, round = 1, hp = 30, maxHp = 30, mind = 0, shield = 0,
+    consumables = {}, enemyState = {}
+  } = {}) {
+    return {
+      equipped, round, hp, maxHp, mind, shield,
+      consumables: { ...consumables },
+      enemyState: cloneJsonValue(enemyState) ?? {},
+      snapshot: null, used: false, rewindCount: 0
+    };
+  }
+
+  // 라운드 시작 시점 등, 되감아 둠 기준 상태를 저장한다.
+  function saveRoundSnapshot(state) {
+    if (!state.equipped) return { ok: false, reason: 'not_equipped', snapshot: null, round: state.round };
+    state.snapshot = {
+      round: state.round,
+      hp: state.hp,
+      maxHp: state.maxHp,
+      mind: state.mind,
+      shield: state.shield,
+      consumables: { ...state.consumables },
+      enemyState: cloneJsonValue(state.enemyState) ?? {}
+    };
+    return { ok: true, reason: null, snapshot: cloneJsonValue(state.snapshot), round: state.round };
+  }
+
+  // 턴 종료 선언 직전: 현재 라운드를 통째로 되감는다(전투당 1회).
+  function resolveRewindRound(state) {
+    const result = {
+      ok: true, reason: null, round: state.round, restoredRound: null,
+      restored: null, retryRound: false, used: state.used
+    };
+    if (!state.equipped) { result.ok = false; result.reason = 'not_equipped'; return result; }
+    if (state.used) { result.ok = false; result.reason = 'already_used_this_battle'; return result; }
+    if (!state.snapshot) { result.ok = false; result.reason = 'no_snapshot'; return result; }
+    const snap = state.snapshot;
+    state.round = snap.round;
+    state.hp = snap.hp;
+    state.maxHp = snap.maxHp;
+    state.mind = snap.mind;
+    state.shield = snap.shield;
+    state.consumables = { ...snap.consumables };
+    state.enemyState = cloneJsonValue(snap.enemyState) ?? {};
+    state.used = true;
+    state.rewindCount += 1;
+    result.round = state.round;
+    result.restoredRound = snap.round;
+    result.restored = {
+      hp: state.hp, maxHp: state.maxHp, mind: state.mind, shield: state.shield,
+      consumables: { ...state.consumables }, enemyState: cloneJsonValue(state.enemyState)
+    };
+    result.retryRound = true;
+    result.used = true;
+    return result;
+  }
+
   /* ------------------------------------------------------------------ *
    *  전투 훅 요약 (문서·검증용)
    * ------------------------------------------------------------------ */
@@ -939,11 +1872,14 @@
     TRIGGER_LABELS,
     MATERIALS: Object.freeze(MATERIALS),
     COMPLETED_TOOLS: Object.freeze(COMPLETED_TOOLS),
+    STANDALONE_TOOLS: Object.freeze(STANDALONE_TOOLS),
     CATALOG,
     HERO_RED_FINISHER,
     EXECUTABLE_TIERS,
     EXECUTE_PROTECTED_TIERS,
     PERFORATION_THRESHOLD_PERCENT,
+    EMPTY_CHAIR_PER_SLOT,
+    EMPTY_CHAIR_SOLO_EXTRA_ACTIONS,
     findItem,
     validateCatalog,
     createInventory,
@@ -965,6 +1901,46 @@
     resolveBlackShortsSpirit,
     createRegistryState,
     resolveRegistryDownedAlly,
-    resolveRegistryNameErasure
+    resolveRegistryNameErasure,
+    createWhiteMazeState,
+    resolveWhiteMazeRoundStart,
+    resolveWhiteMazeShieldBreak,
+    resolveWhiteMazeLoseWay,
+    createEmptyCoffinState,
+    resolveEmptyCoffinHealthLoss,
+    resolveEmptyCoffinAttack,
+    resolveEmptyCoffinTideOfBell,
+    createGourmetState,
+    resolveGourmetTrigger,
+    resolveGourmetBanquet,
+    resetGourmetRoundBonus,
+    createRustyPunchState,
+    resolveRustyPunchUse,
+    createWetMatchboxState,
+    resolveWetMatchboxAttack,
+    createUmbrellaState,
+    resolveUmbrellaAllyHit,
+    createBrokenClockworkState,
+    resolveBrokenClockworkRoundStart,
+    resolveBrokenClockworkTakeDamage,
+    resolveBrokenClockworkSkillUse,
+    createBloodyReceiptState,
+    resolveBloodyReceiptHealthLost,
+    resolveBloodyReceiptBattleEnd,
+    resolveBloodyReceiptBurst,
+    createObangCharmState,
+    resolveObangCharmRoundStart,
+    resolveObangCharmDebuffAttempt,
+    createMirrorStampState,
+    resolveMirrorStampUse,
+    createTickingHeartState,
+    resolveTickingHeartTurnStart,
+    resolveTickingHeartKill,
+    createEmptyChairState,
+    resolveEmptyChairBattleStart,
+    resolveEmptyChairRoundStart,
+    createRewindStationState,
+    saveRoundSnapshot,
+    resolveRewindRound
   });
 });

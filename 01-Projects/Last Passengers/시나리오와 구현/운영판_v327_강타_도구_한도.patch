@@ -1,0 +1,202 @@
+diff --git a/public/game.js b/public/game.js
+index e609327..e5ce4d5 100644
+--- a/public/game.js
++++ b/public/game.js
+@@ -1323,7 +1323,12 @@ function conceptToolInventory(tools,{mode,manage,onFailure}){
+       if(id!=='consumable'&&traits[id])labels.append(el('span',label,{class:'tag'}));
+     }
+     if(traits.keywords.length)labels.append(el('small','키워드 · '+traits.keywords.join(' · ')));
+-    const card=conceptToolTicket(tool.name,status,labels,authoredEffects(tool));
++    const effects=authoredEffects(tool);
++    if(tool.forceLimit){
++      effects.push(note('이 도구의 강타 획득 한도 · 전투당 '+tool.forceLimit+'중첩'+
++        (tool.forceRemaining!=null?' · 남은 획득량 '+tool.forceRemaining+'중첩':'')));
++    }
++    const card=conceptToolTicket(tool.name,status,labels,effects);
+     if(inspecting)return card;
+     const actions=el('div',undefined,{class:'row'});
+     if(manage)manage(tool,actions);
+diff --git a/scripts/game.test.mjs b/scripts/game.test.mjs
+index 3d9fdd1..9d68f2b 100644
+--- a/scripts/game.test.mjs
++++ b/scripts/game.test.mjs
+@@ -9352,3 +9352,59 @@ test('the cabin route vote accepts one ballot per passenger and requires a GM de
+   assert.equal(next.status,200,JSON.stringify(next.body));
+   assert.equal(next.body.storyMode.route,'pioneer');
+ });
++
++test('each 강타 shop tool keeps its own battle budget across automatic and manual grants',async()=>{
++  const f=await fixture();
++  await f.act('start',{solo:true,bots:0});
++  const automatic='shop-tool-force-6', combined='shop-tool-force-10';
++  for(const item of ['force-6','force-10']){
++    await f.act('grantReward',{target:f.state.me,kind:'item',item,quantity:1});
++    await f.act('conceptToolToggle',{id:'shop-tool-'+item});
++  }
++  await f.act('passive',{passive:{name:'별도 강타 공급',effects:[{when:'turnStart',kind:'stack',tag:'강타',amount:2,to:'self'}]}});
++  await f.act('reset');
++  const start=async()=>{
++    await f.act('start',{solo:true,bots:0});
++    configureBattle(f,b=>{b.units.enemy.blockedRounds=99;});
++  };
++  const balances=()=>Object.fromEntries(livingForm(f).conceptTools.map(tool=>[tool.id,tool.forceRemaining]));
++  await start();
++  assert.equal(livingForm(f).stacks.강타,13);
++  assert.deepEqual(balances(),{[automatic]:15,[combined]:21});
++  await f.act('conceptToolUse',{id:combined});
++  assert.equal(livingForm(f).stacks.강타,22);
++  assert.equal(balances()[combined],12);
++  await f.act('conceptToolUse',{id:combined});
++  assert.equal(livingForm(f).stacks.강타,22);
++  for(let turn=2;turn<=7;turn++){
++    await f.act('plan',{cards:[]});
++    await f.act('round');
++    assert.equal(livingForm(f).stacks.강타,Math.min(turn*5,20)+Math.min(turn*6+9,27)+turn*2-(turn-1));
++  }
++  assert.deepEqual(balances(),{[automatic]:0,[combined]:0});
++  await f.act('reset');
++  await start();
++  assert.equal(livingForm(f).stacks.강타,13);
++  assert.deepEqual(balances(),{[automatic]:15,[combined]:21});
++});
++
++test('an existing 강타 tool clips an oversized grant to the remaining battle budget',async()=>{
++  const f=await fixture();
++  await f.act('start',{solo:true,bots:0});
++  await f.act('grantReward',{target:f.state.me,kind:'item',item:'force-6',quantity:1});
++  await f.act('conceptToolToggle',{id:'shop-tool-force-6'});
++  await f.act('reset');
++  await f.act('start',{solo:true,bots:0});
++  configureBattle(f,(b,self)=>{
++    self.passives.find(tool=>tool.id==='shop-tool-force-6').effects.find(effect=>effect.kind==='stack').amount=100;
++    b.units.enemy.blockedRounds=99;
++  });
++  await f.act('plan',{cards:[]});
++  await f.act('round');
++  assert.equal(livingForm(f).stacks.강타,19);
++  assert.equal(livingForm(f).conceptTools.find(tool=>tool.id==='shop-tool-force-6').forceRemaining,0);
++  configureBattle(f,(b,self)=>{self.stacks.강타=0;delete self.stackRuns.강타;});
++  await f.act('plan',{cards:[]});
++  await f.act('round');
++  assert.ok(!livingForm(f).stacks.강타);
++});
+diff --git a/worker/game.js b/worker/game.js
+index 953d3bb..c6af569 100644
+--- a/worker/game.js
++++ b/worker/game.js
+@@ -1322,7 +1322,7 @@ const gameEquippedEffects=profile=>[
+   ...[...(profile?.passives||[]),...(profile?.conceptTools||[])].filter(entry=>entry.enabled),
+   ...gameMindSources(profile?.mindRules)
+ ];
+-const gamePassiveSource=passive=>({id:'passive:'+passive.id,name:passive.name,effects:migrateHanPassives(passive).effects.filter(effect=>(!passive.conceptTool||effect.when!=='conceptToolConsumed')&&(!passive.usable||effect.when!=='use')).map(normalizeStackGrantAdjustment),passive:true});
++const gamePassiveSource=passive=>({id:'passive:'+passive.id,name:passive.name,forceTool:gameForceTool(passive),effects:migrateHanPassives(passive).effects.filter(effect=>(!passive.conceptTool||effect.when!=='conceptToolConsumed')&&(!passive.usable||effect.when!=='use')).map(normalizeStackGrantAdjustment),passive:true});
+ function gamePassives(b,actor,when,target,source){
+   if(!gameAlive(actor))return;
+   const sources=[...(actor.passives||[]).map(gamePassiveSource),...gameHeldStackSources(actor)];
+@@ -2428,6 +2428,20 @@ function gameTrainStock(state,roomCode){
+   return {general:gameRollTrainStock('general',[],random),keyword:gameRollTrainStock('keyword',[],random)};
+ }
+ const gameShopToolId=id=>'shop-tool-'+id;
++const gameForceTools=Object.entries(trainShop).filter(([,item])=>item.forceLimit).map(([id,item])=>
++  ({id:gameShopToolId(id),name:item.name,limit:item.forceLimit}));
++const gameForceToolsById=new Map(gameForceTools.map(tool=>[tool.id,tool]));
++const gameForceToolsByName=new Map(gameForceTools.map(tool=>[tool.name,tool]));
++function gameForceTool(tool){
++  if(!tool.conceptTool||!tool.effects.some(effect=>effect.kind==='stack'&&effect.tag==='강타'))return;
++  return gameForceToolsById.get(tool.id)??gameForceToolsByName.get(tool.name);
++}
++function gameForceToolView(tool,unit){
++  const cap=gameForceTool(tool);
++  if(!cap)return tool;
++  const spent=unit?.forceToolStacks?.[cap.id]||0;
++  return {...tool,forceLimit:cap.limit,...(unit?{forceRemaining:Math.max(0,cap.limit-spent)}:{})};
++}
+ const gameShopToolOwned=(profile,id)=>!!profile?.conceptTools?.some(tool=>tool.id===gameShopToolId(id));
+ function gameTrainShopView(state,actor,manager,roomCode){
+   const party=state.campaign?.party||[];
+@@ -7853,7 +7867,12 @@ function gameGrantStacks(b,unit,effect,amount,trait,sourceRuns,dealer,source){
+   }
+   if(effect.stackAxes&&!effect.axisCount&&!effect.axisPower)return 0;
+   const receipt={tag,recipientId:unit.id,count:0,power:0,gained:false};
+-  const result=gameApplyStackGrant(b,unit,effect,amount,trait,sourceRuns,dealer,source,receipt);
++  const forceTool=tag==='강타'&&effect.kind==='stack'?source?.card?.forceTool:null;
++  const result=gameApplyStackGrant(b,unit,effect,amount,trait,sourceRuns,dealer,source,receipt,forceTool);
++  if(forceTool&&receipt.count){
++    const ledger=source.actor.forceToolStacks??={};
++    ledger[forceTool.id]=(ledger[forceTool.id]||0)+receipt.count;
++  }
+   if(amount<=0||!tag)return result;
+   const actor=source?.actor||b.units[dealer]||unit;
+   receipt.gained=result>0;
+@@ -7873,7 +7892,7 @@ function gameGrantStacks(b,unit,effect,amount,trait,sourceRuns,dealer,source){
+   }
+   return result;
+ }
+-function gameApplyStackGrant(b,unit,effect,amount,trait,sourceRuns,dealer,source,receipt){
++function gameApplyStackGrant(b,unit,effect,amount,trait,sourceRuns,dealer,source,receipt,forceTool){
+   const actor=source?.actor||b.units[dealer]||unit;
+   const card=source?.card;
+   if(amount>0&&gameAlive(actor)&&!b.activePassiveEvents?.has(actor.id+':beforeStackGrant')){
+@@ -7906,7 +7925,8 @@ function gameApplyStackGrant(b,unit,effect,amount,trait,sourceRuns,dealer,source
+   const oldPower=stackPotency(unit,tag),oldCount=unit.stacks[tag]||0;
+   const axesMode=definitions.find(entry=>entry?.stackAxesMode)?.stackAxesMode||'both';
+   const requestedCount=independent?(axesMode==='power'?0:effect.axisCount??(effect.axisPower&&!oldCount&&!oldPower?1:0)):amount;
+-  let countBudget=Math.min(requestedCount,room),powerBudget=holdPower-oldPower;
++  const forceRemaining=forceTool?Math.max(0,forceTool.limit-(actor.forceToolStacks?.[forceTool.id]||0)):Infinity;
++  let countBudget=Math.min(requestedCount,room,forceRemaining),powerBudget=holdPower-oldPower;
+   for(const [key,[,metric,period]] of Object.entries(stackGainLimits)){
+     const bound=Math.min(...policies.map(policy=>policy?.[key]??Infinity));
+     const used=period==='gain'?0:usage[period+(metric==='count'?'Count':'Power')];
+@@ -11897,7 +11917,7 @@ function gameUnitIntelDetail(b,unit,tier,manager,passives){
+       .map(card=>gameCardPreview(unit.enemy?gameEncounterCardDetail(b,card):card,tier,unit,manager,b));
+   }
+   if(tier>=3){
+-    detail.conceptTools=(unit.conceptTools||[]).filter(tool=>manager||!tool.gmOnly);
++    detail.conceptTools=(unit.conceptTools||[]).filter(tool=>manager||!tool.gmOnly).map(tool=>gameForceToolView(tool));
+     detail.passives=(passives||[]).filter(passive=>!passive.mindRule&&!passive.conceptTool&&(manager||!passive.gmOnly)).map(migrateHanPassives);
+     if(unit.enemy){
+       const key=unit.id==='enemy'?b.encounter?.id:unit.railRole&&unit.id;
+@@ -11970,7 +11990,7 @@ function gameView(state,revision,actor,manager,members) {
+     roundWait:gameRoundWait(b,members),
+     readyToAdvance:gameRoundReady(b,members)&&(manager||!!b.units[actor]&&!b.units[actor].bot&&!b.units[actor].enemy),
+     awaiting:gameActive(b)?gameAwaiting(b,members).map(u=>u.name):[],clashActor:Object.keys(b.plans||{}).find(id=>gameHasClash(b.plans[id])),
+-    units:Object.values(b.units).filter(unit=>!unit.excluded||unit.id===actor).map(({library,hand,deck,grave,exile,auxHand,cardMoves,cover,effectUsage,passives,cardMarks,configuredDeck,lifeSteal,poisonSources,shieldSlots,queuedShields,activityLocations,locationTags,stackTraits,stackDefinitions,sealedHighest,stackRuns,damageDebt,damageOverTime,delayedStrike,battleRecovery,controlledIndex,controlledPower,cardUseCounts,rewardCardNames,rewardSeals,lastRewardCardName,rewardDebtSource,rewardDebtInterest,rewardCensusCost,rewardCensusGenerated,keywordUses,mindCostDiscounts,conceptTools,consumedConceptTools,...unit})=>({
++    units:Object.values(b.units).filter(unit=>!unit.excluded||unit.id===actor).map(({library,hand,deck,grave,exile,auxHand,cardMoves,cover,effectUsage,passives,cardMarks,configuredDeck,lifeSteal,poisonSources,shieldSlots,queuedShields,activityLocations,locationTags,stackTraits,stackDefinitions,sealedHighest,stackRuns,damageDebt,damageOverTime,delayedStrike,battleRecovery,controlledIndex,controlledPower,cardUseCounts,rewardCardNames,rewardSeals,lastRewardCardName,rewardDebtSource,rewardDebtInterest,rewardCensusCost,rewardCensusGenerated,keywordUses,mindCostDiscounts,conceptTools,consumedConceptTools,forceToolStacks,...unit})=>({
+       ...unit,...(unit.excluded?{hp:0}:{}),speed:gameSpeed(b,b.units[unit.id]),
+       ...(!unit.enemy||visibleTier(unit.id)===3?{stackTraits,stackDefinitions}:{}),
+       ...(!unit.enemy&&gameActive(b)&&gridValid(b.plans?.[unit.id]?.pos)?{plannedMove:b.plans[unit.id].pos}:{}),
+@@ -11995,9 +12015,10 @@ function gameView(state,revision,actor,manager,members) {
+       ...(unit.id===actor&&mindCostDiscounts?.length?{mindCostDiscounts:mindCostDiscounts.map(({scope,mode,amount,through,remaining})=>({scope,mode,amount,through,remaining}))}:{}),
+       ...(lifeSteal?{damageConversions:Object.values(lifeSteal).map(rule=>({shield:!!rule.shieldConversion,through:rule.through})),
+         lifeStealThrough:Math.max(...Object.values(lifeSteal).map(rule=>rule.through??0))}:{}),
+-      passiveNames:!unit.enemy||manager||b.intel?.[unit.id]?.tier===3?(passives||[]).filter(passive=>!passive.mindRule).map(passive=>passive.name):[],actionLimit:gameActionsLeft(unit),coverCount:cover?.length||0,handCount:hand.length,deckCount:deck.length,graveCount:grave.length,exileCount:exile.length+(unit.paperExiled?.length||0),ready:!!b.plans?.[unit.id],artVersion:state.profiles[unit.id]?.artVersion||0,artSlots:Object.keys(state.profiles[unit.id]?.art||{}).filter(key=>!key.startsWith('gallery.')),...(unit.id===actor?{cardMarks,sealedHighest,conceptTools:conceptTools||[],combatRound:b.round,...gameOwnCardZones({...unit,auxHand,cardMoves},library,hand,deck,grave,exile),plan:b.plans?.[actor]}:{})}))
++      passiveNames:!unit.enemy||manager||b.intel?.[unit.id]?.tier===3?(passives||[]).filter(passive=>!passive.mindRule).map(passive=>passive.name):[],actionLimit:gameActionsLeft(unit),coverCount:cover?.length||0,handCount:hand.length,deckCount:deck.length,graveCount:grave.length,exileCount:exile.length+(unit.paperExiled?.length||0),ready:!!b.plans?.[unit.id],artVersion:state.profiles[unit.id]?.artVersion||0,artSlots:Object.keys(state.profiles[unit.id]?.art||{}).filter(key=>!key.startsWith('gallery.')),...(unit.id===actor?{cardMarks,sealedHighest,conceptTools:(conceptTools||[]).map(tool=>gameForceToolView(tool,{forceToolStacks})),combatRound:b.round,...gameOwnCardZones({...unit,auxHand,cardMoves},library,hand,deck,grave,exile),plan:b.plans?.[actor]}:{})}))
+   }:null;
+-  return {revision,manager,me:actor,roster:members.filter(m=>m.seat>0),profile:{name:'',country:'제4국',status:'하위층 시민',wall:'',job:'',goal:'',concept:'',stats:[50,50,50,50,50,50],mind:50,cards:[],deck:[],...state.profiles[actor],passives:(state.profiles[actor]?.passives||[]).map(migrateHanPassives)},defaults:gameCatalogue,battle,battleReport:b?gameBattleReport(b):state.lastBattleReport||null};
++  return {revision,manager,me:actor,roster:members.filter(m=>m.seat>0),profile:{name:'',country:'제4국',status:'하위층 시민',wall:'',job:'',goal:'',concept:'',stats:[50,50,50,50,50,50],mind:50,cards:[],deck:[],...state.profiles[actor],passives:(state.profiles[actor]?.passives||[]).map(migrateHanPassives),
++    conceptTools:(state.profiles[actor]?.conceptTools||[]).map(tool=>gameForceToolView(tool))},defaults:gameCatalogue,battle,battleReport:b?gameBattleReport(b):state.lastBattleReport||null};
+ }
+ const gameSaveFormat='conceptterra-campaign-save';
+ const gameSaveVersion=2;
+diff --git a/worker/train-keyword-tools.js b/worker/train-keyword-tools.js
+index 2a2a03b..c68024c 100644
+--- a/worker/train-keyword-tools.js
++++ b/worker/train-keyword-tools.js
+@@ -18,6 +18,7 @@ const trainKeywordFamilies=[
+   ['force','강타','strength',5,'중량추|무게 눈금판|타격 보강띠|묵직한 클러치|지렛대 손잡이|관성 조절추|중축 가압기|내리꽂는 축|뒤틀림 방지쇠|하중을 맡은 장갑']
+ ];
+ const trainKeywordStats={strength:'근력',agility:'민첩',constitution:'체질',intelligence:'지능',perception:'감각',will:'의지'};
++const trainForceStackLimits=[5,15,18,21,8,20,18,21,21,27];
+ const trainKeywordRecipes=[null,null,null,null,null,[0,1],[0,2],[1,3],[2,4],[5,8]];
+ const trainKeywordPrices=[14,18,24,29,34,8,10,12,14,22];
+ const trainKeywordGrades=['일반','일반','고급','고급','고급','희귀','희귀','희귀','특급','전설'];
+@@ -53,7 +54,9 @@ function gameTrainKeywordCatalogue(){
+     ];
+     return names.split('|').map((name,index)=>{
+       const [effects,description]=tools[index];
++      const forceLimit=slug==='force'?trainForceStackLimits[index]:undefined;
+       return [slug+'-'+(index+1),{name,description,type:'개념 도구',keyword,grade:trainKeywordGrades[index],
++        ...(forceLimit?{forceLimit,description:description+' 이 도구로 얻는 강타는 전투당 총 '+forceLimit+'중첩까지.'}:{}),
+         cost:trainKeywordPrices[index],effects,usable:index===4||index===9,
+         ...(trainKeywordRecipes[index]?{recipe:trainKeywordRecipes[index].map(material=>slug+'-'+(material+1))}:{})}];
+     });

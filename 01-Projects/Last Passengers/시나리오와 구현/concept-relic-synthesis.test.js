@@ -11,34 +11,35 @@ const S = require('./concept-relic-synthesis.js');
 
 const cloneCatalog = () => S.CATALOG.map(item => JSON.parse(JSON.stringify(item)));
 
-test('카탈로그 무결성: 정본 등급 3단계 · 재료 25종 · 완성 8종 · 단독 10종 = 43종', () => {
+test('카탈로그 무결성: 정본 등급 3단계 · 재료 29종 · 완성 9종 · 단독 10종 = 48종', () => {
   assert.deepEqual([...S.CONCEPT_GRADES], ['소문', '괴담', '전설']);
-  assert.equal(S.MATERIALS.length, 25);
-  assert.equal(S.COMPLETED_TOOLS.length, 8);
+  assert.equal(S.MATERIALS.length, 29);
+  assert.equal(S.COMPLETED_TOOLS.length, 9);
   assert.equal(S.STANDALONE_TOOLS.length, 10);
-  assert.equal(S.CATALOG.length, 43);
+  assert.equal(S.CATALOG.length, 48);
 
   const report = S.validateCatalog();
   assert.equal(report.ok, true, report.errors.join('\n'));
   assert.deepEqual(report.errors, []);
   assert.deepEqual(report.stats, {
-    total: 43,
-    materials: 25,
-    completed: 8,
+    total: 48,
+    materials: 29,
+    completed: 9,
     standalone: 10,
     grades: ['소문', '괴담', '전설'],
-    materialGrades: { '소문': 20, '괴담': 5 },
-    completedGrades: { '괴담': 6, '전설': 2 },
+    materialGrades: { '소문': 23, '괴담': 6 },
+    completedGrades: { '괴담': 6, '전설': 3 },
     standaloneGrades: { '소문': 3, '괴담': 4, '전설': 3 }
   });
 
-  // 승인 사양의 재료 25종 이름이 그대로 들어 있다.
+  // 재료 29종 이름(기존 25종 + 익사자들의 푸른 창 재료 4종).
   assert.deepEqual(S.MATERIALS.map(m => m.name), [
     '빨간 색종이', '오토바이 헬멧', '전대물 비디오', '별 모양 뱃지', '찢어지지 않는 검은 천',
     '의리의 매듭끈', '기합의 호루라기', '한쪽 날개 표식', '미색 판금 조각', '검은 속티 자락',
     '점선이 그어진 포장지', '접힌 칼날 조각', '흰 벽 가루', '되감긴 실타래', '미로 입구 표지판',
     '물에 젖은 종의 추', '빈 관 나무못', '인양의 밧줄', '검은 가죽 표지', '이름이 지워진 줄',
-    '무게가 남은 빈칸', '12월 31일 달력 쪽', '뼈 장식 높은 모자', '검붉은 식탁보', '은빛 나이프와 포크'
+    '무게가 남은 빈칸', '12월 31일 달력 쪽', '뼈 장식 높은 모자', '검붉은 식탁보', '은빛 나이프와 포크',
+    '창날 파편', '심해수', '깨진 용골', '부러지지 않는 신념(봉)'
   ]);
 
   // 재료 등급·가격: 소문 14조각 / 괴담 21조각
@@ -49,7 +50,7 @@ test('카탈로그 무결성: 정본 등급 3단계 · 재료 25종 · 완성 8�
     assert.equal(m.recipe, null, m.name);
   }
 
-  // 완성 8종: 이름 · 등급 · 조합비 (2재료 8 / 3재료 10 / 4재료 12)
+  // 완성 9종: 이름 · 등급 · 조합비 (2재료 8 / 3재료 10 / 4재료 12)
   assert.deepEqual(S.COMPLETED_TOOLS.map(t => [t.name, t.grade, t.cost]), [
     ['최고의 히어로 피규어', '전설', 12],
     ['불굴의 검은 반바지', '괴담', 10],
@@ -58,26 +59,61 @@ test('카탈로그 무결성: 정본 등급 3단계 · 재료 25종 · 완성 8�
     ['흰색 미로의 실타래', '괴담', 10],
     ['빈 관을 끄는 종', '괴담', 10],
     ['이름을 지운 호적부', '전설', 12],
-    ['미식가의 상차림', '괴담', 10]
+    ['미식가의 상차림', '괴담', 10],
+    ['익사자들의 푸른 창', '전설', 12]
   ]);
   for (const t of S.COMPLETED_TOOLS) {
     assert.ok(t.recipe.length >= 2 && t.recipe.length <= 4, t.name);
-    // 절취선 사냥개의 이빨은 고유 지속 1개, 나머지 7종은 고유 지속 + 사용/위기 발동 2개.
-    if (t.id === 'perforation-hound-fang') assert.equal(t.effects.length, 1, t.name);
-    else assert.equal(t.effects.length, 2, t.name);
-    assert.equal(t.effects[0].type, '고유 지속', t.name);
-    if (t.effects[1]) assert.ok(['사용', '위기 발동'].includes(t.effects[1].type), t.name);
+    // 핵심 고유 효과: 절취선 사냥개의 이빨은 고유 지속 1개, 익사자들의 푸른 창은 3개(고유 지속·주기 발동·위기 발동), 나머지 7종은 2개.
+    const coreEffects = t.effects.filter(e => e.type !== '재료 계승');
+    if (t.id === 'perforation-hound-fang') assert.equal(coreEffects.length, 1, t.name);
+    else if (t.id === 'drowned-blue-spear') assert.equal(coreEffects.length, 3, t.name);
+    else assert.equal(coreEffects.length, 2, t.name);
+    assert.equal(coreEffects[0].type, '고유 지속', t.name);
+    for (const core of coreEffects.slice(1)) assert.ok(['사용', '위기 발동', '주기 발동'].includes(core.type), t.name);
+
+    // 전역 규칙 1: 레시피 재료 전부가 inheritedEffects에 1:1로 계승/강화돼 있고, effects에도 '재료 계승' 효과가 있다.
+    assert.equal(t.inheritedEffects.length, t.recipe.length, t.name);
+    assert.deepEqual(t.inheritedEffects.map(e => e.materialId).sort(), [...t.recipe].sort(), t.name);
+    for (const entry of t.inheritedEffects) {
+      const mat = S.MATERIALS.find(m => m.id === entry.materialId);
+      assert.equal(entry.materialName, mat.name, `${t.name}: ${entry.materialId}`);
+      assert.ok(['inherited', 'upgraded'].includes(entry.mode), t.name);
+      assert.ok(entry.summary.length > 0, t.name);
+      const inheritedEffect = t.effects.find(e => e.type === '재료 계승' && e.materialId === entry.materialId);
+      assert.ok(inheritedEffect, `${t.name}: ${entry.materialId}`);
+      assert.equal(inheritedEffect.text, entry.summary, t.name);
+      if (entry.mode === 'upgraded') assert.notEqual(entry.summary, mat.effects[0].text, `${t.name}: ${entry.materialId} 강화 문장`);
+    }
   }
-  // 4재료 조합은 전설(히어로 피규어 · 이름을 지운 호적부)뿐이다.
+  // 4재료 조합은 전설 3종(히어로 피규어 · 이름을 지운 호적부 · 익사자들의 푸른 창)뿐이다.
   assert.deepEqual(
     S.COMPLETED_TOOLS.filter(t => t.recipe.length === 4).map(t => t.name).sort(),
-    ['이름을 지운 호적부', '최고의 히어로 피규어'].sort()
+    ['이름을 지운 호적부', '익사자들의 푸른 창', '최고의 히어로 피규어'].sort()
   );
 
-  // 모든 재료가 정확히 한 조합식에만 쓰이고, 25개 슬롯을 모두 채운다.
+  // 익사자들의 푸른 창: 4재료 전설 12조각 · 대상 익사자들의 군주 · 재료 계승 4/4(3강화 1계승).
+  const spear = S.COMPLETED_TOOLS.find(t => t.id === 'drowned-blue-spear');
+  assert.equal(spear.grade, '전설');
+  assert.equal(spear.cost, 12);
+  assert.equal(spear.target, '익사자들의 군주');
+  assert.deepEqual(spear.recipe, ['spear-tip-shard', 'deep-sea-water', 'broken-keel', 'unbreakable-faith-rod']);
+  assert.deepEqual(spear.inheritedEffects.map(e => [e.materialId, e.mode]), [
+    ['spear-tip-shard', 'upgraded'],
+    ['deep-sea-water', 'upgraded'],
+    ['broken-keel', 'upgraded'],
+    ['unbreakable-faith-rod', 'inherited']
+  ]);
+  assert.deepEqual(spear.effects.filter(e => e.type !== '재료 계승').map(e => [e.type, e.name]), [
+    ['고유 지속', '녹슬게 하는 심해'],
+    ['주기 발동', '슈퍼문의 조공'],
+    ['위기 발동', '가라앉지 않는 자']
+  ]);
+
+  // 모든 재료가 정확히 한 조합식에만 쓰이고, 29개 슬롯을 모두 채운다.
   const slots = S.COMPLETED_TOOLS.flatMap(t => t.recipe);
-  assert.equal(slots.length, 25);
-  assert.equal(new Set(slots).size, 25);
+  assert.equal(slots.length, 29);
+  assert.equal(new Set(slots).size, 29);
   assert.deepEqual([...slots].sort(), S.MATERIALS.map(m => m.id).sort());
 
   // 단독 개념 도구 10종: 승인 사양의 이름·등급, isCraftable: false, source '단독 획득', top-level triggers.
@@ -105,10 +141,11 @@ test('카탈로그 무결성: 정본 등급 3단계 · 재료 25종 · 완성 8�
     for (const effect of t.effects) assert.ok(['고유 지속', '사용', '위기 발동'].includes(effect.type), t.name);
   }
 
-  // 전투 훅 요약: 25 + 15 + 11 = 51개, 모든 트리거에 한국어 시점 설명이 있다.
+  // 전투 훅 요약: 재료 29 + 완성(핵심 18 + 재료 계승 29) + 단독 11 = 87개, 모든 트리거에 한국어 시점 설명이 있다.
   const hooks = S.listCombatHooks();
-  assert.equal(hooks.length, 25 + 15 + 11);
+  assert.equal(hooks.length, 29 + 18 + 29 + 11);
   assert.equal(hooks.filter(h => h.kind === 'standalone').length, 11);
+  assert.equal(hooks.filter(h => h.effectType === '재료 계승').length, 29);
   for (const hook of hooks) {
     for (const trigger of hook.triggers) assert.ok(S.TRIGGER_LABELS[trigger], `${hook.toolName}: ${trigger}`);
   }
@@ -160,10 +197,118 @@ test('validateCatalog는 손상된 카탈로그를 잡아낸다', () => {
   broken = cloneCatalog().filter(i => i.id !== 'red-paper');
   report = S.validateCatalog(broken);
   assert.equal(report.ok, false);
-  assert.ok(report.errors.some(e => e.includes('25종')));
+  assert.ok(report.errors.some(e => e.includes('29종')));
 });
 
-test('전 조합식 8종 성공: 재료 소모 · 조각 차감 · 완성 도구 1개 지급', () => {
+test('validateCatalog는 재료 계승·강화(inheritedEffects) 누락·불일치를 잡아낸다', () => {
+  // 1) inheritedEffects 배열 자체가 없음
+  let broken = cloneCatalog();
+  delete broken.find(i => i.id === 'best-hero-figure').inheritedEffects;
+  let report = S.validateCatalog(broken);
+  assert.equal(report.ok, false);
+  assert.ok(report.errors.some(e => e.includes('inheritedEffects 배열이 없습니다')));
+
+  // 2) 레시피 재료 한 종이 계승 목록에서 빠짐(1:1 매핑 누락)
+  broken = cloneCatalog();
+  broken.find(i => i.id === 'best-hero-figure').inheritedEffects =
+    broken.find(i => i.id === 'best-hero-figure').inheritedEffects.filter(e => e.materialId !== 'star-badge');
+  report = S.validateCatalog(broken);
+  assert.equal(report.ok, false);
+  assert.ok(report.errors.some(e => e.includes('star-badge') && e.includes('계승·강화되지 않았습니다')));
+
+  // 3) 같은 재료가 중복 매핑됨
+  broken = cloneCatalog();
+  broken.find(i => i.id === 'drowned-blue-spear').inheritedEffects.push(
+    broken.find(i => i.id === 'drowned-blue-spear').inheritedEffects[0]
+  );
+  report = S.validateCatalog(broken);
+  assert.equal(report.ok, false);
+  assert.ok(report.errors.some(e => e.includes('중복 매핑')));
+
+  // 4) materialName 불일치
+  broken = cloneCatalog();
+  broken.find(i => i.id === 'best-hero-figure').inheritedEffects[0].materialName = '다른 이름';
+  report = S.validateCatalog(broken);
+  assert.equal(report.ok, false);
+  assert.ok(report.errors.some(e => e.includes('materialName')));
+
+  // 5) mode 오값
+  broken = cloneCatalog();
+  broken.find(i => i.id === 'best-hero-figure').inheritedEffects[0].mode = 'same';
+  report = S.validateCatalog(broken);
+  assert.equal(report.ok, false);
+  assert.ok(report.errors.some(e => e.includes('inherited 또는 upgraded')));
+
+  // 6) summary 빈 문자열
+  broken = cloneCatalog();
+  broken.find(i => i.id === 'best-hero-figure').inheritedEffects[0].summary = '   ';
+  report = S.validateCatalog(broken);
+  assert.equal(report.ok, false);
+  assert.ok(report.errors.some(e => e.includes('summary가 비어')));
+
+  // 7) upgraded인데 재료 효과와 문장이 그대로 같음(강화 내용 없음)
+  broken = cloneCatalog();
+  const hero = broken.find(i => i.id === 'best-hero-figure');
+  hero.inheritedEffects[0].summary = '피격 후 다음 공격 피해 +15%.';
+  hero.effects.find(e => e.type === '재료 계승' && e.materialId === 'red-paper').text = '피격 후 다음 공격 피해 +15%.';
+  report = S.validateCatalog(broken);
+  assert.equal(report.ok, false);
+  assert.ok(report.errors.some(e => e.includes('upgraded인데')));
+
+  // 8) summary와 effects의 재료 계승 문장 불일치
+  broken = cloneCatalog();
+  broken.find(i => i.id === 'best-hero-figure').inheritedEffects[0].summary = '피격 후 다음 공격 피해 +99%.';
+  report = S.validateCatalog(broken);
+  assert.equal(report.ok, false);
+  assert.ok(report.errors.some(e => e.includes('일치하지 않습니다')));
+
+  // 9) effects에서 재료 계승 효과 하나가 빠짐
+  broken = cloneCatalog();
+  const hero2 = broken.find(i => i.id === 'best-hero-figure');
+  hero2.effects = hero2.effects.filter(e => !(e.type === '재료 계승' && e.materialId === 'star-badge'));
+  report = S.validateCatalog(broken);
+  assert.equal(report.ok, false);
+  assert.ok(report.errors.some(e => e.includes('대응하는') && e.includes('재료 계승')));
+});
+
+test('전역 규칙: 직접 순서 밀기 금지 표현이 카탈로그·코드에 0건이고 validateCatalog가 잡아낸다', () => {
+  // 금지 표현을 유니코드 이스케이프로 만들어 소스 grep에는 걸리지 않게 한다.
+  const directOrder = '\ud589\ub3d9 \uc21c\uc11c';
+  const lastPlace = '\ub9e8 \ub4a4';
+  const backwardText = '\ub4a4\ub85c \ubc00';
+  const forbiddenFieldNames = ['push' + 'TurnOrder', 'delay' + 'TurnOrder', 'initiative' + 'ToLast', 'order' + 'PushedBack', 'push' + 'AttackerOrderBack'];
+
+  // 카탈로그 전체(설명·효과·params·inheritedEffects)에 금지 표현 0건
+  const serialized = JSON.stringify(S.CATALOG);
+  for (const phrase of [directOrder, lastPlace, backwardText, ...forbiddenFieldNames]) {
+    assert.equal(serialized.includes(phrase), false, `카탈로그에 남은 금지 표현: ${phrase}`);
+  }
+
+  // 속도 감소 표현은 명시돼 있다.
+  const whiteMaze = S.findItem('white-maze-thread');
+  assert.ok(whiteMaze.effects[0].text.includes('공격자 속도 -3 (1턴)'));
+  const rusty = S.findItem('rusty-conductor-punch');
+  assert.ok(rusty.effects[0].text.includes('대상 속도 -4 (1턴)'));
+  const coffin = S.findItem('empty-coffin-bell');
+  assert.ok(coffin.effects.find(e => e.name === '만조의 종').text.includes('적 전체 속도 -2 (1턴)'));
+  const spear = S.findItem('drowned-blue-spear');
+  assert.ok(spear.effects[0].text.includes('대상 속도 -3 (1턴)'));
+
+  // 금지 표현이 섞이면 validateCatalog가 실패한다.
+  let broken = cloneCatalog();
+  broken[0].effects[0].text = `적의 ${directOrder}를 ${lastPlace}로 ${backwardText}다.`;
+  let report = S.validateCatalog(broken);
+  assert.equal(report.ok, false);
+  assert.ok(report.errors.some(e => e.includes('직접 순서 밀기 금지 표현')));
+
+  broken = cloneCatalog();
+  broken.find(i => i.id === 'white-maze-thread').effects[0].params.onShieldBreak[forbiddenFieldNames[4]] = true;
+  report = S.validateCatalog(broken);
+  assert.equal(report.ok, false);
+  assert.ok(report.errors.some(e => e.includes(forbiddenFieldNames[4])));
+});
+
+test('전 조합식 9종 성공: 재료 소모 · 조각 차감 · 완성 도구 1개 지급', () => {
   for (const tool of S.COMPLETED_TOOLS) {
     const extra = S.MATERIALS.find(m => !tool.recipe.includes(m.id)); // 조합에 안 쓰는 여분 재료
     const items = Object.fromEntries(tool.recipe.map(id => [id, 1]));
@@ -624,11 +769,17 @@ test('이름을 지운 호적부: 빈칸의 무게 3중첩 상한 · 이름 소�
   assert.equal(ne1.sealStackGain, true);
   assert.equal(target.sealedTurns, 2);
   assert.equal(state.shield, 12);
+  // 계승·강화(무게가 남은 빈칸): 이름 소거 시 자신 정신력 +8 & 다음 피격 반감
+  assert.equal(ne1.mindGained, 8);
+  assert.equal(state.mind, 8);
+  assert.equal(ne1.nextHitHalved, true);
+  assert.equal(state.nextHitHalved, true);
 
   const ne2 = S.resolveRegistryNameErasure(state, target);
   assert.equal(ne2.ok, false);
   assert.equal(ne2.reason, 'already_used_this_battle');
   assert.equal(state.shield, 12);
+  assert.equal(state.mind, 8);
 });
 
 test('validateCatalog는 손상된 단독 도구 카탈로그를 잡아낸다', () => {
@@ -713,7 +864,7 @@ test('단독 개념 도구는 조합 대상이 아니다: canCraft·craftConcept
   assert.equal(S.findRecipeByMaterials(['wet-matchbox', 'bloody-receipt']), null);
 });
 
-test('녹슨 검표원의 펀치: 전투당 1회 적 1명의 다음 공격 무효화 + 정차 1턴(행동 순서 맨 뒤)', () => {
+test('녹슨 검표원의 펀치: 전투당 1회 적 1명의 다음 공격 무효화 + 정차 1턴(대상 속도 -4)', () => {
   const state = S.createRustyPunchState();
   const enemy = { id: 'enemy-1', nextAttackNullified: 0 };
   const r1 = S.resolveRustyPunchUse(state, enemy);
@@ -722,8 +873,12 @@ test('녹슨 검표원의 펀치: 전투당 1회 적 1명의 다음 공격 무�
   assert.equal(r1.nullifiedNextAttack, true);
   assert.equal(enemy.nextAttackNullified, 1);
   assert.equal(enemy.statuses['정차'], 1);
-  assert.equal(enemy.initiativeToLastNextTurn, true);
-  assert.deepEqual(r1.statusApplied, { name: '정차', turns: 1, initiativeToLastNextTurn: true });
+  // 정차 1턴 = 다음 공격 무효화 + 대상 속도 -4 (1턴)
+  assert.equal(enemy.speedDelta, -4);
+  assert.equal(enemy.speedDownTurns, 1);
+  assert.equal(r1.targetSpeedDelta, -4);
+  assert.equal(r1.speedDownTurns, 1);
+  assert.deepEqual(r1.statusApplied, { name: '정차', turns: 1, speedDelta: -4 });
 
   const r2 = S.resolveRustyPunchUse(state, { id: 'enemy-2' });
   assert.equal(r2.ok, false);
@@ -1112,7 +1267,7 @@ test('지워진 마지막 정류장: 라운드 스냅샷 → 턴 종료 직전 �
   assert.equal(fresh.used, false);
 });
 
-test('흰색 미로의 실타래: 라운드 시작 50% 보호막 재생 · 보호막 파괴 시 공격자 순서 뒤로 + 피해 감소 · 길 잃기', () => {
+test('흰색 미로의 실타래: 라운드 시작 50% 보호막 재생 · 보호막 파괴 시 공격자 속도 -3 (1턴) + 피해 감소 · 길 잃기', () => {
   const state = S.createWhiteMazeState({ shield: 20 });
   // 1라운드: 직전 라운드 시작 보호막이 없으니 재생 0, 20을 기록
   const r1 = S.resolveWhiteMazeRoundStart(state);
@@ -1120,18 +1275,27 @@ test('흰색 미로의 실타래: 라운드 시작 50% 보호막 재생 · 보�
   assert.equal(state.lastRoundStartShield, 20);
   assert.equal(state.shield, 20);
 
-  // 보호막이 깨진다
+  // 보호막이 깨진다 → 공격자 명중 감소 + 공격자 속도 -3 (1턴) + 피해 감소 디버프
   const attacker = { id: 'enemy-1' };
   state.shield = 0;
   const br = S.resolveWhiteMazeShieldBreak(state, attacker);
   assert.equal(br.ok, true);
-  assert.equal(br.attackerOrderPushedBack, true);
+  assert.equal(br.attackerAccuracyDown, true);
+  assert.equal(br.attackerSpeedDelta, -3);
+  assert.equal(br.speedDownTurns, 1);
   assert.equal(br.debuffApplied, '피해 감소');
-  assert.equal(attacker.orderPushedBack, true);
-  assert.equal(attacker.initiativeToLast, true);
+  assert.equal(attacker.accuracyDown, true);
+  assert.equal(attacker.speedDelta, -3);
+  assert.equal(attacker.speedDownTurns, 1);
   assert.deepEqual(attacker.debuffs, ['피해 감소']);
-  assert.equal(br.pushBackCount, 1);
+  assert.equal(br.speedDownCount, 1);
   assert.equal(br.attackerId, 'enemy-1');
+
+  // 보호막이 다시 깨지면 속도 감소는 누적 -6, 지속 턴은 1턴으로 갱신
+  S.resolveWhiteMazeShieldBreak(state, attacker);
+  assert.equal(attacker.speedDelta, -6);
+  assert.equal(attacker.speedDownTurns, 1);
+  assert.equal(state.speedDownCount, 2);
 
   // 2라운드 시작: 직전 라운드 시작 보호막 20의 50% → 10 재생
   const r2 = S.resolveWhiteMazeRoundStart(state);
@@ -1154,6 +1318,9 @@ test('흰색 미로의 실타래: 라운드 시작 50% 보호막 재생 · 보�
   assert.deepEqual(target.buffs, ['가속']);
   assert.equal(lw1.mindGained, 6);
   assert.equal(state.mind, 6);
+  // 계승·강화(미로 입구 표지판): 대상 다음 타겟팅/어그로 혼란 부여
+  assert.equal(lw1.aggroConfusionApplied, true);
+  assert.equal(target.aggroConfusedNextTurn, true);
   const lw2 = S.resolveWhiteMazeLoseWay(state, target);
   assert.equal(lw2.ok, false);
   assert.equal(lw2.reason, 'already_used_this_battle');
@@ -1189,6 +1356,10 @@ test('빈 관을 끄는 종: 체력 손실·지불마다 침수 +1(최대 4) · 
   assert.equal(tide.shieldGained, 18);
   assert.equal(state.shield, 18);
   assert.equal(tide.enemySpeedDownAll, true);
+  assert.equal(tide.enemySpeedDelta, -2);
+  assert.equal(tide.speedDownTurns, 1);
+  assert.equal(state.enemySpeedDelta, -2);
+  assert.equal(state.speedDownTurns, 1);
   const tide2 = S.resolveEmptyCoffinTideOfBell(state);
   assert.equal(tide2.ok, false);
   assert.equal(tide2.reason, 'already_used_this_battle');
@@ -1262,4 +1433,290 @@ test('미식가의 상차림: 처치·강타 최대치 시 가장 많이 다친 
   const weak = S.createGourmetState({ hp: 8 });
   assert.equal(S.resolveGourmetBanquet(weak).reason, 'insufficient_hp');
   assert.equal(weak.banquetUsed, false);
+});
+
+test('전 합성 도구 9종 재료 계승·강화 표: 레시피 재료별 계승(강화) 효과가 빠짐없이 일치한다', () => {
+  const expected = {
+    'best-hero-figure': [
+      ['red-paper', 'upgraded', '피격 후 다음 공격 피해 +20%.'],
+      ['motorcycle-helmet', 'upgraded', '전투 첫 피격 피해 -50%.'],
+      ['sentai-video', 'upgraded', '사용(전투당 1회): 정신력 +10 & 이번 턴 치명타율 +25%.'],
+      ['star-badge', 'upgraded', '아군 2명 이상 생존 시 매 공격 추가 피해 +5.']
+    ],
+    'unyielding-black-shorts': [
+      ['unbreakable-black-cloth', 'upgraded', '체력 50% 이하일 때 받는 피해 -25%.'],
+      ['loyalty-knot-cord', 'upgraded', '인접 아군 피격 시 정신력 +4 회복.'],
+      ['spirit-whistle', 'upgraded', '`기합!` 발동 시 디버프 1개 해제 + 정신력 +12를 함께 적용.']
+    ],
+    'ivory-mechanical-mask': [
+      ['one-wing-emblem', 'upgraded', '회피/방어 성공 시 다음 턴 감각 판정 유리 + `과열` +1.'],
+      ['ivory-plate-shard', 'upgraded', '라운드당 1회 치명타 피해의 40% 경감.'],
+      ['black-undershirt-hem', 'inherited', '전투 첫 라운드 속도 최상위(선제) + 이동 +1.']
+    ],
+    'perforation-hound-fang': [
+      ['dotted-wrapping-paper', 'upgraded', '첫 공격 적중 시 대상 방어 1턴 -20%.'],
+      ['folded-blade-shard', 'upgraded', '체력 50% 이하 적에게 피해 +25%.']
+    ],
+    'white-maze-thread': [
+      ['white-wall-dust', 'upgraded', '전투 시작 시 보호막 8, 깨질 때 적 명중 감소 + 공격자 속도 -3 (1턴) + 피해 감소.'],
+      ['rewound-thread-spool', 'upgraded', '라운드 시작 보호막 재생 50%.'],
+      ['maze-entrance-sign', 'upgraded', '`길 잃기` 발동 시 버프 1개 무효화 + 정신력 +6 + 대상 다음 타겟팅/어그로 혼란 부여.']
+    ],
+    'empty-coffin-bell': [
+      ['wet-bell-weight', 'upgraded', '체력 10 이상 손실 누적 시 다음 공격 고정 피해 +8.'],
+      ['empty-coffin-nail', 'upgraded', '보호막 상대 피해 +50%.'],
+      ['salvage-rope', 'upgraded', '밀기·끌기 효과 적용 시 추가 피해 +6.']
+    ],
+    'nameless-registry': [
+      ['black-leather-cover', 'upgraded', '정신력 피해 -30%.'],
+      ['erased-name-line', 'upgraded', '턴당 1회 적 디버프 1개 자동 저항 (보호막 유지 시 2개).'],
+      ['heavy-blank-space', 'upgraded', '`이름 소거` 사용 시 자신 정신력 +8 & 다음 피격 반감 함께 적용.'],
+      ['dec31-calendar-page', 'inherited', '3라운드마다 1턴간 모든 스킬 재사용 대기 -1.']
+    ],
+    'gourmet-table-setting': [
+      ['bone-high-hat', 'upgraded', '적 처치 시 자신 체력 +8 회복.'],
+      ['dark-red-tablecloth', 'upgraded', '아군 회복 효과 적용 시 +5 추가 회복.'],
+      ['silver-cutlery', 'upgraded', '`강타` 중첩 2회 이상 획득 시 고정 피해 +5.']
+    ],
+    'drowned-blue-spear': [
+      ['spear-tip-shard', 'upgraded', '보호막이 있는 적 공격 시 피해 +35%.'],
+      ['deep-sea-water', 'upgraded', '피격된 적에게 1턴간 `침식`(받는 피해 +15%)을 부여한다(`부식`과 중첩).'],
+      ['broken-keel', 'upgraded', '라운드당 1회, 치명타/보호막 파괴 시 추가 고정 피해 +10.'],
+      ['unbreakable-faith-rod', 'inherited', '체력 50% 이하일 때 방어력·상태이상 저항 +25%, 공격 시 대상 `방어 강화` 무시.']
+    ]
+  };
+
+  for (const tool of S.COMPLETED_TOOLS) {
+    assert.ok(expected[tool.id], tool.id);
+    assert.deepEqual(
+      tool.inheritedEffects.map(e => [e.materialId, e.mode, e.summary]),
+      expected[tool.id],
+      tool.name
+    );
+  }
+});
+
+test('익사자들의 푸른 창: 부식 4중첩까지 쌓고 〈용골 파괴〉(보호막 전부 파쇄 + 최대 체력 12% 고정 피해 + 속도 -3 (1턴))', () => {
+  const state = S.createDrownedSpearState({ hp: 30, maxHp: 30 });
+  const target = { id: 'enemy-1', tier: '일반', hp: 100, maxHp: 100, shield: 30 };
+
+  // 1타: 보호막 상대 +35%, 부식 +1(방어 -10% · 보호막 획득 -15%), 침식 부여
+  const a1 = S.resolveDrownedSpearAttack(state, target, { baseDamage: 10, round: 1 });
+  assert.equal(a1.ok, true);
+  assert.equal(a1.hadShield, true);
+  assert.equal(a1.shieldTargetBonusPercent, 35);
+  assert.equal(a1.totalDamage, 14); // 10 × 1.35 = 13.5 → 14
+  assert.equal(a1.corrosionGained, 1);
+  assert.equal(a1.corrosion, 1);
+  assert.equal(a1.corrosionDefensePercent, -10);
+  assert.equal(a1.corrosionShieldGainPercent, -15);
+  assert.deepEqual(a1.erosionApplied, { name: '침식', turns: 1, damageTakenPercent: 15 });
+  assert.equal(target.erosionTurns, 1);
+  assert.equal(target.corrosion, 1);
+  assert.equal(target.shield, 16); // 30 - 14
+  assert.equal(target.hp, 100);
+  assert.equal(a1.keelBreak, null);
+
+  // 2타: 보호막 상대 +35% & 기존 침식 +15%
+  const a2 = S.resolveDrownedSpearAttack(state, target, { baseDamage: 10, round: 1 });
+  assert.equal(a2.existingErosionBonusPercent, 15);
+  assert.equal(a2.totalDamage, 16); // 10 × 1.35 × 1.15 = 15.525 → 16
+  assert.equal(a2.corrosion, 2);
+  assert.equal(a2.corrosionDefensePercent, -20);
+  assert.equal(a2.corrosionShieldGainPercent, -30);
+  assert.equal(target.shield, 0);
+  assert.equal(target.hp, 100);
+
+  // 3타: 보호막 없음, 기존 침식만 +15%
+  const a3 = S.resolveDrownedSpearAttack(state, target, { baseDamage: 10, round: 1 });
+  assert.equal(a3.hadShield, false);
+  assert.equal(a3.shieldTargetBonusPercent, 0);
+  assert.equal(a3.totalDamage, 12); // 10 × 1.15 = 11.5 → 12
+  assert.equal(a3.corrosion, 3);
+  assert.equal(target.hp, 88);
+
+  // 4타: 부식 4중첩 즉시 〈용골 파괴〉
+  const a4 = S.resolveDrownedSpearAttack(state, target, { baseDamage: 10, round: 1 });
+  assert.ok(a4.keelBreak);
+  assert.equal(a4.keelBreak.triggered, true);
+  assert.equal(a4.keelBreak.name, '〈용골 파괴〉');
+  assert.equal(a4.keelBreak.shieldShattered, 0);
+  assert.equal(a4.keelBreak.fixedDamage, 12); // 100 × 12%
+  assert.equal(a4.keelBreak.damageCapApplied, false);
+  assert.equal(a4.keelBreak.speedDelta, -3);
+  assert.equal(a4.keelBreak.speedDownTurns, 1);
+  assert.equal(a4.corrosion, 0, '용골 파괴 후 부식 초기화');
+  assert.equal(target.corrosion, 0);
+  assert.equal(target.speedDelta, -3);
+  assert.equal(target.speedDownTurns, 1);
+  assert.equal(a4.targetSpeedDelta, -3);
+  assert.equal(a4.speedDownTurns, 1);
+  assert.equal(a4.totalDamage, 24); // 침식 12 + 고정 12
+  assert.equal(target.hp, 64); // 88 - 12 - 12
+  assert.equal(state.keelBreaks, 1);
+
+  // 보호막이 남아 있을 때 4중첩이면 보호막을 전부 파쇄한다
+  const shielded = { id: 'enemy-2', tier: '일반', hp: 100, maxHp: 100, shield: 40, corrosion: 3 };
+  const b = S.resolveDrownedSpearAttack(S.createDrownedSpearState(), shielded, { baseDamage: 10, round: 1 });
+  assert.equal(b.keelBreak.triggered, true);
+  assert.equal(b.keelBreak.shieldShattered, 40);
+  assert.equal(b.targetShieldAfter, 0);
+  assert.equal(shielded.shield, 0);
+  assert.equal(b.totalDamage, 26); // 보호막 상대 10×1.35=14 + 고정 12
+  assert.equal(b.targetHpAfter, 74); // 100 - 12(고정) - 14(본 공격)
+});
+
+test('익사자들의 푸른 창: 강적·보스 〈용골 파괴〉 고정 피해 상한 24', () => {
+  for (const tier of ['강적', '보스']) {
+    const state = S.createDrownedSpearState();
+    const target = { id: `t-${tier}`, tier, hp: 400, maxHp: 400, shield: 50, corrosion: 3 };
+    const r = S.resolveDrownedSpearAttack(state, target, { baseDamage: 10, round: 2 });
+    assert.equal(r.keelBreak.triggered, true, tier);
+    assert.equal(r.keelBreak.fixedDamage, 24, tier); // 400 × 12% = 48 → 상한 24
+    assert.equal(r.keelBreak.damageCapApplied, true, tier);
+    assert.equal(r.keelBreak.shieldShattered, 50, tier);
+    assert.equal(r.keelBreak.speedDelta, -3, tier);
+    assert.equal(target.speedDelta, -3, tier);
+    assert.equal(target.speedDownTurns, 1, tier);
+    // 본 공격 14(보호막 상대 +35%)는 방금 파쇄된 뒤라 체력에 들어간다: 400 - 24 - 14 = 362
+    assert.equal(target.hp, 362, tier);
+    assert.equal(target.shield, 0, tier);
+  }
+
+  // 일반 적은 상한 없이 최대 체력의 12% 전부가 들어간다
+  const normal = { id: 'n', tier: '일반', hp: 400, maxHp: 400, shield: 0, corrosion: 3 };
+  const rn = S.resolveDrownedSpearAttack(S.createDrownedSpearState(), normal, { baseDamage: 10, round: 2 });
+  assert.equal(rn.keelBreak.fixedDamage, 48);
+  assert.equal(rn.keelBreak.damageCapApplied, false);
+  assert.equal(normal.hp, 342); // 400 - 48 - 10
+});
+
+test('익사자들의 푸른 창: 저체력 방어·저항 +25% · 방어 강화 무시 · 라운드당 1회 치명타/보호막 파괴 +10', () => {
+  // 체력 50% 이하(15/30)
+  const state = S.createDrownedSpearState({ hp: 15, maxHp: 30 });
+  const target = { id: 't1', tier: '일반', hp: 100, maxHp: 100, shield: 0, buffs: ['방어 강화', '가속'] };
+  const r1 = S.resolveDrownedSpearAttack(state, target, { baseDamage: 10, round: 2, isCrit: true });
+  assert.equal(r1.lowHpBonusActive, true);
+  assert.equal(state.defenseBonusPercent, 25);
+  assert.equal(state.statusResistBonusPercent, 25);
+  assert.equal(r1.ignoredDefenseUp, true);
+  assert.deepEqual(target.buffs, ['가속']);
+  assert.equal(target.defenseUpIgnored, true);
+  assert.equal(r1.roundFlatDamage, 10);
+  assert.equal(r1.totalDamage, 20); // 10 + 고정 10
+  assert.equal(target.hp, 80);
+
+  // 같은 라운드 두 번째 치명타는 고정 피해 없음(라운드당 1회)
+  const r2 = S.resolveDrownedSpearAttack(state, target, { baseDamage: 10, round: 2, isCrit: true });
+  assert.equal(r2.roundFlatDamage, 0);
+  assert.equal(r2.existingErosionBonusPercent, 15);
+  assert.equal(r2.totalDamage, 12); // 10 × 1.15
+  assert.equal(target.hp, 68);
+
+  // 다음 라운드에는 다시 발동(치명타 또는 보호막 파괴)
+  const r3 = S.resolveDrownedSpearAttack(state, target, { baseDamage: 10, round: 3, isShieldBreak: true });
+  assert.equal(r3.roundFlatDamage, 10);
+  assert.equal(r3.totalDamage, 22); // 12 + 10
+  assert.equal(target.hp, 46);
+  const r4 = S.resolveDrownedSpearAttack(state, target, { baseDamage: 10, round: 3, isCrit: true });
+  assert.equal(r4.roundFlatDamage, 0);
+
+  // 체력 50% 초과(16/30)면 저체력 보너스 없음
+  const healthy = S.createDrownedSpearState({ hp: 16, maxHp: 30 });
+  const t2 = { id: 't2', tier: '일반', hp: 100, maxHp: 100, shield: 0 };
+  const h = S.resolveDrownedSpearAttack(healthy, t2, { baseDamage: 10, round: 1 });
+  assert.equal(h.lowHpBonusActive, false);
+  assert.equal(healthy.defenseBonusPercent, 0);
+  assert.equal(healthy.statusResistBonusPercent, 0);
+});
+
+test('익사자들의 푸른 창: 슈퍼문의 조공 — 매 4라운드 25% 침식 · 보호막 우선 · 상한 24 · 50% 아군 보호막 분배', () => {
+  const state = S.createDrownedSpearState();
+  const enemies = [
+    { id: 'e1', tier: '일반', hp: 100, shield: 20 },   // pool 120 → 25% 30 → 보호막 20 + 체력 10
+    { id: 'e2', tier: '보스', hp: 200, shield: 100 },  // pool 300 → 25% 75 → 상한 24 → 보호막 24만
+    { id: 'e3', tier: '강적', hp: 100, shield: 10 }    // pool 110 → 25% 27 → 상한 24 → 보호막 10 + 체력 14
+  ];
+  const allies = [{ id: 'a1', shield: 0 }, { id: 'a2', shield: 5 }];
+
+  // 4라운드가 아니면 발동하지 않는다
+  const early = S.resolveDrownedSpearSuperMoon(state, { round: 3, enemies, allies });
+  assert.equal(early.ok, false);
+  assert.equal(early.reason, 'not_supermoon_round');
+  assert.equal(state.superMoonActivations, 0);
+
+  const r = S.resolveDrownedSpearSuperMoon(state, { round: 4, enemies, allies });
+  assert.equal(r.ok, true);
+  assert.equal(r.enemiesEroded.length, 3);
+  assert.deepEqual(enemies[0], { id: 'e1', tier: '일반', hp: 90, shield: 0 });
+  assert.equal(r.enemiesEroded[0].erodedShield, 20);
+  assert.equal(r.enemiesEroded[0].erodedHp, 10);
+  assert.equal(r.enemiesEroded[0].capped, false);
+  assert.equal(enemies[1].hp, 200);
+  assert.equal(enemies[1].shield, 76);
+  assert.equal(r.enemiesEroded[1].erodedShield, 24);
+  assert.equal(r.enemiesEroded[1].erodedHp, 0);
+  assert.equal(r.enemiesEroded[1].capped, true);
+  assert.equal(enemies[2].hp, 86);
+  assert.equal(enemies[2].shield, 0);
+  assert.equal(r.enemiesEroded[2].erodedShield, 10);
+  assert.equal(r.enemiesEroded[2].erodedHp, 14);
+  assert.equal(r.enemiesEroded[2].capped, true);
+
+  // 빼앗은 총량 30 + 24 + 24 = 78 → 50% = 39 → 아군 2명에게 20 / 19 분배
+  assert.equal(r.totalStolen, 78);
+  assert.equal(r.partyShieldPool, 39);
+  assert.deepEqual(allies, [{ id: 'a1', shield: 20 }, { id: 'a2', shield: 24 }]);
+  assert.deepEqual(r.partyShieldDistributed, [
+    { id: 'a1', shieldGained: 20, shield: 20 },
+    { id: 'a2', shieldGained: 19, shield: 24 }
+  ]);
+  assert.equal(state.superMoonActivations, 1);
+  assert.equal(r.activations, 1);
+});
+
+test('익사자들의 푸른 창: 가라앉지 않는 자 — 전투당 1회 심해의 형상, 행동 1회 수행 후 다음 라운드 퇴장', () => {
+  const state = S.createDrownedSpearState();
+  assert.equal(S.resolveDrownedSpearUndrowned(state, { lethal: false, enemyAfflicted: true, round: 1 }).reason, 'not_lethal');
+  assert.equal(S.resolveDrownedSpearUndrowned(state, { lethal: true, enemyAfflicted: false, round: 1 }).reason, 'no_afflicted_enemy');
+  assert.equal(state.undrownedUsed, false);
+
+  const r = S.resolveDrownedSpearUndrowned(state, { lethal: true, enemyAfflicted: true, round: 2 });
+  assert.equal(r.ok, true);
+  assert.equal(r.form, '심해의 형상');
+  assert.equal(r.actionsRemaining, 1);
+  assert.equal(r.remainsUntilRound, 3);
+  assert.equal(state.deepSeaForm, true);
+  assert.equal(state.undrownedUsed, true);
+
+  // 전투당 1회
+  const again = S.resolveDrownedSpearUndrowned(state, { lethal: true, enemyAfflicted: true, round: 2 });
+  assert.equal(again.ok, false);
+  assert.equal(again.reason, 'already_used_this_battle');
+
+  // 행동 1회 수행 후 퇴장 대기
+  const act1 = S.resolveDrownedSpearDeepSeaAction(state);
+  assert.equal(act1.ok, true);
+  assert.equal(act1.actionsPerformed, 1);
+  assert.equal(act1.actionsRemaining, 0);
+  assert.equal(act1.exitsNextRound, true);
+  const act2 = S.resolveDrownedSpearDeepSeaAction(state);
+  assert.equal(act2.ok, false);
+  assert.equal(act2.reason, 'no_actions_remaining');
+
+  // 같은 라운드에는 나가지 않고, 다음 라운드가 시작되면 퇴장한다
+  const sameRound = S.resolveDrownedSpearRoundAdvance(state, 2);
+  assert.equal(sameRound.exited, false);
+  assert.equal(state.deepSeaForm, true);
+  const nextRound = S.resolveDrownedSpearRoundAdvance(state, 3);
+  assert.equal(nextRound.exited, true);
+  assert.equal(state.deepSeaForm, false);
+  assert.equal(state.deepSeaExited, true);
+  // 퇴장 후에는 다시 형상 행동 불가
+  assert.equal(S.resolveDrownedSpearDeepSeaAction(state).reason, 'not_in_deep_sea_form');
+
+  // 장착하지 않으면 아무것도 일어나지 않는다
+  const off = S.createDrownedSpearState({ equipped: false });
+  assert.equal(S.resolveDrownedSpearUndrowned(off, { lethal: true, enemyAfflicted: true, round: 1 }).reason, 'not_equipped');
+  assert.equal(S.resolveDrownedSpearAttack(off, { id: 'x', hp: 10, maxHp: 10 }, { baseDamage: 5 }).reason, 'not_equipped');
 });

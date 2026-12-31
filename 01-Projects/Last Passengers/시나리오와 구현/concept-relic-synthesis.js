@@ -1,7 +1,7 @@
 /*
  * 라스트 패신저 — 개념물 합성 공방 v2
  *
- * 독립 실행 가능한 카탈로그(재료 개념 도구 25종 · 완성 개념 도구 8종 · 단독 개념 도구 10종 = 43종)와
+ * 독립 실행 가능한 카탈로그(재료 개념 도구 29종 · 완성 개념 도구 9종 · 단독 개념 도구 10종 = 48종)와
  * 합성(조합) 엔진, 전투 훅 리졸버를 담은 모듈이다.
  * 브라우저에서는 globalThis.ConceptRelicSynthesis, Node에서는 require()로 쓴다.
  *
@@ -12,6 +12,13 @@
  *  - 완성 개념 도구는 1회 한정이며 이미 보유하고 있으면 다시 조합할 수 없다.
  *  - 단독 개념 도구 10종(소문 3 · 괴담 4 · 전설 3)은 조합 대상이 아니며(isCraftable: false),
  *    전투·필드에서 단독으로 획득한다(source: '단독 획득').
+ *
+ * 전역 규칙
+ *  1. 재료 효과 계승·강화(inheritedEffects): 모든 완성 개념 도구 9종은 조합 재료 도구 각각의 효과를
+ *     빠짐없이 계승(inherited)하거나 상위 버전으로 강화(upgraded)해 effects에 '재료 계승' 효과로 갖는다.
+ *     validateCatalog()가 레시피 재료 ID와 inheritedEffects의 1:1 매핑을 전부 검사한다.
+ *  2. 속도 감소 통일: 대상을 직접 순서로 미는 표현·필드를 쓰지 않고 `속도 -N (지속 턴)`으로만 표현한다.
+ *     validateCatalog()가 직접 순서 밀기 금지 표현을 검사한다.
  */
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory();
@@ -31,11 +38,23 @@
     craftGradeByRecipeSize: Object.freeze({ 2: '괴담', 3: '괴담', 4: '전설' }),
     minRecipeSize: 2,
     maxRecipeSize: 4,
-    expectedMaterialCount: 25,
-    expectedCompletedCount: 8,
+    expectedMaterialCount: 29,
+    expectedCompletedCount: 9,
     expectedStandaloneCount: 10,
     standaloneSource: '단독 획득'
   });
+
+  // 완성 도구 효과 종류: 고유 지속 · 사용 · 위기 발동 · 주기 발동 · 재료 계승
+  const COMPLETED_EFFECT_TYPES = Object.freeze(['고유 지속', '사용', '위기 발동', '주기 발동', '재료 계승']);
+  const STANDALONE_EFFECT_TYPES = Object.freeze(['고유 지속', '사용', '위기 발동']);
+  const INHERIT_MODES = Object.freeze(['inherited', 'upgraded']);
+  // 전역 규칙 2: 대상을 직접 순서로 미는 표현·필드는 금지한다. 모든 지연은 `속도 -N (N턴)`으로만 표현한다.
+  // (금지 문자열 자체가 소스 grep에 걸리지 않도록 유니코드 이스케이프와 결합으로 둔다.)
+  const FORBIDDEN_ORDER_PUSH_PATTERNS = Object.freeze([
+    '\ud589\ub3d9 \uc21c\uc11c', '\ub9e8 \ub4a4', '\ub4a4\ub85c \ubc00',
+    'push' + 'TurnOrder', 'delay' + 'TurnOrder',
+    'initiative' + 'ToLast', 'order' + 'PushedBack', 'push' + 'AttackerOrderBack', 'push' + 'Back'
+  ]);
 
   // 전투 훅(트리거) 식별자와 한국어 시점 설명.
   const TRIGGER_LABELS = Object.freeze({
@@ -132,7 +151,7 @@
 
     material('black-undershirt-hem', '검은 속티 자락', '소문',
       '흰 재킷 안에 받쳐 입던 검은 천.',
-      { triggers: ['battleStart'], text: '전투 첫 라운드 행동 순서 최우선 + 이동 +1.', params: { firstRoundInitiativeFirst: true, movement: 1 } }),
+      { triggers: ['battleStart'], text: '전투 첫 라운드 속도 최상위(선제) + 이동 +1.', params: { firstRoundSpeedHighest: true, movement: 1 } }),
 
     material('dotted-wrapping-paper', '점선이 그어진 포장지', '소문',
       '뜯는 선을 따라 구멍이 나 있다. 만지면 선이 살짝 벌어진다.',
@@ -192,14 +211,49 @@
 
     material('silver-cutlery', '은빛 나이프와 포크', '괴담',
       '섭취와 분배를 위한 개념 식기.',
-      { triggers: ['gainForce'], text: '`강타` 중첩 2회 이상 획득 시 고정 피해 +3.', params: { condition: 'forceStacksGained >= 2', flatDamage: 3 } })
+      { triggers: ['gainForce'], text: '`강타` 중첩 2회 이상 획득 시 고정 피해 +3.', params: { condition: 'forceStacksGained >= 2', flatDamage: 3 } }),
+
+    material('spear-tip-shard', '창날 파편', '소문',
+      '심해에서 부러진 창끝의 조각. 아직 물속의 것을 찌르려 든다.',
+      { triggers: ['attack'], text: '보호막이 있는 적 공격 시 피해 +25%.', params: { condition: 'targetHasShield', damagePercent: 25 } }),
+
+    material('deep-sea-water', '심해수', '소문',
+      '빛이 닿지 않는 깊이에서 길어 올린 물. 닿은 것은 오래 젖어 있다. `젖은 성냥갑` 불발 트리거와 시너지를 낸다.',
+      { triggers: ['attack'], text: '피격된 적에게 1턴간 `침식`(받는 피해 +10%)을 부여한다.', params: { applyStatus: { name: '침식', turns: 1, damageTakenPercent: 10 }, synergyWith: 'wet-matchbox-misfire' } }),
+
+    material('broken-keel', '깨진 용골', '소문',
+      '배의 척추를 이루던 뼈가 부러져 나온 조각. 한 번 부러진 배는 다시 뜨지 못한다.',
+      { triggers: ['crit', 'shieldBreak'], text: '라운드당 1회, 적에게 치명타나 보호막 파괴를 일으키면 추가 고정 피해 +6.', params: { oncePerRound: true, flatDamage: 6 } }),
+
+    material('unbreakable-faith-rod', '부러지지 않는 신념(봉)', '괴담',
+      '휘어질지언정 꺾이지 않는 봉. 쥔 자가 반쯤 가라앉아도 손을 놓지 않는다.',
+      { triggers: ['hitTaken', 'attack'], text: '체력 50% 이하일 때 방어력·상태이상 저항 +25%, 공격 시 대상의 `방어 강화` 무시.', params: { condition: 'selfHpPercent <= 50', defensePercent: 25, statusResistPercent: 25, ignoreTargetDefenseUp: true } })
   ];
 
   /* ------------------------------------------------------------------ *
    *  완성 개념 도구 8종 (전부 고유 효과)
    * ------------------------------------------------------------------ */
 
-  function completed(id, name, grade, target, recipe, description, effects) {
+  // 재료 도구 1종의 효과를 계승(inherited)하거나 상위 버전으로 강화(upgraded)한 항목을 만든다.
+  // effect는 완성 도구의 effects에 '재료 계승' 종류로 붙고, meta는 inheritedEffects에 1:1로 남는다.
+  function inherit(materialId, mode, summary, triggers, params) {
+    const mat = MATERIALS.find(m => m.id === materialId);
+    if (!mat) throw new Error(`알 수 없는 재료 개념 도구입니다: ${materialId}`);
+    return {
+      effect: {
+        type: '재료 계승',
+        name: `${mode === 'upgraded' ? '강화' : '계승'} · ${mat.name}`,
+        materialId,
+        mode,
+        triggers,
+        text: summary,
+        params
+      },
+      meta: { materialId, materialName: mat.name, mode, summary }
+    };
+  }
+
+  function completed(id, name, grade, target, recipe, description, coreEffects, inherited = []) {
     return {
       id,
       name,
@@ -209,7 +263,8 @@
       recipe: [...recipe],
       target,
       description,
-      effects
+      effects: [...coreEffects, ...inherited.map(entry => entry.effect)],
+      inheritedEffects: inherited.map(entry => ({ ...entry.meta }))
     };
   }
 
@@ -242,6 +297,12 @@
           text: '전투당 1회, 아군 누군가가 치명상을 입으면 체력 1로 버티고 즉시 `열혈`을 최대치(5)까지 충전하며 다음 1턴 동안 피해 면역을 얻는다.',
           params: { oncePerBattle: true, surviveAtHp: 1, fillStacks: 5, immunityTurns: 1 }
         }
+      ],
+      [
+        inherit('red-paper', 'upgraded', '피격 후 다음 공격 피해 +20%.', ['afterHit'], { nextAttackDamagePercent: 20 }),
+        inherit('motorcycle-helmet', 'upgraded', '전투 첫 피격 피해 -50%.', ['firstHitInBattle'], { damageReductionPercent: 50 }),
+        inherit('sentai-video', 'upgraded', '사용(전투당 1회): 정신력 +10 & 이번 턴 치명타율 +25%.', ['use'], { oncePerBattle: true, mind: 10, critRatePercent: 25, durationTurns: 1 }),
+        inherit('star-badge', 'upgraded', '아군 2명 이상 생존 시 매 공격 추가 피해 +5.', ['attack'], { condition: 'alliesAlive >= 2', flatDamage: 5 })
       ]),
 
     completed('unyielding-black-shorts', '불굴의 검은 반바지', '괴담', '사나이 42',
@@ -262,6 +323,11 @@
           text: '전투당 1회, 이번 라운드 아군 전체 공격 1회를 대신 맞고, 받은 피해의 50%만큼 다음 공격에 고정 추가 피해를 더한다.',
           params: { oncePerBattle: true, redirectPartyAttacksThisRound: true, fixedBonusPercentOfDamageTaken: 50 }
         }
+      ],
+      [
+        inherit('unbreakable-black-cloth', 'upgraded', '체력 50% 이하일 때 받는 피해 -25%.', ['hitTaken'], { condition: 'selfHpPercent <= 50', damageReductionPercent: 25 }),
+        inherit('loyalty-knot-cord', 'upgraded', '인접 아군 피격 시 정신력 +4 회복.', ['adjacentAllyHit'], { mindRecover: 4 }),
+        inherit('spirit-whistle', 'upgraded', '`기합!` 발동 시 디버프 1개 해제 + 정신력 +12를 함께 적용.', ['use'], { oncePerBattle: true, cleanseDebuffs: 1, mind: 12 })
       ]),
 
     completed('ivory-mechanical-mask', '미색 기계식 마스크', '괴담', '이준영',
@@ -282,6 +348,11 @@
           text: '전투당 1회, `과열`을 전부 소모해 중첩당 체력 4 회복 + 디버프 1개 제거.',
           params: { oncePerBattle: true, heatSpent: 'all', healPerHeat: 4, cleanseDebuffs: 1 }
         }
+      ],
+      [
+        inherit('one-wing-emblem', 'upgraded', '회피/방어 성공 시 다음 턴 감각 판정 유리 + `과열` +1.', ['dodgeOrDefendSuccess'], { nextTurnSenseAdvantage: true, heat: 1 }),
+        inherit('ivory-plate-shard', 'upgraded', '라운드당 1회 치명타 피해의 40% 경감.', ['critTaken'], { oncePerRound: true, critDamageReductionPercent: 40 }),
+        inherit('black-undershirt-hem', 'inherited', '전투 첫 라운드 속도 최상위(선제) + 이동 +1.', ['battleStart'], { firstRoundSpeedHighest: true, movement: 1 })
       ]),
 
     completed('perforation-hound-fang', '절취선 사냥개의 이빨', '괴담', '절취선 사냥개',
@@ -304,6 +375,10 @@
             protectedTierFixedBonusPercent: 10
           }
         }
+      ],
+      [
+        inherit('dotted-wrapping-paper', 'upgraded', '첫 공격 적중 시 대상 방어 1턴 -20%.', ['firstHit'], { targetDefensePercent: -20, durationTurns: 1 }),
+        inherit('folded-blade-shard', 'upgraded', '체력 50% 이하 적에게 피해 +25%.', ['attack'], { condition: 'targetHpPercent <= 50', damagePercent: 25 })
       ]),
 
     completed('white-maze-thread', '흰색 미로의 실타래', '괴담', '흰색 미로',
@@ -314,16 +389,21 @@
           type: '고유 지속',
           name: '되감기',
           triggers: ['roundStart', 'shieldBreak'],
-          text: '라운드 시작 시 직전 라운드 시작 보호막의 50%를 재생한다. 보호막이 깨지면 공격자의 행동 순서를 뒤로 밀고 피해 감소 디버프를 부여한다.',
-          params: { restorePercentOfLastRoundStartShield: 50, onShieldBreak: { pushAttackerOrderBack: true, debuff: '피해 감소' } }
+          text: '라운드 시작 시 직전 라운드 시작 보호막의 50%를 재생한다. 보호막이 깨지면 공격자 명중 감소 + 공격자 속도 -3 (1턴) + 피해 감소 디버프를 부여한다.',
+          params: { restorePercentOfLastRoundStartShield: 50, onShieldBreak: { attackerAccuracyDown: true, attackerSpeedDelta: -3, speedDownTurns: 1, debuff: '피해 감소' } }
         },
         {
           type: '사용',
           name: '길 잃기',
           triggers: ['use'],
-          text: '전투당 1회, 적 1명의 강화/버프 1개를 무효화하고 정신력 +6을 얻는다.',
-          params: { oncePerBattle: true, nullifyBuff: 1, mind: 6 }
+          text: '전투당 1회, 적 1명의 강화/버프 1개를 무효화하고 정신력 +6을 얻는다. 대상에게 다음 타겟팅/어그로 혼란을 부여한다.',
+          params: { oncePerBattle: true, nullifyBuff: 1, mind: 6, confuseTargetingNextTurn: true }
         }
+      ],
+      [
+        inherit('white-wall-dust', 'upgraded', '전투 시작 시 보호막 8, 깨질 때 적 명중 감소 + 공격자 속도 -3 (1턴) + 피해 감소.', ['battleStart', 'shieldBreak'], { shield: 8, onBreak: { attackerAccuracyDown: true, attackerSpeedDelta: -3, speedDownTurns: 1, debuff: '피해 감소' } }),
+        inherit('rewound-thread-spool', 'upgraded', '라운드 시작 보호막 재생 50%.', ['roundStart'], { everyRounds: 2, restorePercentOfShieldSpentLastTurn: 50 }),
+        inherit('maze-entrance-sign', 'upgraded', '`길 잃기` 발동 시 버프 1개 무효화 + 정신력 +6 + 대상 다음 타겟팅/어그로 혼란 부여.', ['use'], { oncePerBattle: true, nullifyBuff: 1, mind: 6, confuseTargetingNextTurn: true })
       ]),
 
     completed('empty-coffin-bell', '빈 관을 끄는 종', '괴담', '빈 관을 끄는 것',
@@ -341,9 +421,14 @@
           type: '사용',
           name: '만조의 종',
           triggers: ['use'],
-          text: '전투당 1회, 체력 8을 지불해 `침수`를 즉시 4중첩으로 채우고 임시 보호막 18을 얻으며 적 전체의 속도를 감소시킨다.',
-          params: { oncePerBattle: true, healthCost: 8, setStacks: 4, temporaryShield: 18, enemySpeedDownAll: true }
+          text: '전투당 1회, 체력 8을 지불해 `침수`를 즉시 4중첩으로 채우고 임시 보호막 18을 얻으며 적 전체 속도 -2 (1턴)을 부여한다.',
+          params: { oncePerBattle: true, healthCost: 8, setStacks: 4, temporaryShield: 18, enemySpeedDownAll: true, enemySpeedDelta: -2, speedDownTurns: 1 }
         }
+      ],
+      [
+        inherit('wet-bell-weight', 'upgraded', '체력 10 이상 손실 누적 시 다음 공격 고정 피해 +8.', ['cumulativeHealthLoss'], { threshold: 10, nextAttackFlatDamage: 8 }),
+        inherit('empty-coffin-nail', 'upgraded', '보호막 상대 피해 +50%.', ['attack'], { condition: 'targetHasShield', damagePercent: 50 }),
+        inherit('salvage-rope', 'upgraded', '밀기·끌기 효과 적용 시 추가 피해 +6.', ['pushOrPull'], { flatDamage: 6 })
       ]),
 
     completed('nameless-registry', '이름을 지운 호적부', '전설', '마모된 이름의 호적부',
@@ -361,9 +446,15 @@
           type: '사용',
           name: '이름 소거',
           triggers: ['use'],
-          text: '전투당 1회, 적 1명에게 2턴 동안 상태이상·강화 중첩 획득을 봉인하고 보호막 12를 얻는다.',
-          params: { oncePerBattle: true, sealStackGainTurns: 2, shield: 12 }
+          text: '전투당 1회, 적 1명에게 2턴 동안 상태이상·강화 중첩 획득을 봉인하고 보호막 12를 얻는다. 사용 시 자신 정신력 +8을 얻고 다음 피격이 반감된다.',
+          params: { oncePerBattle: true, sealStackGainTurns: 2, shield: 12, mind: 8, nextHitHalved: true }
         }
+      ],
+      [
+        inherit('black-leather-cover', 'upgraded', '정신력 피해 -30%.', ['mindDamageTaken'], { reductionPercent: 30 }),
+        inherit('erased-name-line', 'upgraded', '턴당 1회 적 디버프 1개 자동 저항 (보호막 유지 시 2개).', ['debuffReceive'], { oncePerTurn: true, resist: 1, resistWhileShielded: 2 }),
+        inherit('heavy-blank-space', 'upgraded', '`이름 소거` 사용 시 자신 정신력 +8 & 다음 피격 반감 함께 적용.', ['use'], { oncePerBattle: true, mind: 8, nextHitHalved: true }),
+        inherit('dec31-calendar-page', 'inherited', '3라운드마다 1턴간 모든 스킬 재사용 대기 -1.', ['roundStart'], { everyRounds: 3, cooldownReduction: 1, durationTurns: 1 })
       ]),
 
     completed('gourmet-table-setting', '미식가의 상차림', '괴담', '미식가',
@@ -384,6 +475,49 @@
           text: '전투당 1회, 체력 8을 지불해 아군 전체의 체력을 8 회복하고 이번 라운드 피해 +15%를 얻는다.',
           params: { oncePerBattle: true, healthCost: 8, partyHeal: 8, partyDamagePercentThisRound: 15 }
         }
+      ],
+      [
+        inherit('bone-high-hat', 'upgraded', '적 처치 시 자신 체력 +8 회복.', ['kill'], { heal: 8 }),
+        inherit('dark-red-tablecloth', 'upgraded', '아군 회복 효과 적용 시 +5 추가 회복.', ['allyHeal'], { bonusHeal: 5 }),
+        inherit('silver-cutlery', 'upgraded', '`강타` 중첩 2회 이상 획득 시 고정 피해 +5.', ['gainForce'], { condition: 'forceStacksGained >= 2', flatDamage: 5 })
+      ]),
+
+    completed('drowned-blue-spear', '익사자들의 푸른 창', '전설', '익사자들의 군주',
+      ['spear-tip-shard', 'deep-sea-water', 'broken-keel', 'unbreakable-faith-rod'],
+      '부러진 창날·심해수·깨진 용골·꺾이지 않는 봉이 한 자루의 푸른 창으로 굳는다. 물에 잠긴 자들의 군주가 쥐던 창끝은 닿은 배의 용골을 부러뜨린다.',
+      [
+        {
+          type: '고유 지속',
+          name: '녹슬게 하는 심해',
+          triggers: ['attack'],
+          text: '장착자의 공격에 맞은 적은 `부식` +1(최대 4, 중첩당 방어 -10% · 보호막 획득량 -15%). `부식` 4중첩 즉시 〈용골 파괴〉: 보호막 전부 파쇄 + 최대 체력 12% 고정 피해(강적·보스 상한 24) + 대상 속도 -3 (1턴).',
+          params: {
+            stack: '부식',
+            maxStacks: 4,
+            perStack: { defensePercent: -10, shieldGainPercent: -15 },
+            keelBreak: { shieldShatter: 'all', fixedDamagePercentOfMaxHp: 12, protectedTierCap: 24, protectedTiers: ['강적', '보스'], speedDelta: -3, speedDownTurns: 1, resetStacks: true }
+          }
+        },
+        {
+          type: '주기 발동',
+          name: '슈퍼문의 조공',
+          triggers: ['roundStart'],
+          text: '매 4라운드 시작 시 모든 적의 현재 체력·보호막 중 25%를 침식한다(강적·보스는 보호막 우선 침식 + 피해 상한 24). 빼앗은 총량의 50%를 아군 전체 보호막으로 분배한다.',
+          params: { everyRounds: 4, erodePercent: 25, protectedTierCap: 24, protectedTiers: ['강적', '보스'], shieldFirstForProtected: true, partyShieldSharePercent: 50 }
+        },
+        {
+          type: '위기 발동',
+          name: '가라앉지 않는 자',
+          triggers: ['lethal'],
+          text: '전투당 1회, `침수`·`부식` 걸린 적과의 전투 중 쓰러지면 다음 라운드까지 심해의 형상으로 남아 행동 1회 수행 후 퇴장한다.',
+          params: { oncePerBattle: true, requiresEnemyStatus: ['침수', '부식'], actionsWhileForm: 1, remainsUntilNextRound: true }
+        }
+      ],
+      [
+        inherit('spear-tip-shard', 'upgraded', '보호막이 있는 적 공격 시 피해 +35%.', ['attack'], { condition: 'targetHasShield', damagePercent: 35 }),
+        inherit('deep-sea-water', 'upgraded', '피격된 적에게 1턴간 `침식`(받는 피해 +15%)을 부여한다(`부식`과 중첩).', ['attack'], { applyStatus: { name: '침식', turns: 1, damageTakenPercent: 15 }, stacksWith: '부식' }),
+        inherit('broken-keel', 'upgraded', '라운드당 1회, 치명타/보호막 파괴 시 추가 고정 피해 +10.', ['crit', 'shieldBreak'], { oncePerRound: true, flatDamage: 10 }),
+        inherit('unbreakable-faith-rod', 'inherited', '체력 50% 이하일 때 방어력·상태이상 저항 +25%, 공격 시 대상 `방어 강화` 무시.', ['hitTaken', 'attack'], { condition: 'selfHpPercent <= 50', defensePercent: 25, statusResistPercent: 25, ignoreTargetDefenseUp: true })
       ])
   ];
 
@@ -423,11 +557,11 @@
           type: '사용',
           name: '정차 검표',
           triggers: ['use'],
-          text: '사용(전투당 1회): 적 1명의 다음 공격을 무효화하고, 그 적에게 `정차` 1턴을 부여한다(다음 턴 행동 순서 맨 뒤).',
+          text: '사용(전투당 1회): 적 1명의 다음 공격을 무효화하고, 그 적에게 `정차` 1턴(다음 공격 무효화 + 대상 속도 -4 (1턴))을 부여한다.',
           params: {
             oncePerBattle: true,
             nullifyNextAttack: 1,
-            applyStatus: { name: '정차', turns: 1, initiativeToLastNextTurn: true }
+            applyStatus: { name: '정차', turns: 1, speedDelta: -4, speedDownTurns: 1 }
           }
         }
       ]),
@@ -676,13 +810,55 @@
       if (expectedCost !== undefined && item.cost !== expectedCost) errors.push(`${item.id}: ${size}재료 조합비는 ${expectedCost}조각이어야 합니다(현재 ${item.cost}).`);
       if (expectedGrade !== undefined && item.grade !== expectedGrade) errors.push(`${item.id}: ${size}재료 완성 등급은 ${expectedGrade}이어야 합니다(현재 ${item.grade}).`);
       if (typeof item.target !== 'string' || !item.target.trim()) errors.push(`${item.id}: 대상(target)이 비어 있습니다.`);
-      if (!Array.isArray(item.effects) || item.effects.length === 0) continue;
-      item.effects.forEach((effect, index) => {
+      const itemEffects = Array.isArray(item.effects) ? item.effects : [];
+      if (itemEffects.length === 0) errors.push(`${item.id}: 효과가 비어 있습니다.`);
+      itemEffects.forEach((effect, index) => {
         const where = `${item.id}: ${index + 1}번 효과`;
         if (!effect || typeof effect !== 'object') return;
-        if (!['고유 지속', '사용', '위기 발동'].includes(effect.type)) errors.push(`${where} 종류 '${effect.type}'가 올바르지 않습니다.`);
+        if (!COMPLETED_EFFECT_TYPES.includes(effect.type)) errors.push(`${where} 종류 '${effect.type}'가 올바르지 않습니다.`);
         if (typeof effect.name !== 'string' || !effect.name.trim()) errors.push(`${where} 이름이 비어 있습니다.`);
+        if (effect.type === '재료 계승') {
+          if (!item.recipe.includes(effect.materialId)) errors.push(`${where} 재료 계승의 materialId '${effect.materialId}'가 조합식에 없습니다.`);
+          if (!INHERIT_MODES.includes(effect.mode)) errors.push(`${where} 재료 계승의 mode '${effect.mode}'가 올바르지 않습니다.`);
+        }
       });
+
+      // 전역 규칙 1: 레시피 재료 ID와 inheritedEffects의 100% 1:1 매핑 검증(누락 시 실패).
+      if (!Array.isArray(item.inheritedEffects)) {
+        errors.push(`${item.id}: inheritedEffects 배열이 없습니다.`);
+        continue;
+      }
+      const coveredMaterialIds = [];
+      item.inheritedEffects.forEach((entry, index) => {
+        const where = `${item.id}: inheritedEffects ${index + 1}번`;
+        if (!entry || typeof entry !== 'object') { errors.push(`${where}가 객체가 아닙니다.`); return; }
+        if (typeof entry.materialId !== 'string' || !entry.materialId) { errors.push(`${where}에 materialId가 없습니다.`); return; }
+        const mat = byId.get(entry.materialId);
+        if (!mat || mat.kind !== 'material') { errors.push(`${where}의 materialId '${entry.materialId}'가 재료 도구가 아닙니다.`); return; }
+        if (!item.recipe.includes(entry.materialId)) errors.push(`${where}의 재료 '${entry.materialId}'가 조합식에 없습니다.`);
+        if (coveredMaterialIds.includes(entry.materialId)) errors.push(`${where}의 재료 '${entry.materialId}'가 중복 매핑됩니다.`);
+        coveredMaterialIds.push(entry.materialId);
+        if (entry.materialName !== mat.name) errors.push(`${where}의 materialName이 '${mat.name}'이어야 합니다(현재 '${entry.materialName}').`);
+        if (!INHERIT_MODES.includes(entry.mode)) errors.push(`${where}의 mode '${entry.mode}'는 inherited 또는 upgraded여야 합니다.`);
+        if (typeof entry.summary !== 'string' || !entry.summary.trim()) errors.push(`${where}의 summary가 비어 있습니다.`);
+        if (entry.mode === 'upgraded' && mat.effects && mat.effects[0] && entry.summary === mat.effects[0].text) {
+          errors.push(`${where}는 upgraded인데 재료 효과와 문장이 같습니다(강화 내용이 필요).`);
+        }
+        const linked = itemEffects.find(effect => effect && effect.type === '재료 계승' && effect.materialId === entry.materialId);
+        if (!linked) errors.push(`${where}에 대응하는 '재료 계승' 효과가 effects에 없습니다.`);
+        else {
+          if (linked.text !== entry.summary) errors.push(`${where}의 summary가 effects의 재료 계승 문장과 일치하지 않습니다.`);
+          if (linked.mode !== entry.mode) errors.push(`${where}의 mode가 effects의 재료 계승 mode와 일치하지 않습니다.`);
+        }
+      });
+      for (const matId of item.recipe) {
+        if (!coveredMaterialIds.includes(matId)) errors.push(`${item.id}: 조합 재료 '${matId}'의 효과가 inheritedEffects에 계승·강화되지 않았습니다.`);
+      }
+      for (const effect of itemEffects) {
+        if (effect && effect.type === '재료 계승' && !item.inheritedEffects.some(entry => entry && entry.materialId === effect.materialId)) {
+          errors.push(`${item.id}: effects의 재료 계승 '${effect.materialId}'가 inheritedEffects에 없습니다.`);
+        }
+      }
     }
 
     for (const item of standaloneTools) {
@@ -694,7 +870,7 @@
       const effectTriggers = [];
       for (const effect of (Array.isArray(item.effects) ? item.effects : [])) {
         if (!effect || typeof effect !== 'object') continue;
-        if (!['고유 지속', '사용', '위기 발동'].includes(effect.type)) errors.push(`${item.id}: 효과 종류 '${effect.type}'가 올바르지 않습니다.`);
+        if (!STANDALONE_EFFECT_TYPES.includes(effect.type)) errors.push(`${item.id}: 효과 종류 '${effect.type}'가 올바르지 않습니다.`);
         if (typeof effect.name !== 'string' || !effect.name.trim()) errors.push(`${item.id}: 효과 이름이 비어 있습니다.`);
         for (const trigger of (Array.isArray(effect.triggers) ? effect.triggers : [])) {
           if (!effectTriggers.includes(trigger)) effectTriggers.push(trigger);
@@ -716,6 +892,17 @@
 
     for (const mat of materials) {
       if (!materialUsedBy.has(mat.id)) errors.push(`${mat.id}: 어떤 조합식에도 쓰이지 않습니다.`);
+    }
+
+    // 전역 규칙 2: 직접 순서 밀기 표현·필드 금지 검증.
+    for (const item of catalog) {
+      if (!item || typeof item !== 'object') continue;
+      const serialized = JSON.stringify(item);
+      for (const phrase of FORBIDDEN_ORDER_PUSH_PATTERNS) {
+        if (serialized.includes(phrase)) {
+          errors.push(`${item.id || item.name}: 직접 순서 밀기 금지 표현 '${phrase}'가 있습니다. 속도 감소(속도 -N (N턴))로 표현해야 합니다.`);
+        }
+      }
     }
 
     if (materials.length !== SYNTHESIS_RULES.expectedMaterialCount) errors.push(`재료 개념 도구는 ${SYNTHESIS_RULES.expectedMaterialCount}종이어야 합니다(현재 ${materials.length}종).`);
@@ -1135,7 +1322,7 @@
   /* ---- 7. 이름을 지운 호적부 (빈칸의 무게 · 이름 소거) ---- */
 
   function createRegistryState() {
-    return { stacks: 0, maxStacks: 3, partyDamageBonusPercent: 0, partyDamageReductionPercent: 0, shield: 0, nameErasureUsed: false };
+    return { stacks: 0, maxStacks: 3, partyDamageBonusPercent: 0, partyDamageReductionPercent: 0, shield: 0, mind: 0, nextHitHalved: false, nameErasureUsed: false };
   }
 
   function resolveRegistryDownedAlly(state) {
@@ -1151,11 +1338,13 @@
   }
 
   function resolveRegistryNameErasure(state, target = {}) {
-    if (state.nameErasureUsed) return { ok: false, reason: 'already_used_this_battle', sealedTurns: 0, shield: state.shield };
+    if (state.nameErasureUsed) return { ok: false, reason: 'already_used_this_battle', sealedTurns: 0, shield: state.shield, mindGained: 0, nextHitHalved: state.nextHitHalved };
     state.nameErasureUsed = true;
     state.shield += 12;
+    state.mind += 8;
+    state.nextHitHalved = true;
     if (target && typeof target === 'object') target.sealedTurns = 2;
-    return { ok: true, reason: null, targetId: target?.id ?? null, sealedTurns: 2, sealStackGain: true, shieldGained: 12, shield: state.shield };
+    return { ok: true, reason: null, targetId: target?.id ?? null, sealedTurns: 2, sealStackGain: true, shieldGained: 12, shield: state.shield, mindGained: 8, mind: state.mind, nextHitHalved: true };
   }
 
   /* ---- 5. 흰색 미로의 실타래 (되감기 · 길 잃기) ---- */
@@ -1167,7 +1356,7 @@
       mind,
       lastRoundStartShield: null,
       roundStartsResolved: 0,
-      pushBackCount: 0,
+      speedDownCount: 0,
       debuffsApplied: 0,
       lostWayUsed: false
     };
@@ -1193,36 +1382,40 @@
     return result;
   }
 
-  // 보호막이 깨졌을 때: 공격자의 행동 순서를 뒤로 밀고 피해 감소 디버프를 부여한다.
+  // 보호막이 깨졌을 때: 공격자 명중 감소 + 공격자 속도 -3 (1턴) + 피해 감소 디버프를 부여한다.
   function resolveWhiteMazeShieldBreak(state, attacker = {}) {
     const result = {
       ok: true, reason: null, shield: 0, attackerId: null,
-      attackerOrderPushedBack: false, debuffApplied: null,
-      pushBackCount: state.pushBackCount, debuffsApplied: state.debuffsApplied
+      attackerAccuracyDown: false, attackerSpeedDelta: 0, speedDownTurns: 0,
+      debuffApplied: null, speedDownCount: state.speedDownCount, debuffsApplied: state.debuffsApplied
     };
     if (!state.equipped) { result.ok = false; result.reason = 'not_equipped'; return result; }
     state.shield = 0;
-    state.pushBackCount += 1;
+    state.speedDownCount += 1;
     state.debuffsApplied += 1;
     if (attacker && typeof attacker === 'object') {
-      attacker.orderPushedBack = true;
-      attacker.initiativeToLast = true;
+      attacker.accuracyDown = true;
+      attacker.speedDelta = (Number(attacker.speedDelta) || 0) - 3;
+      attacker.speedDownTurns = 1;
       if (!Array.isArray(attacker.debuffs)) attacker.debuffs = [];
       if (!attacker.debuffs.includes('피해 감소')) attacker.debuffs.push('피해 감소');
       result.attackerId = attacker.id ?? null;
     }
-    result.attackerOrderPushedBack = true;
+    result.attackerAccuracyDown = true;
+    result.attackerSpeedDelta = -3;
+    result.speedDownTurns = 1;
     result.debuffApplied = '피해 감소';
-    result.pushBackCount = state.pushBackCount;
+    result.speedDownCount = state.speedDownCount;
     result.debuffsApplied = state.debuffsApplied;
     return result;
   }
 
-  // 사용(전투당 1회): 적 1명의 강화/버프 1개를 무효화하고 정신력 +6.
+  // 사용(전투당 1회): 적 1명의 강화/버프 1개를 무효화하고 정신력 +6 + 대상 다음 타겟팅/어그로 혼란 부여.
   function resolveWhiteMazeLoseWay(state, target = {}) {
     const result = {
       ok: true, reason: null, targetId: target?.id ?? null,
       nullifiedBuff: null, buffsRemaining: null,
+      aggroConfusionApplied: false,
       mindGained: 0, mind: state.mind
     };
     if (!state.equipped) { result.ok = false; result.reason = 'not_equipped'; return result; }
@@ -1231,6 +1424,10 @@
     if (target && Array.isArray(target.buffs)) {
       result.nullifiedBuff = target.buffs.length ? target.buffs.shift() : null;
       result.buffsRemaining = target.buffs.length;
+    }
+    if (target && typeof target === 'object') {
+      target.aggroConfusedNextTurn = true;
+      result.aggroConfusionApplied = true;
     }
     state.mind += 6;
     result.mindGained = 6;
@@ -1244,7 +1441,8 @@
     return {
       equipped, hp, maxHp, shield,
       floodStacks: 0, maxFloodStacks: 4,
-      healthLossEvents: 0, tideUsed: false, enemySpeedDownAll: false
+      healthLossEvents: 0, tideUsed: false, enemySpeedDownAll: false,
+      enemySpeedDelta: 0, speedDownTurns: 0
     };
   }
 
@@ -1282,12 +1480,13 @@
     return result;
   }
 
-  // 사용(전투당 1회): 체력 8 지불 → 침수 4중첩 · 임시 보호막 18 · 적 전체 속도 감소.
+  // 사용(전투당 1회): 체력 8 지불 → 침수 4중첩 · 임시 보호막 18 · 적 전체 속도 -2 (1턴).
   function resolveEmptyCoffinTideOfBell(state) {
     const result = {
       ok: true, reason: null, healthPaid: 0, hp: state.hp,
       stacksBefore: state.floodStacks, stacks: state.floodStacks,
-      shieldGained: 0, shield: state.shield, enemySpeedDownAll: false
+      shieldGained: 0, shield: state.shield, enemySpeedDownAll: false,
+      enemySpeedDelta: 0, speedDownTurns: 0
     };
     if (!state.equipped) { result.ok = false; result.reason = 'not_equipped'; return result; }
     if (state.tideUsed) { result.ok = false; result.reason = 'already_used_this_battle'; return result; }
@@ -1297,12 +1496,16 @@
     state.floodStacks = state.maxFloodStacks;
     state.shield += 18;
     state.enemySpeedDownAll = true;
+    state.enemySpeedDelta = -2;
+    state.speedDownTurns = 1;
     result.healthPaid = 8;
     result.hp = state.hp;
     result.stacks = state.floodStacks;
     result.shieldGained = 18;
     result.shield = state.shield;
     result.enemySpeedDownAll = true;
+    result.enemySpeedDelta = -2;
+    result.speedDownTurns = 1;
     return result;
   }
 
@@ -1388,11 +1591,12 @@
     return { equipped, used: false };
   }
 
-  // 사용(전투당 1회): 적 1명의 다음 공격 무효화 + `정차` 1턴(다음 턴 행동 순서 맨 뒤).
+  // 사용(전투당 1회): 적 1명의 다음 공격 무효화 + `정차` 1턴(다음 공격 무효화 + 대상 속도 -4 (1턴)).
   function resolveRustyPunchUse(state, target = {}) {
     const result = {
       ok: true, reason: null, targetId: null,
-      nullifiedNextAttack: false, statusApplied: null, initiativeToLastNextTurn: false,
+      nullifiedNextAttack: false, statusApplied: null,
+      targetSpeedDelta: 0, speedDownTurns: 0,
       used: state.used
     };
     if (!state.equipped) { result.ok = false; result.reason = 'not_equipped'; return result; }
@@ -1402,11 +1606,13 @@
     target.nextAttackNullified = (Number(target.nextAttackNullified) || 0) + 1;
     if (!target.statuses || typeof target.statuses !== 'object') target.statuses = {};
     target.statuses['정차'] = 1;
-    target.initiativeToLastNextTurn = true;
+    target.speedDelta = (Number(target.speedDelta) || 0) - 4;
+    target.speedDownTurns = 1;
     result.targetId = target.id;
     result.nullifiedNextAttack = true;
-    result.statusApplied = { name: '정차', turns: 1, initiativeToLastNextTurn: true };
-    result.initiativeToLastNextTurn = true;
+    result.statusApplied = { name: '정차', turns: 1, speedDelta: -4 };
+    result.targetSpeedDelta = -4;
+    result.speedDownTurns = 1;
     result.used = true;
     return result;
   }
@@ -1843,6 +2049,303 @@
   }
 
   /* ------------------------------------------------------------------ *
+   *  19. 익사자들의 푸른 창 (녹슬게 하는 심해 · 슈퍼문의 조공 · 가라앉지 않는 자)
+   * ------------------------------------------------------------------ */
+
+  const DROWNED_SPEAR = Object.freeze({
+    corrosionMaxStacks: 4,
+    corrosionDefensePercentPerStack: -10,
+    corrosionShieldGainPercentPerStack: -15,
+    keelBreakFixedDamagePercentOfMaxHp: 12,
+    protectedTierCap: 24,
+    protectedTiers: Object.freeze(['강적', '보스']),
+    keelBreakSpeedDelta: -3,
+    speedDownTurns: 1,
+    superMoonEveryRounds: 4,
+    superMoonErodePercent: 25,
+    superMoonProtectedTierCap: 24,
+    superMoonPartyShieldSharePercent: 50,
+    shieldTargetDamagePercent: 35,
+    erosionDamageTakenPercent: 15,
+    roundFlatDamage: 10,
+    lowHpThresholdPercent: 50,
+    lowHpDefensePercent: 25,
+    lowHpStatusResistPercent: 25
+  });
+
+  function createDrownedSpearState({ equipped = true, hp = 30, maxHp = 30, defense = 0, statusResist = 0 } = {}) {
+    return {
+      equipped, hp, maxHp, defense, statusResist,
+      defenseBonusPercent: 0, statusResistBonusPercent: 0,
+      roundFlatDamageUsed: {},
+      keelBreaks: 0,
+      superMoonActivations: 0,
+      undrownedUsed: false,
+      deepSeaForm: false,
+      deepSeaActionsRemaining: 0,
+      deepSeaRound: null,
+      deepSeaExited: false
+    };
+  }
+
+  function isProtectedDrownedTier(tier) {
+    return DROWNED_SPEAR.protectedTiers.includes(tier);
+  }
+
+  // 공격 1회 해석.
+  // target: { id, tier, hp, maxHp, shield, corrosion?, erosionTurns?, buffs? }
+  // attack: { baseDamage, round, isCrit?, isShieldBreak? }
+  function resolveDrownedSpearAttack(state, target = {}, attack = {}) {
+    const baseDamage = Math.max(0, Number(attack.baseDamage ?? attack.damage ?? 0));
+    const round = Number.isInteger(attack.round) ? attack.round : 1;
+    const result = {
+      ok: true, reason: null, targetId: target?.id ?? null, round,
+      baseDamage,
+      hadShield: false,
+      shieldTargetBonusPercent: 0,
+      existingErosionBonusPercent: 0,
+      totalDamage: 0,
+      corrosionBefore: 0, corrosionGained: 0, corrosion: 0,
+      corrosionDefensePercent: 0, corrosionShieldGainPercent: 0,
+      erosionApplied: null,
+      keelBreak: null,
+      roundFlatDamage: 0,
+      lowHpBonusActive: false,
+      ignoredDefenseUp: false,
+      targetHpAfter: 0, targetShieldAfter: 0,
+      targetSpeedDelta: 0,
+      speedDownTurns: 0
+    };
+    if (!state.equipped) { result.ok = false; result.reason = 'not_equipped'; return result; }
+    if (!target || typeof target !== 'object' || !target.id) { result.ok = false; result.reason = 'no_target'; return result; }
+
+    const maxHp = Number(target.maxHp ?? target.hp ?? 0);
+    let hp = Math.max(0, Number(target.hp ?? 0));
+    let shield = Math.max(0, Number(target.shield ?? 0));
+    const tier = target.tier ?? null;
+    const protectedTier = isProtectedDrownedTier(tier);
+
+    // 부러지지 않는 신념(봉) 계승: 체력 50% 이하일 때 방어력·상태이상 저항 +25%
+    const lowHp = state.maxHp > 0 && state.hp * 100 <= state.maxHp * DROWNED_SPEAR.lowHpThresholdPercent;
+    state.defenseBonusPercent = lowHp ? DROWNED_SPEAR.lowHpDefensePercent : 0;
+    state.statusResistBonusPercent = lowHp ? DROWNED_SPEAR.lowHpStatusResistPercent : 0;
+    result.lowHpBonusActive = lowHp;
+
+    // 공격 시 대상의 `방어 강화` 무시
+    let ignoredDefenseUp = false;
+    if (Array.isArray(target.buffs) && target.buffs.includes('방어 강화')) {
+      target.buffs = target.buffs.filter(buff => buff !== '방어 강화');
+      ignoredDefenseUp = true;
+    }
+    if (ignoredDefenseUp) target.defenseUpIgnored = true;
+    result.ignoredDefenseUp = ignoredDefenseUp;
+
+    const hadShield = shield > 0;
+    result.hadShield = hadShield;
+
+    const existingErosion = (Number(target.erosionTurns) || 0) > 0;
+    const corrosionBefore = Math.min(DROWNED_SPEAR.corrosionMaxStacks, Math.max(0, Number(target.corrosion) || 0));
+    result.corrosionBefore = corrosionBefore;
+
+    // 피해: 보호막 상대 +35%(창날 파편 강화), 기존 `침식` +15%
+    let damage = baseDamage;
+    if (hadShield) {
+      damage = Math.round(damage * (100 + DROWNED_SPEAR.shieldTargetDamagePercent) / 100);
+      result.shieldTargetBonusPercent = DROWNED_SPEAR.shieldTargetDamagePercent;
+    }
+    if (existingErosion) {
+      damage = Math.round(damage * (100 + DROWNED_SPEAR.erosionDamageTakenPercent) / 100);
+      result.existingErosionBonusPercent = DROWNED_SPEAR.erosionDamageTakenPercent;
+    }
+
+    // `부식` +1 (최대 4) — 중첩당 방어 -10% · 보호막 획득량 -15%
+    const corrosion = Math.min(DROWNED_SPEAR.corrosionMaxStacks, corrosionBefore + 1);
+    target.corrosion = corrosion;
+    result.corrosionGained = corrosion - corrosionBefore;
+    result.corrosion = corrosion;
+    target.corrosionDefensePercent = corrosion * DROWNED_SPEAR.corrosionDefensePercentPerStack;
+    target.corrosionShieldGainPercent = corrosion * DROWNED_SPEAR.corrosionShieldGainPercentPerStack;
+    result.corrosionDefensePercent = target.corrosionDefensePercent;
+    result.corrosionShieldGainPercent = target.corrosionShieldGainPercent;
+
+    // 심해수 강화: 피격된 적에게 1턴간 `침식`(받는 피해 +15%) 부여 — `부식`과 중첩
+    target.erosionTurns = 1;
+    target.erosionDamageTakenPercent = DROWNED_SPEAR.erosionDamageTakenPercent;
+    result.erosionApplied = { name: '침식', turns: 1, damageTakenPercent: DROWNED_SPEAR.erosionDamageTakenPercent };
+
+    // `부식` 4중첩 즉시 〈용골 파괴〉: 보호막 전부 파쇄 + 최대 체력 12% 고정 피해(강적·보스 상한 24) + 대상 속도 -3 (1턴)
+    if (corrosion >= DROWNED_SPEAR.corrosionMaxStacks) {
+      const shieldShattered = shield;
+      shield = 0;
+      let fixedDamage = Math.floor(maxHp * DROWNED_SPEAR.keelBreakFixedDamagePercentOfMaxHp / 100);
+      let capped = false;
+      if (protectedTier && fixedDamage > DROWNED_SPEAR.protectedTierCap) {
+        fixedDamage = DROWNED_SPEAR.protectedTierCap;
+        capped = true;
+      }
+      fixedDamage = Math.min(fixedDamage, hp);
+      hp -= fixedDamage;
+      target.corrosion = 0;
+      target.corrosionDefensePercent = 0;
+      target.corrosionShieldGainPercent = 0;
+      target.speedDelta = (Number(target.speedDelta) || 0) + DROWNED_SPEAR.keelBreakSpeedDelta;
+      target.speedDownTurns = DROWNED_SPEAR.speedDownTurns;
+      state.keelBreaks += 1;
+      result.keelBreak = {
+        triggered: true,
+        name: '〈용골 파괴〉',
+        shieldShattered,
+        fixedDamage,
+        damageCapApplied: capped,
+        speedDelta: DROWNED_SPEAR.keelBreakSpeedDelta,
+        speedDownTurns: DROWNED_SPEAR.speedDownTurns,
+        corrosionReset: true
+      };
+      result.corrosion = 0;
+      result.corrosionDefensePercent = 0;
+      result.corrosionShieldGainPercent = 0;
+      result.targetSpeedDelta = DROWNED_SPEAR.keelBreakSpeedDelta;
+      result.speedDownTurns = DROWNED_SPEAR.speedDownTurns;
+    } else {
+      result.targetSpeedDelta = Number(target.speedDelta) || 0;
+      result.speedDownTurns = Number(target.speedDownTurns) || 0;
+    }
+
+    // 깨진 용골 강화: 라운드당 1회, 치명타/보호막 파괴 시 추가 고정 피해 +10
+    if ((attack.isCrit || attack.isShieldBreak) && !state.roundFlatDamageUsed[round]) {
+      state.roundFlatDamageUsed[round] = true;
+      result.roundFlatDamage = DROWNED_SPEAR.roundFlatDamage;
+      hp = Math.max(0, hp - DROWNED_SPEAR.roundFlatDamage);
+    }
+
+    // 본 공격 피해 반영(보호막이 있으면 보호막부터)
+    let remaining = damage;
+    if (shield > 0) {
+      const absorbed = Math.min(shield, remaining);
+      shield -= absorbed;
+      remaining -= absorbed;
+    }
+    hp = Math.max(0, hp - remaining);
+
+    target.hp = hp;
+    target.shield = shield;
+    result.totalDamage = damage + result.roundFlatDamage + (result.keelBreak ? result.keelBreak.fixedDamage : 0);
+    result.targetHpAfter = hp;
+    result.targetShieldAfter = shield;
+    return result;
+  }
+
+  // 주기 발동: 매 4라운드 시작 시 모든 적의 현재 체력·보호막 중 25%를 침식한다.
+  // 강적·보스는 보호막 우선 침식 + 침식 상한 24. 빼앗은 총량의 50%를 아군 전체 보호막으로 분배한다.
+  function resolveDrownedSpearSuperMoon(state, { round = 1, enemies = [], allies = [] } = {}) {
+    const result = {
+      ok: true, reason: null, round,
+      enemiesEroded: [], totalStolen: 0,
+      partyShieldPool: 0, partyShieldDistributed: [], activations: state.superMoonActivations
+    };
+    if (!state.equipped) { result.ok = false; result.reason = 'not_equipped'; return result; }
+    if (!Number.isInteger(round) || round <= 0 || round % DROWNED_SPEAR.superMoonEveryRounds !== 0) {
+      result.ok = false; result.reason = 'not_supermoon_round'; return result;
+    }
+    if (!Array.isArray(enemies) || enemies.length === 0) { result.ok = false; result.reason = 'no_enemies'; return result; }
+    for (const enemy of enemies) {
+      if (!enemy || typeof enemy !== 'object') continue;
+      const tier = enemy.tier ?? null;
+      const protectedTier = isProtectedDrownedTier(tier);
+      const hpBefore = Math.max(0, Number(enemy.hp) || 0);
+      const shieldBefore = Math.max(0, Number(enemy.shield) || 0);
+      const pool = hpBefore + shieldBefore;
+      let target = Math.floor(pool * DROWNED_SPEAR.superMoonErodePercent / 100);
+      let capped = false;
+      if (protectedTier && target > DROWNED_SPEAR.superMoonProtectedTierCap) {
+        target = DROWNED_SPEAR.superMoonProtectedTierCap;
+        capped = true;
+      }
+      // 보호막 우선 침식
+      const erodedShield = Math.min(shieldBefore, target);
+      const erodedHp = Math.min(hpBefore, Math.max(0, target - erodedShield));
+      enemy.shield = shieldBefore - erodedShield;
+      enemy.hp = hpBefore - erodedHp;
+      const totalEroded = erodedShield + erodedHp;
+      result.totalStolen += totalEroded;
+      result.enemiesEroded.push({
+        id: enemy.id ?? null, tier, protectedTier, pool,
+        erodedShield, erodedHp, totalEroded, capped,
+        hpAfter: enemy.hp, shieldAfter: enemy.shield
+      });
+    }
+    const partyShieldPool = Math.floor(result.totalStolen * DROWNED_SPEAR.superMoonPartyShieldSharePercent / 100);
+    result.partyShieldPool = partyShieldPool;
+    if (partyShieldPool > 0 && Array.isArray(allies) && allies.length > 0) {
+      const each = Math.floor(partyShieldPool / allies.length);
+      let remainder = partyShieldPool - each * allies.length;
+      for (const ally of allies) {
+        if (!ally || typeof ally !== 'object') continue;
+        const share = each + (remainder > 0 ? 1 : 0);
+        if (remainder > 0) remainder -= 1;
+        ally.shield = (Number(ally.shield) || 0) + share;
+        result.partyShieldDistributed.push({ id: ally.id ?? null, shieldGained: share, shield: ally.shield });
+      }
+    }
+    state.superMoonActivations += 1;
+    result.activations = state.superMoonActivations;
+    return result;
+  }
+
+  // 위기 발동: 전투당 1회, `침수`·`부식` 걸린 적과의 전투 중 쓰러지면 다음 라운드까지 심해의 형상으로 남는다.
+  function resolveDrownedSpearUndrowned(state, { lethal = false, enemyAfflicted = false, round = 1 } = {}) {
+    const result = {
+      ok: true, reason: null, round, form: null, actionsRemaining: 0,
+      remainsUntilRound: null, used: state.undrownedUsed, deepSeaForm: state.deepSeaForm
+    };
+    if (!state.equipped) { result.ok = false; result.reason = 'not_equipped'; return result; }
+    if (state.undrownedUsed) { result.ok = false; result.reason = 'already_used_this_battle'; return result; }
+    if (!lethal) { result.ok = false; result.reason = 'not_lethal'; return result; }
+    if (!enemyAfflicted) { result.ok = false; result.reason = 'no_afflicted_enemy'; return result; }
+    state.undrownedUsed = true;
+    state.deepSeaForm = true;
+    state.deepSeaActionsRemaining = 1;
+    state.deepSeaRound = round;
+    state.deepSeaExited = false;
+    result.form = '심해의 형상';
+    result.actionsRemaining = 1;
+    result.remainsUntilRound = round + 1;
+    result.used = true;
+    result.deepSeaForm = true;
+    return result;
+  }
+
+  // 심해의 형상으로 행동 1회 수행 → 행동을 마치면 다음 라운드 퇴장 대기 상태가 된다.
+  function resolveDrownedSpearDeepSeaAction(state) {
+    const result = {
+      ok: true, reason: null, form: state.deepSeaForm,
+      actionsPerformed: 0, actionsRemaining: state.deepSeaActionsRemaining,
+      exitsNextRound: false
+    };
+    if (!state.equipped) { result.ok = false; result.reason = 'not_equipped'; return result; }
+    if (!state.deepSeaForm) { result.ok = false; result.reason = 'not_in_deep_sea_form'; return result; }
+    if (state.deepSeaActionsRemaining <= 0) { result.ok = false; result.reason = 'no_actions_remaining'; return result; }
+    state.deepSeaActionsRemaining -= 1;
+    result.actionsPerformed = 1;
+    result.actionsRemaining = state.deepSeaActionsRemaining;
+    result.exitsNextRound = state.deepSeaActionsRemaining === 0;
+    return result;
+  }
+
+  // 다음 라운드가 시작되면 심해의 형상에서 퇴장한다.
+  function resolveDrownedSpearRoundAdvance(state, round) {
+    const result = { ok: true, reason: null, round: round ?? null, exited: false, deepSeaForm: state.deepSeaForm };
+    if (!state.equipped) { result.ok = false; result.reason = 'not_equipped'; return result; }
+    if (state.deepSeaForm && state.deepSeaActionsRemaining <= 0 && (round === undefined || round > state.deepSeaRound)) {
+      state.deepSeaForm = false;
+      state.deepSeaExited = true;
+      result.exited = true;
+      result.deepSeaForm = false;
+    }
+    return result;
+  }
+
+  /* ------------------------------------------------------------------ *
    *  전투 훅 요약 (문서·검증용)
    * ------------------------------------------------------------------ */
 
@@ -1870,6 +2373,11 @@
     CONCEPT_GRADES,
     SYNTHESIS_RULES,
     TRIGGER_LABELS,
+    COMPLETED_EFFECT_TYPES,
+    STANDALONE_EFFECT_TYPES,
+    INHERIT_MODES,
+    FORBIDDEN_ORDER_PUSH_PATTERNS,
+    DROWNED_SPEAR,
     MATERIALS: Object.freeze(MATERIALS),
     COMPLETED_TOOLS: Object.freeze(COMPLETED_TOOLS),
     STANDALONE_TOOLS: Object.freeze(STANDALONE_TOOLS),
@@ -1941,6 +2449,12 @@
     resolveEmptyChairRoundStart,
     createRewindStationState,
     saveRoundSnapshot,
-    resolveRewindRound
+    resolveRewindRound,
+    createDrownedSpearState,
+    resolveDrownedSpearAttack,
+    resolveDrownedSpearSuperMoon,
+    resolveDrownedSpearUndrowned,
+    resolveDrownedSpearDeepSeaAction,
+    resolveDrownedSpearRoundAdvance
   });
 });

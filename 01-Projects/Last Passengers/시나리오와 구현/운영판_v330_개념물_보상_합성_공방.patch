@@ -1,0 +1,610 @@
+diff --git a/package.json b/package.json
+index 9ea64c3..049fade 100644
+--- a/package.json
++++ b/package.json
+@@ -5,6 +5,6 @@
+   "scripts": {
+     "build": "node scripts/build.mjs",
+     "dev": "node scripts/dev.mjs",
+-    "test": "node --test scripts/*.test.mjs"
++    "test": "node --test scripts/*.test.mjs scripts/*.test.cjs"
+   }
+ }
+diff --git a/public/game.js b/public/game.js
+index 185248e..6a788be 100644
+--- a/public/game.js
++++ b/public/game.js
+@@ -341,7 +341,8 @@ async function send(action,payload={},reportImport=false,form=null){
+     if(['conceptTool','conceptToolDelete','characterImport','characterAccountSelect'].includes(action))conceptToolEdit=null;
+     if(['passive','passiveDelete','passiveTake','passiveClone','passiveImport','characterImport','characterAccountSelect'].includes(action))passiveEdit=null;
+ 
+-    if(['plan','start','storyContinue','reset','loadSlot','importSave','loopRevert'].includes(action))battleDraft=null;
++    if(['plan','start','storyContinue','reset','loadSlot','importSave','loopRevert'].includes(action)||
++      action==='conceptToolUse'&&payload.id==='relic-tool-erased-last-stop')battleDraft=null;
+     if(released)battleDraft={...released,key:state.battle.id+':'+state.battle.round+':'+state.me+(releasedUnit.collapsed?':collapsed':releasedUnit.zero==='crisis'?':crisis':''),card:released.card||''};
+     if(action==='reviewEdit'&&editInbox?.dialog.open)applyRemoteState(beforeSubmit);
+     else if(action==='dialogue'&&tab==='battle'&&battleDialogue?.root.isConnected){battleDialoguePanel();syncBattleSpeech();paperVisuals();}
+@@ -4829,6 +4830,58 @@ function saveSlotsPanel(){
+     fileDropField(button('JSON 불러오기',()=>inputFile.click()),inputFile),inputFile);
+   return panel;
+ }
++function conceptRelicWorkshop(workshop){
++  const root=section('개념물 합성 공방',note('잔향 조각 '+workshop.pieces+'개'));
++  if(workshop.lastMessage)root.append(el('p',workshop.lastMessage,{role:'status'}));
++
++  const supply=el('details',undefined,{class:'stack'});
++  supply.append(el('summary','합성 재료 구매'));
++  for(const item of workshop.materials){
++    const buy=button(item.owned?'보유 중':item.cost+'조각에 구매',()=>send('relicBuyMaterial',{id:item.id}));
++    buy.disabled=item.owned||workshop.pieces<item.cost;
++    buy.setAttribute('aria-label',item.name+' · '+buy.textContent);
++    supply.append(group(note(item.name+' · '+item.grade),buy));
++  }
++  root.append(supply);
++
++  const form=formFor('relicSynthesize',(_,data)=>({ids:data.getAll('material').filter(Boolean)}));
++  form.append(note('보유 재료를 원하는 순서로 넣으세요. 조합식이 틀리면 투입한 재료가 종이 한 장으로 바뀝니다.'));
++  const options=[['','비워 두기'],...workshop.inventory.map(item=>[item.id,item.name+' · '+item.count+'개'])];
++  for(let index=1;index<=5;index++)form.append(field('재료 '+index,select('material',options,'')));
++  const synthesize=submit('재료 합성');
++  synthesize.disabled=workshop.inventory.reduce((sum,item)=>sum+item.count,0)<2;
++  form.append(synthesize);
++  form.addEventListener('submit',event=>{
++    if(!confirm('조합식이 틀리면 넣은 재료가 소모돼요. 합성할까요?'))event.preventDefault();
++  },true);
++  root.append(form);
++
++  const book=el('details',undefined,{class:'stack'});
++  book.append(el('summary','조합식 도감 · '+workshop.book.discoveredVisibleCount+' / '+workshop.book.totalVisibleRecipes));
++  for(const item of workshop.book.entries){
++    const scroll=workshop.scrolls.find(entry=>entry.recipeId===item.recipeId);
++    const entry=section(item.name,note(item.grade+(item.recipeNames?' · '+item.recipeNames.join(' + ')+' · 합성 '+item.cost+'조각':' · 재료 미발견')));
++    if(scroll){
++      const buy=button('조합식서 구매 · '+scroll.price+'조각',()=>send('relicBuyRecipe',{id:scroll.recipeId}));
++      buy.disabled=workshop.pieces<scroll.price;
++      entry.append(buy);
++    }
++    if(item.recipeNames&&item.recipe.every((id,index,ids)=>workshop.inventory.some(candidate=>
++      candidate.id===id&&candidate.count>=ids.filter(key=>key===id).length))){
++      const craft=button('발견한 조합식으로 합성',()=>send('relicSynthesize',{ids:item.recipe}));
++      craft.disabled=workshop.pieces<item.cost;
++      entry.append(craft);
++    }
++    book.append(entry);
++  }
++  root.append(book);
++
++  for(const paper of workshop.inventory.filter(item=>item.sellPrice)){
++    root.append(group(note(paper.name+' '+paper.count+'장'),
++      button('1장 판매 · '+paper.sellPrice+'조각',()=>send('relicSellPaper',{id:paper.id}))));
++  }
++  return root;
++}
+ const trainShopFilters={keyword:'',stat:''};
+ function trainVendingMachine(){
+   const shop=state.trainShop;
+@@ -4902,6 +4955,7 @@ function trainVendingMachine(){
+       box.append(workshop);
+     }
+   }
++  if(state.relicWorkshop)box.append(conceptRelicWorkshop(state.relicWorkshop));
+   if(state.manager)for(const entry of shop.requests){
+     const row=section(entry.name+' · 덱 변경 요청',el('p',entry.cardNames.join(' / ')));
+     const controls=el('div',undefined,{class:'row'});
+@@ -5231,6 +5285,8 @@ function startPanel(){
+   const returned=!!(progress?.index||state.campaign?.checkpoints.length);
+   const root=section(returned?'열차 대기실':'빈 객차',...(returned?[]:[note('눈을 뜨자 객차에는 남은 승객들뿐입니다. 존속의 집행체가 열차에 들어옵니다.')]));
+   if(state.battleReport)root.append(showReport());
++  const tools=state.battleReport?.toolRewards?.[state.me];
++  if(tools?.length)root.append(note('개념 도구 획득 · '+tools.join(' / ')));
+   if(!studio)root.append(button('캐릭터 선택',openCharacterBoarding));
+   if(saves)root.append(saves);
+   root.append(journeySummary);
+@@ -5499,6 +5555,8 @@ function openBattleReport(){
+     note('피해는 실제 차감량입니다. 보호막에 막힌 피해는 따로 표시합니다. 회복은 각 대상이 실제로 받은 양입니다.'));
+   if(!report.recoveryFromRound)content.append(note('이전 버전에서 끝난 전투라 회복·보호막 획득 기록이 없어요.'));
+   else if(report.recoveryPartial)content.append(note('회복·보호막 획득은 '+report.recoveryFromRound+'라운드의 업데이트 이후 기록만 포함해요.'));
++  const tools=report.toolRewards?.[state.me];
++  if(tools?.length)content.append(note('개념 도구 획득 · '+tools.join(' / ')));
+   const format=new Intl.NumberFormat('ko-KR');
+   const meter=(list,label,value,description)=>{
+     const item=el('div');
+diff --git a/scripts/build.mjs b/scripts/build.mjs
+index bbb8d31..edc63a7 100644
+--- a/scripts/build.mjs
++++ b/scripts/build.mjs
+@@ -37,7 +37,9 @@ execFileSync(process.execPath,['--check','public/tutorial.js'],{stdio:'inherit'}
+ assets['/tutorial.js']={type:'text/javascript; charset=utf-8',body:await readFile('public/tutorial.js','utf8')};
+ execFileSync(process.execPath,['--check','public/authoring-json.js'],{stdio:'inherit'});
+ assets['/authoring-json.js']={type:'text/javascript; charset=utf-8',body:await readFile('public/authoring-json.js','utf8')};
+-const game = (await Promise.all(['enemy-intel.js','boss-card-blocks.js','train-keyword-tools.js','train-stat-tools.js','game.js'].map(name=>
++const relicSource=await readFile('worker/concept-relic-synthesis.cjs','utf8');
++const relicModule='const relicSynthesis=(()=>{const module={exports:{}};\n'+relicSource+'\nreturn module.exports;})();\n';
++const game = relicModule+(await Promise.all(['enemy-intel.js','boss-card-blocks.js','train-keyword-tools.js','train-stat-tools.js','encounter-rewards.js','game.js'].map(name=>
+   readFile('worker/'+name,'utf8')))).map(source=>source.replace(/^import .*;\r?\n/gm,'')).join('\n');
+ const story = (await readFile('worker/last-passenger-script.md','utf8')).replace(/\r\n/g,'\n');
+ const storySections=story.split(/(?=^#{1,4} )/m).filter(part=>part.trim()).map(part=>{
+diff --git a/scripts/game.test.mjs b/scripts/game.test.mjs
+index 0baa943..827aedb 100644
+--- a/scripts/game.test.mjs
++++ b/scripts/game.test.mjs
+@@ -8313,11 +8313,12 @@ test('enemy defeat pays the returned party once and shop purchases and deck vouc
+   shopState.trainStock.general=['permit','brooch','calendar','needle'];
+   f.DB.prepare('UPDATE game_states SET state = ? WHERE room_code = ?').bind(JSON.stringify(shopState),f.host.body.code).run();
+   await f.act('trainPurchase',{item:'brooch'});
+-  assert.equal(f.state.profile.conceptTools.length,1);
++  const brooch=f.state.profile.conceptTools.find(tool=>tool.name==='접힌 책등 브로치');
++  assert.ok(brooch);
+   assert.equal(f.state.trainShop.balance,8);
+   await f.act('reset');
+   assert.equal(f.state.trainShop.balance,8);
+-  await f.act('conceptToolToggle',{id:f.state.profile.conceptTools[0].id});
++  await f.act('conceptToolToggle',{id:brooch.id});
+   await f.act('start',{solo:true,bots:0,encounter:'stop01'});
+   assert.equal(livingForm(f).shield,0);
+   configureBattle(f,(b,self)=>{self.pos=21;self.hand=['strike'];b.units.enemy.hp=1;});
+@@ -9091,9 +9092,9 @@ test('the train workshop shares independent rerolls and crafts a stocked tool fr
+   await f.act('trainPurchase',{item:'focus-2'});
+   await f.act('trainCraft',{item:'focus-6'});
+   assert.equal(f.state.trainShop.balance,60);
+-  assert.deepEqual(f.state.profile.conceptTools.map(tool=>tool.id),['shop-tool-focus-6']);
++  assert.deepEqual(f.state.profile.conceptTools.filter(tool=>tool.id.startsWith('shop-tool-')).map(tool=>tool.id),['shop-tool-focus-6']);
+   assert.equal(f.state.trainShop.items.find(item=>item.id==='focus-1').bought,false);
+-  const crafted=f.state.profile.conceptTools[0];
++  const crafted=f.state.profile.conceptTools.find(tool=>tool.id==='shop-tool-focus-6');
+   assert.equal(crafted.enabled,false);
+   assert.equal(crafted.effects.find(effect=>effect.tag==='집중').amount,5);
+   await f.act('conceptToolToggle',{id:crafted.id});
+@@ -9443,8 +9444,9 @@ test('ability tool stock upgrades existing rooms and rerolls independently of th
+   const crafted=stock.find(item=>item.stat==='strength'&&item.recipe);
+   for(const {id} of crafted.recipe)await f.act('trainPurchase',{item:id});
+   await f.act('trainCraft',{item:crafted.id});
+-  assert.deepEqual(f.state.profile.conceptTools.map(tool=>tool.id),['shop-tool-'+crafted.id]);
+-  const tool=f.state.profile.conceptTools[0];
++  const shopTools=f.state.profile.conceptTools.filter(tool=>tool.id.startsWith('shop-tool-'));
++  assert.deepEqual(shopTools.map(tool=>tool.id),['shop-tool-'+crafted.id]);
++  const [tool]=shopTools;
+   assert.equal(tool.enabled,false);
+   const bonus=tool.effects.find(effect=>effect.unitStat==='strength').amount;
+   assert.ok(bonus===5||bonus===7);
+@@ -9539,3 +9541,102 @@ test('legacy ability workshop stock is preserved while health tools populate the
+     assert.equal(shelf.find(item=>item.recipe).recipe.length,2);
+   }
+ });
++
++test('a concept defeat grants its own tool without an orb and records rewards only once',async()=>{
++  const f=await fixture();
++  const defeat=async()=>{
++    await f.act('start',{solo:true,bots:0,mode:'custom',encounter:'census01'});
++    configureBattle(f,(b,self)=>{
++      Object.assign(self,{pos:21,hand:['strike']});
++      Object.assign(b.units.enemy,{pos:22,hp:1,blockedRounds:8});
++      b.walls=[];
++    });
++    await f.act('plan',{card:'strike',targets:['enemy']});
++    await f.act('round');
++    assert.equal(f.state.battle.result,'승리');
++  };
++  await defeat();
++  assert.ok(!f.state.defaults.some(card=>card.id==='conceptCensusStart'));
++  const tool=f.state.profile.conceptTools.find(tool=>tool.id==='encounter-tool-census01');
++  assert.equal(tool.name,'호적부의 빈 이름표');
++  assert.equal(tool.enabled,false);
++  assert.deepEqual(f.state.battleReport.toolRewards[f.state.me],['호적부의 빈 이름표','지워진 마지막 정류장']);
++  await f.act('reset');
++  assert.ok(f.state.battleReport.toolRewards[f.state.me].includes(tool.name));
++  await defeat();
++  assert.equal(f.state.profile.conceptTools.filter(item=>item.id===tool.id).length,1);
++  assert.equal(f.state.battleReport.toolRewards,undefined);
++});
++
++test('puzzle completion keeps the existing card reward and adds the encounter tool',async()=>{
++  const f=await fixture();
++  await f.act('start',{solo:true,bots:0,encounter:'stop01'});
++  configureBattle(f,(b,self)=>{self.pos=21;b.encounter.peaceOpen=true;b.encounter.peace=1;});
++  await f.act('plan',{pos:21});
++  await f.act('round');
++  assert.ok(f.state.defaults.some(card=>card.id==='conceptForgive'));
++  assert.ok(f.state.profile.conceptTools.some(tool=>tool.id==='encounter-tool-stop01'));
++});
++
++test('the relic workshop applies purchases, recipe discovery, failed synthesis and paper sale to the same room inventory',async()=>{
++  const f=await fixture();
++  await f.act('start',{solo:true,bots:0,encounter:'stop01'});
++  configureBattle(f,(b,self)=>{self.pos=21;b.encounter.peaceOpen=true;b.encounter.peace=1;});
++  await f.act('plan',{pos:21});
++  await f.act('round');
++  await f.act('reset');
++  const code=f.host.body.code;
++  const saved=JSON.parse(f.DB.prepare('SELECT state FROM game_states WHERE room_code = ?').bind(code).first().state);
++  saved.trainWallets[f.state.me].balance=200;
++  f.DB.prepare('UPDATE game_states SET state = ? WHERE room_code = ?').bind(JSON.stringify(saved),code).run();
++  const asFresh=async(action,payload={})=>{
++    const {body:view}=await f.send(f.endpoint,undefined,f.host.cookie);
++    return f.act(action,{revision:view.revision,...payload});
++  };
++  const {body:before}=await f.send(f.endpoint,undefined,f.host.cookie);
++  assert.equal(before.relicWorkshop.materials.length,29);
++  assert.equal(before.relicWorkshop.book.totalVisibleRecipes,11);
++  assert.doesNotMatch(JSON.stringify(before.relicWorkshop),/someones-paper|누군가의 종이/);
++  const recipe='perforation-hound-fang';
++  await asFresh('relicBuyRecipe',{id:recipe});
++  const entry=f.state.relicWorkshop.book.entries.find(item=>item.recipeId===recipe);
++  assert.ok(entry.discovered);
++  for(const id of entry.recipe)await f.act('relicBuyMaterial',{id});
++  await f.act('relicSynthesize',{ids:[...entry.recipe].reverse()});
++  assert.ok(f.state.profile.conceptTools.some(tool=>tool.id==='relic-tool-'+recipe));
++  assert.ok(entry.recipe.every(id=>!f.state.relicWorkshop.inventory.some(item=>item.id===id)));
++  for(const id of ['red-paper','silver-cutlery'])await f.act('relicBuyMaterial',{id});
++  const pieces=f.state.trainShop.balance;
++  await f.act('relicSynthesize',{ids:['red-paper','silver-cutlery']});
++  assert.equal(f.state.trainShop.balance,pieces);
++  const paper=f.state.relicWorkshop.inventory.find(item=>item.sellPrice);
++  assert.equal(paper.name,'낡은 종이');
++  await f.act('relicSellPaper',{id:paper.id});
++  assert.equal(f.state.trainShop.balance,pieces+paper.sellPrice);
++  assert.ok(!f.state.relicWorkshop.inventory.some(item=>item.id===paper.id));
++});
++
++test('the erased stop restores the combat round without restoring its own use',async()=>{
++  const f=await fixture();
++  const defeat=async()=>{
++    await f.act('start',{solo:true,bots:0,mode:'custom',encounter:'census01'});
++    configureBattle(f,(b,self)=>{
++      Object.assign(self,{pos:21,hand:['strike']});
++      Object.assign(b.units.enemy,{pos:22,hp:1,blockedRounds:8});
++      b.walls=[];
++    });
++    await f.act('plan',{card:'strike',targets:['enemy']});
++    await f.act('round');
++  };
++  await defeat();
++  await f.act('reset');
++  await f.act('start',{solo:true,bots:0,mode:'custom'});
++  const {hp,mind,pos}=livingForm(f);
++  configureBattle(f,(b,self)=>{Object.assign(self,{hp:40,mind:20,pos:10});});
++  const id='relic-tool-erased-last-stop';
++  await f.act('conceptToolUse',{id});
++  assert.deepEqual([livingForm(f).hp,livingForm(f).mind,livingForm(f).pos],[hp,mind,pos]);
++  const duplicate=await f.send(f.endpoint,{action:'conceptToolUse',id,revision:f.state.revision},f.host.cookie);
++  assert.equal(duplicate.status,400);
++  assert.match(duplicate.body.error,/되감을 수 있는 라운드/);
++});
+diff --git a/worker/encounter-rewards.js b/worker/encounter-rewards.js
+new file mode 100644
+index 0000000..471bf94
+--- /dev/null
++++ b/worker/encounter-rewards.js
+@@ -0,0 +1,255 @@
++// Effects and limits use the same blocks as cards and authored concept tools.
++const relicEffect=(when,kind,amount,to='self',settings={})=>({when,kind,amount,to,...settings});
++const relicLimit=(period='battle',count=1)=>({limit:{period,count}});
++const relicOnce=(kind,amount,to='self',settings={})=>relicEffect('use',kind,amount,to,{...relicLimit(),...settings});
++const relicStat=(when,stat,amount,to='self',rounds=1,settings={})=>relicEffect(when,'modifyUnitStat',amount,to,{
++  unitStat:stat,unitStatMode:'add',unitStatLayer:'bonus',...(when==='held'?{}:{unitRounds:rounds}),...settings
++});
++const relicPercent=(when,kind,amount,to='self',settings={})=>relicEffect(when,kind,amount,to,{amountMode:'percent',...settings});
++const relicHealthPaid={condition:'healthPaid',limitGroup:'도구 사용'};
++const relicUseGroup={limitGroup:'도구 사용'};
++const relicWounded={condition:'lowHp',threshold:50};
++const relicOnceTurn=relicLimit('turn');
++const relicFirst=relicLimit();
++const relicEven={condition:'evenRound'};
++const relicLowHit=(kind,amount)=>relicEffect('hit',kind,amount,'target',{...relicWounded,...relicOnceTurn});
++
++const encounterToolCatalog={
++  stop01:['남겨진 검은 테두리',[relicEffect('battleStart','shield',8),relicEffect('win','mind',3,'self',relicOnceTurn)]],
++  commute01:['멈춘 확인반의 회중시계',[relicStat('win','speed',2,'self',2,relicOnceTurn)]],
++  guest01:['한 사람 몫의 찻잔',[relicEffect('win','allyHeal',6,'woundedAlly',relicOnceTurn)]],
++  applause01:['마지막 관객의 표찰',[relicEffect('critical','mind',4,'self',relicOnceTurn)]],
++  railguard01:['손에 남은 녹색 신호',[relicOnce('clearRoot',1,'self',relicUseGroup),relicOnce('nextMove',2,'self',relicUseGroup)]],
++  maze01:['미궁의 지워진 모서리',[relicEffect('battleStart','shield',8),relicOnce('draw',1)]],
++  flesh01:['붉은 손톱의 마른 파편',[relicEffect('basicAttackHit','stack',1,'target',{tag:'출혈',stackAxes:true,axisPower:2,axisCount:1,...relicOnceTurn})]],
++  judge01:['눈 먼 저울의 추',[relicStat('lose','attackPower',2,'self',2,relicOnceTurn)]],
++  scribe01:['되감기 속기사의 빈 릴',[relicOnce('recover',1)]],
++  blight01:['빛이 꺼진 자리의 냉등',[relicOnce('heal',12),relicEffect('battleStart','mind',4)]],
++  collector01:['수금원의 봉인 인장',[relicEffect('enemyDefeated','mind',5,'self',relicFirst)]],
++  census01:['호적부의 빈 이름표',[relicEffect('allyDied','shield',8,'party',relicFirst)]],
++  artist01:['예술가의 굳은 노란 물감',[relicEffect('damage','heal',3,'self',relicOnceTurn)]],
++  decomposer01:['굳어버린 점액 핵 조각',[relicEffect('basicAttackHit','stripShield',6,'target',relicOnceTurn)]],
++  survival01:['존속이 놓은 작은 걸쇠',[relicEffect('battleStart','shield',12),relicEffect('turnStart','heal',4,'self',{...relicWounded,...relicFirst})]]
++};
++
++const workshopMaterialEffects={
++  'red-paper':[relicEffect('hurt','focus',2,'self',relicOnceTurn)],
++  'motorcycle-helmet':[relicPercent('battleStart','incomingDamage',-40,'self',{incomingMode:'limited',incomingUses:1})],
++  'sentai-video':[relicOnce('mind',6,'self',relicUseGroup),relicStat('use','critChance',15,'self',1,{...relicFirst,...relicUseGroup})],
++  'star-badge':[relicEffect('hit','fixedDamage',3,'target',relicOnceTurn)],
++  'unbreakable-black-cloth':[relicPercent('held','incomingDamage',-15,'self',relicWounded)],
++  'loyalty-knot-cord':[relicEffect('allyStruck','mind',2,'self',{condition:'near',threshold:1,...relicOnceTurn})],
++  'spirit-whistle':[relicOnce('clearStatus',1,'self',relicUseGroup),relicOnce('mind',10,'self',relicUseGroup)],
++  'one-wing-emblem':[relicStat('evadeSuccess','perception',4,'self',2,relicOnceTurn)],
++  'ivory-plate-shard':[relicEffect('struck','temporaryShield',4,'self',{condition:'criticalHit',...relicOnceTurn})],
++  'black-undershirt-hem':[relicStat('battleStart','speed',6),relicStat('battleStart','movement',1)],
++  'dotted-wrapping-paper':[relicStat('hit','speed',-2,'target',2,relicFirst)],
++  'folded-blade-shard':[relicLowHit('fixedDamage',4)],
++  'white-wall-dust':[relicEffect('battleStart','shield',6)],
++  'rewound-thread-spool':[relicEffect('roundStart','shield',4,'self',relicEven)],
++  'maze-entrance-sign':[relicOnce('nextSlow',2,'nearestEnemy')],
++  'wet-bell-weight':[relicEffect('hurt','focus',3,'self',relicOnceTurn)],
++  'empty-coffin-nail':[relicPercent('held','outgoingShieldDamage',35)],
++  'salvage-rope':[relicEffect('wall','fixedDamage',4,'target',relicOnceTurn)],
++  'black-leather-cover':[relicPercent('beforeDamage','incomingDamage',-20,'self',{incomingMode:'limited',pendingResource:'mind'})],
++  'erased-name-line':[relicEffect('turnStart','stackWard',1,'self',{tag:'속박'})],
++  'heavy-blank-space':[relicOnce('mind',6,'self',relicUseGroup),relicPercent('use','incomingDamage',-50,'self',{incomingMode:'limited',incomingUses:1,...relicFirst,...relicUseGroup})],
++  'dec31-calendar-page':[relicEffect('turnStart','mind',2,'self',relicEven)],
++  'bone-high-hat':[relicEffect('enemyDefeated','heal',5)],
++  'dark-red-tablecloth':[relicEffect('win','allyHeal',3,'woundedAlly',relicOnceTurn)],
++  'silver-cutlery':[relicEffect('keywordGained','fixedDamage',3,'nearestEnemy',{condition:'keywordGained',keywordGainMode:'specific',keywordGainTag:'강타',...relicOnceTurn})],
++  'spear-tip-shard':[relicPercent('held','outgoingShieldDamage',25)],
++  'deep-sea-water':[relicEffect('hit','stack',1,'target',{tag:'침식',stackAxes:true,axisPower:2,axisCount:1,...relicOnceTurn})],
++  'broken-keel':[relicEffect('critical','fixedDamage',6,'target',relicOnceTurn)],
++  'unbreakable-faith-rod':[relicPercent('held','incomingDamage',-25,'self',relicWounded)]
++};
++
++const workshopToolEffects={
++  'best-hero-figure':[relicEffect('allyStruck','focus',3,'self',relicOnceTurn),relicEffect('critical','shield',12,'party',relicFirst)],
++  'unyielding-black-shorts':[relicEffect('battleStart','lethalGuard',1),relicOnce('shield',14,'party',relicUseGroup),relicOnce('mind',8,'self',relicUseGroup)],
++  'ivory-mechanical-mask':[relicEffect('roundEnd','healMissing',8,'self',relicWounded),relicOnce('heal',12,'self',relicUseGroup),relicOnce('clearStatus',1,'self',relicUseGroup)],
++  'perforation-hound-fang':[relicEffect('basicAttackHit','stack',1,'target',{tag:'절취선',stackCap:6,...relicOnceTurn})],
++  'white-maze-thread':[relicEffect('roundStart','shield',6,'self',relicEven),relicOnce('purgeDefense',1,'nearestEnemy'),relicOnce('mind',6)],
++  'empty-coffin-bell':[relicEffect('hurt','focus',2,'self',relicOnceTurn),relicOnce('healthCost',8,'self',relicUseGroup),
++    relicOnce('temporaryShield',18,'self',relicHealthPaid),relicStat('use','speed',-2,'allEnemies',1,{...relicFirst,...relicHealthPaid})],
++  'nameless-registry':[relicEffect('allyDied','shield',12,'party',relicLimit('battle',3)),relicOnce('shield',12,'self',relicUseGroup),relicOnce('mind',8,'self',relicUseGroup)],
++  'gourmet-table-setting':[relicEffect('enemyDefeated','allyHeal',10,'woundedAlly'),relicEffect('enemyDefeated','mind',4),relicOnce('healthCost',8,'self',relicUseGroup),relicOnce('rallyHeal',8,'self',relicHealthPaid)],
++  'drowned-blue-spear':[relicEffect('basicAttackHit','stripShield',6,'target',relicOnceTurn),relicStat('critical','speed',-3,'target',2,relicOnceTurn)],
++  'endless-voyage-legend':[relicStat('roundStart','speed',-2,'allEnemies',1,relicEven),relicEffect('roundStart','stripShield',4,'allEnemies',relicEven)],
++  'nameless-hero-record':[relicEffect('allyDied','shield',16,'party',relicFirst),relicEffect('critical','focus',4,'self',relicOnceTurn)],
++  'someones-paper':[relicPercent('roll','modifyFinalPower',100,'self',{powerMode:'action'})],
++  'rusty-conductor-punch':[relicOnce('blockAction',1,'nearestEnemy',relicUseGroup),relicStat('use','speed',-4,'nearestEnemy',1,{...relicFirst,...relicUseGroup})],
++  'wet-matchbox':[relicEffect('hit','poison',1,'target',relicOnceTurn)],
++  'left-behind-umbrella':[relicEffect('allyStruck','shield',4,'target',{condition:'near',threshold:1,...relicOnceTurn})],
++  'broken-clockwork-spring':[relicStat('roundStart','speed',3,'self',1,relicEven),relicEffect('roundStart','mindCostDiscount',1,'self',relicEven),
++    relicPercent('roundStart','incomingDamage',10,'self',{condition:'oddRound',incomingMode:'limited',incomingRounds:1})],
++  'bloody-receipt':[relicEffect('hurt','stack',1,'self',{tag:'미수금',stackCap:12,...relicOnceTurn}),
++    relicOnce('consume',12,'self',{tag:'미수금'}),relicEffect('consume','perStack',3,'nearestEnemy',{tag:'미수금'})],
++  'obang-charm':[relicEffect('roundStart','stackWard',1,'nearestAlly',{tag:'속박'})],
++  'mirror-stamp':[relicOnce('focus',6,'self',relicUseGroup),relicOnce('draw',1,'self',relicUseGroup)],
++  'unstoppable-gear-heart':[relicEffect('turnStart','healthCost',4),
++    relicPercent('turnStart','outgoingDamage',30,'self',{condition:'healthPaid'}),relicStat('turnStart','critChance',20,'self',1,{condition:'healthPaid'}),
++    relicEffect('enemyDefeated','heal',4,'self',relicOnceTurn),relicEffect('enemyDefeated','mind',6,'self',relicOnceTurn)],
++  'master-of-empty-chair':[relicStat('held','maxHp',10),relicEffect('roundStart','mind',3)],
++  'erased-last-stop':[relicOnce('battleSay',1,'self',{speech:'이 정류장으로 다시 돌아온다.'})]
++};
++
++function gameRelicBlocks(item){
++  const own=workshopToolEffects[item.id]||workshopMaterialEffects[item.id]||[];
++  const inherited=(item.inheritedEffects||[]).flatMap(({materialId,mode})=>{
++    const source=relicSynthesis.findItem(materialId);
++    return gameRelicBlocks(source).map(effect=>mode==='upgraded'&&!['healthCost','mindCost'].includes(effect.kind)&&effect.amount!==0?
++      {...effect,amount:effect.amount+Math.sign(effect.amount)}:effect);
++  });
++  return [...own,...inherited];
++}
++
++const encounterStandaloneRelics={
++  stop01:'left-behind-umbrella',commute01:'rusty-conductor-punch',guest01:'master-of-empty-chair',
++  applause01:'mirror-stamp',railguard01:'wet-matchbox',scribe01:'broken-clockwork-spring',
++  collector01:'bloody-receipt',census01:'erased-last-stop',artist01:'obang-charm',
++  decomposer01:'unstoppable-gear-heart'
++};
++const gameEncounterToolId=id=>'encounter-tool-'+id;
++const gameRelicToolId=id=>'relic-tool-'+id;
++function gameAddEncounterTool(profile,id){
++  const [name,effects]=encounterToolCatalog[id];
++  const tools=profile.conceptTools??=[];
++  if(tools.some(tool=>tool.id===gameEncounterToolId(id)))return;
++  tools.push(gameConceptTool({name,effects,enabled:false,usable:effects.some(effect=>effect.when==='use')},gameEncounterToolId(id)));
++  return name;
++}
++function gameAddRelicTool(profile,item){
++  const tools=profile.conceptTools??=[];
++  if(tools.some(tool=>tool.id===gameRelicToolId(item.id)))return;
++  const effects=gameRelicBlocks(item);
++  const notes=item.id==='erased-last-stop'?'전투당 1회, 현재 라운드 시작의 전장과 승객 상태로 되돌립니다. 조각과 여정 기록은 별도로 남습니다.':'';
++  tools.push(gameConceptTool({name:item.name,notes,effects,enabled:false,usable:effects.some(effect=>effect.when==='use')},gameRelicToolId(item.id)));
++  return item.name;
++}
++function gameRelicState(state,actor,profile=state.profiles[actor]){
++  const wallet=state.trainWallets?.[actor];
++  const saved=state.relicWorkshops?.[actor];
++  const items={...saved?.papers};
++  for(const tool of profile?.conceptTools||[]){
++    if(!tool.id.startsWith('relic-tool-'))continue;
++    const item=relicSynthesis.findItem(tool.id.slice('relic-tool-'.length));
++    if(item&&item.kind!=='paper')items[item.id]=1;
++  }
++  const workshop=relicSynthesis.createWorkshopState({pieces:wallet?.balance||0,items});
++  for(const id of saved?.discovered||[])workshop.discoveredRecipes.add(id);
++  for(const id of saved?.hidden||[])workshop.discoveredHiddenRecipes.add(id);
++  return workshop;
++}
++function gameSaveRelicState(state,actor,profile,workshop,message){
++  const {items,pieces}=workshop.inventory;
++  gameTrainWallet(state,actor).balance=pieces;
++  const records=state.relicWorkshops??={};
++  const papers=Object.fromEntries(relicSynthesis.PAPER_ITEMS.flatMap(({id})=>items[id]>0?[[id,items[id]]]:[]));
++  records[actor]={discovered:[...workshop.discoveredRecipes],hidden:[...workshop.discoveredHiddenRecipes],papers,message};
++  profile.conceptTools=(profile.conceptTools||[]).filter(tool=>!tool.id.startsWith('relic-tool-')||
++    items[tool.id.slice('relic-tool-'.length)]>0);
++  for(const id of Object.keys(items)){
++    const item=relicSynthesis.findItem(id);
++    if(item.kind!=='paper')gameAddRelicTool(profile,item);
++  }
++}
++function gameRelicWorkshopView(state,actor){
++  const workshop=gameRelicState(state,actor);
++  const {items,pieces}=workshop.inventory;
++  return {pieces,lastMessage:state.relicWorkshops?.[actor]?.message||'',
++    materials:relicSynthesis.MATERIALS.map(({id,name,grade,cost})=>({id,name,grade,cost,owned:!!items[id]})),
++    inventory:Object.entries(items).flatMap(([id,count])=>{
++      const item=relicSynthesis.findItem(id);
++      if(item.kind==='standalone'||item.kind==='hidden')return [];
++      return [{id,name:item.name,grade:item.grade,count,...(item.kind==='paper'?{sellPrice:item.sellPrice}:{})}];
++    }),
++    scrolls:relicSynthesis.getShopRecipeScrolls(workshop),book:relicSynthesis.getVisibleRecipeBook(workshop)};
++}
++function gameRunRelicWorkshop(state,actor,profile,input){
++  const workshop=gameRelicState(state,actor,profile);
++  let result;
++  if(input.action==='relicBuyMaterial'){
++    const item=relicSynthesis.MATERIALS.find(item=>item.id===input.id);
++    if(!item||workshop.inventory.items[item.id])gameFail('구매할 재료를 확인하세요.');
++    if(workshop.inventory.pieces<item.cost)gameFail('잔향 조각이 부족해요.');
++    workshop.inventory.items[item.id]=1;
++    workshop.inventory.pieces-=item.cost;
++    result={ok:true,message:item.name+' 구매 완료.'};
++  }else if(input.action==='relicBuyRecipe'){
++    if(!relicSynthesis.getShopRecipeScrolls(workshop).some(item=>item.recipeId===input.id))gameFail('구매할 공개 조합식서를 확인하세요.');
++    result=relicSynthesis.buyRecipeScroll(workshop,input.id);
++  }else if(input.action==='relicSellPaper'){
++    if(!relicSynthesis.PAPER_ITEMS.some(item=>item.id===input.id))gameFail('판매할 종이를 확인하세요.');
++    result=relicSynthesis.sellPaperItem(workshop.inventory,input.id,1);
++    if(result.ok)workshop.inventory=result.inventory;
++  }else{
++    if(!Array.isArray(input.ids)||input.ids.length<2||input.ids.length>5||input.ids.some(id=>{
++      if(typeof id!=='string'||!Object.hasOwn(workshop.inventory.items,id))return true;
++      const item=relicSynthesis.findItem(id);
++      return !['material','complete','paper'].includes(item?.kind);
++    }))gameFail('보유한 재료를 2개에서 5개까지 골라 주세요.');
++    result=relicSynthesis.attemptManualSynthesis(workshop,input.ids);
++  }
++  if(!result.ok&&result.status!=='failed_paper_created')gameFail(result.message);
++  gameSaveRelicState(state,actor,profile,workshop,result.message);
++}
++function gameAwardEncounterTools(state,battle){
++  const id=battle.encounter?.id;
++  if(!Object.hasOwn(encounterToolCatalog,id)||battle.result!=='승리'||battle.outcome?.cleared===false||
++    !(battle.units.enemy?.hp<=0||battle.outcome?.orb===storyOrbs[id]))return;
++  for(const unit of Object.values(battle.units)){
++    if(unit.enemy||unit.bot||unit.summon)continue;
++    const profile=state.profiles[unit.id]??={cards:[],deck:[]};
++    const acquired=[];
++    const main=gameAddEncounterTool(profile,id);
++    if(main)acquired.push(main);
++    const standalone=relicSynthesis.findItem(encounterStandaloneRelics[id]);
++    if(standalone){
++      const name=gameAddRelicTool(profile,standalone);
++      if(name)acquired.push(name);
++    }
++    if(!acquired.length)continue;
++    (battle.toolRewards??={})[unit.id]=acquired;
++    gameLog(battle,unit.name+' · 개념 도구 획득 · '+acquired.join(' / '));
++    if(battle.mode==='story'&&main){
++      const workshop=gameRelicState(state,unit.id,profile);
++      const unlocked=relicSynthesis.unlockRandomAdventureRecipe(workshop);
++      if(unlocked.ok){
++        gameSaveRelicState(state,unit.id,profile,workshop,unlocked.message);
++        gameLog(battle,unit.name+' · '+unlocked.message);
++      }
++    }
++  }
++}
++
++const relicRewindToolId=gameRelicToolId('erased-last-stop');
++function gameRememberRelicRound(battle){
++  if(!battle)return;
++  if(!gameActive(battle)||!Object.values(battle.units).some(unit=>!unit.enemy&&!unit.relicRewindSpent&&
++    unit.conceptTools?.some(tool=>tool.id===relicRewindToolId&&tool.usable))){
++    delete battle.relicRoundStart;
++    return;
++  }
++  if(battle.relicRoundStart?.round===battle.round||battle.roundDiscard||battle.postAttackMovement)return;
++  const {relicRoundStart,...round}=battle;
++  battle.relicRoundStart=structuredClone(round);
++}
++function gameRelicRoundRewind(state,battle,unit){
++  const opening=battle.relicRoundStart;
++  if(unit.relicRewindSpent||!opening||opening.round!==battle.round||!opening.units[unit.id])
++    gameFail('현재 전투에서 되감을 수 있는 라운드가 없어요.');
++  const restored=state.battle=structuredClone(opening);
++  restored.relicRoundStart=opening;
++  // Keep earlier rewinds spent and keep consumables that have left the character sheet out of battle.
++  for(const next of Object.values(restored.units)){
++    const previous=battle.units[next.id];
++    if(previous?.relicRewindSpent||next.id===unit.id)next.relicRewindSpent=true;
++    if(!previous?.consumedConceptTools?.length)continue;
++    next.consumedConceptTools=[...new Set([...(next.consumedConceptTools||[]),...previous.consumedConceptTools])];
++    next.conceptTools=next.conceptTools?.filter(tool=>!next.consumedConceptTools.includes(tool.id));
++    next.passives=next.passives?.filter(tool=>!next.consumedConceptTools.includes(tool.id));
++    gameRefreshHeldUnitStats(restored,next);
++  }
++  return restored;
++}
+diff --git a/worker/game.js b/worker/game.js
+index 05fe3e5..c13dbc3 100644
+--- a/worker/game.js
++++ b/worker/game.js
+@@ -5461,8 +5461,12 @@ function gameActivePowerAdjustments(b,ctx,clash){
+     (!rule.stage.startsWith('dicePower')||ctx.diceRolls.some(value=>value!==null));
+   const totals={};
+   const add=({stage,amount})=>{totals[stage]=(totals[stage]||0)+amount;};
+-  for(const rule of ctx.localPowerAdjustments||[])if(eligible(rule))add(rule);
+   const unit=ctx.actor;
++  const paperId=gameRelicToolId('someones-paper');
++  if(Object.values(b.units).some(ally=>ally!==unit&&ally.enemy===unit.enemy&&gameAlive(ally)&&
++    ally.passives?.some(tool=>tool.id===paperId))&&!unit.passives?.some(tool=>tool.id===paperId))
++    add({stage:'finalPowerPercent',amount:100});
++  for(const rule of ctx.localPowerAdjustments||[])if(eligible(rule))add(rule);
+   if(unit.powerAdjustments){
+     unit.powerAdjustments=unit.powerAdjustments.filter(rule=>{
+       if(rule.through!==null&&rule.through<b.round)return false;
+@@ -11953,6 +11957,7 @@ function gameBattleReport(battle){
+   return {
+     name:gameStoryStageName(battle)||battle.encounter?.name||'객차 전투',
+     result:battle.result,
++    toolRewards:battle.toolRewards,
+     recoveryFromRound:battle.recoveryFromRound??null,
+     recoveryPartial:!!battle.recoveryPartial,
+     units:Object.values(battle.units).map(unit=>({
+@@ -12505,6 +12510,7 @@ async function gameApi(db,room,actor,input,artQuery,account=null,collectionId=nu
+       (source.effects||[]).flatMap(effectStackNames))])];
+     if(!studio){
+       data.trainShop=gameTrainShopView(state,actor,manager,room.code);
++      if(data.trainShop.ready)data.relicWorkshop=gameRelicWorkshopView(state,actor);
+       const run=state.storyRun;
+       if(canManageStory||self.seat>0)data.trainStory=gameTrainStoryView(state,actor,canManageStory);
+       const index=run&&!run.finaleRules&&!state.storyOpening&&run.index>=7?run.index+storyStops.length-9:run?.index??0;
+@@ -12664,6 +12670,13 @@ async function gameApi(db,room,actor,input,artQuery,account=null,collectionId=nu
+         if(b)gameLog(b,rewardEntry);
+         break;
+       }
++      case 'relicBuyMaterial':
++      case 'relicBuyRecipe':
++      case 'relicSellPaper':
++      case 'relicSynthesize':
++        if(studio||!gameTrainReady(state)||!state.campaign.party.some(unit=>unit.id===actor))gameFail('열차로 돌아온 승객만 합성 공방을 이용할 수 있어요.');
++        gameRunRelicWorkshop(state,actor,profile,input);
++        break;
+       case 'trainReroll': {
+         if(studio||!gameTrainReady(state)||!state.campaign.party.some(unit=>unit.id===actor))gameFail('열차에 복귀한 승객만 자판기를 이용할 수 있어요.');
+         const group=input.group;
+@@ -13281,6 +13294,12 @@ async function gameApi(db,room,actor,input,artQuery,account=null,collectionId=nu
+         unit.conceptTools??=[...(profile.conceptTools||[])];
+         const tool=unit.conceptTools.find(item=>item.id===input.id);
+         if(!tool?.usable||!tool.effects.some(effect=>effect.when==='use'))gameFail('사용 가능한 도구를 확인하세요.');
++        if(tool.id===relicRewindToolId){
++          const restored=gameRelicRoundRewind(state,b,unit);
++          journeyBattleLogs.set(restored,journeyLogs);
++          gameLog(restored,unit.name+' · 지워진 마지막 정류장 · '+restored.round+'라운드 되감기');
++          break;
++        }
+         const target=input.target==null?unit:b.units[input.target];
+         if(input.target!=null&&!Object.hasOwn(b.units,input.target)||!gameAlive(target))gameFail('도구를 사용할 대상을 확인하세요.');
+         gameLog(b,unit.name+' · 개념 도구 사용 · '+tool.name);
+@@ -13895,6 +13914,7 @@ async function gameApi(db,room,actor,input,artQuery,account=null,collectionId=nu
+       if(musicAwards.length)b.musicCompletionId=gameId();
+     }
+   }
++  if(b?.phase==='finished'&&b.result!==previousResult)gameAwardEncounterTools(state,b);
+   gameClearFinishedKeywords(state.battle);
+   if(b?.mode==='story'&&b.phase==='finished'&&b.storyIndex===state.storyRun?.index&&
+     ((b.result==='승리'&&b.outcome?.cleared!==false)||gameIsSurvival(b)||gameIsPaper(b))){
+@@ -13970,6 +13990,7 @@ async function gameApi(db,room,actor,input,artQuery,account=null,collectionId=nu
+       saved.conceptTools=saved.conceptTools.filter(tool=>!unit.consumedConceptTools.includes(tool.id));
+   }
+   if(gameTrainReady(state))state.trainStock=gameTrainStock(state,room.code);
++  gameRememberRelicRound(state.battle);
+   state.lastSavedAt=new Date().toISOString();
+   const roomState=await gameWriteRoomState(state,room.code,bucket);
+   if(!roomState)return error('방 기록을 저장할 저장소에 연결할 수 없어요. 잠시 후 다시 시도해 주세요.',503);

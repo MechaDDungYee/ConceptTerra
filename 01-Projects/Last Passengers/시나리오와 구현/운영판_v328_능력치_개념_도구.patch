@@ -1,0 +1,344 @@
+diff --git a/public/game.js b/public/game.js
+index e5ce4d5..66719d2 100644
+--- a/public/game.js
++++ b/public/game.js
+@@ -1300,13 +1300,19 @@ function conceptToolInventory(tools,{mode,manage,onFailure}){
+     const item=catalog.find(item=>item.keyword&&tool.id==='shop-tool-'+item.id);
+     if(item&&!traits.keywords.includes(item.keyword))traits.keywords.push(item.keyword);
+     traits.keywords.sort((a,b)=>a.localeCompare(b,'ko'));
+-    return {tool,traits,item};
++    const stats=[...new Set((tool.effects||[]).filter(effect=>effect.kind==='modifyUnitStat'&&powerAbilityStats.includes(effect.unitStat))
++      .map(effect=>effect.unitStat))];
++    return {tool,traits,item,stats};
+   });
+   const keywords=[...new Set(inventory.flatMap(({traits})=>traits.keywords))].sort((a,b)=>a.localeCompare(b,'ko'));
+   const type=select(undefined,[['','모든 도구'],...Object.entries(toolInventoryModes)],preferences.mode);
+   const keyword=select(undefined,[['','모든 키워드'],...keywords.map(name=>[name,name])],
+     keywords.includes(preferences.keyword)?preferences.keyword:'');
++  const statNamesInInventory=powerAbilityStats.filter(stat=>inventory.some(entry=>entry.stats.includes(stat)));
++  const statSelector=select(undefined,[['','모든 능력치'],...statNamesInInventory.map(stat=>[stat,powerCoefficientStats[stat]])],
++    statNamesInInventory.includes(preferences.stat)?preferences.stat:'');
+   const filters=group(field('발동 방식',type),field('키워드',keyword));
++  if(statNamesInInventory.length)filters.append(field('변경 능력치',statSelector));
+   filters.classList.add('concept-inventory-filters');
+   const root=el('div',undefined,{class:'concept-inventory stack'});
+   const list=el('div',undefined,{class:'concept-inventory-items stack'});
+@@ -1315,7 +1321,7 @@ function conceptToolInventory(tools,{mode,manage,onFailure}){
+   const battle=state.battle, self=battle?.units.find(unit=>unit.id===state.me);
+   const activeTools=new Set((self?.conceptTools||[]).filter(tool=>conceptToolInventoryTraits(tool).usable).map(tool=>tool.id));
+   const canUse=battle?.phase==='planning'&&self?.hp>0&&!self.blockedRounds&&!battle.discardPhase&&!battle.postAttackMovement;
+-  const renderEntry=({tool,traits,item})=>{
++  const renderEntry=({tool,traits,item,stats})=>{
+     const labels=el('div',undefined,{class:'row concept-inventory-labels'});
+     const status=traits.consumable?'소모품':tool.enabled?'장착 중':'미장착';
+     if(item)labels.append(el('span',item.grade,{class:'tag'}));
+@@ -1323,6 +1329,7 @@ function conceptToolInventory(tools,{mode,manage,onFailure}){
+       if(id!=='consumable'&&traits[id])labels.append(el('span',label,{class:'tag'}));
+     }
+     if(traits.keywords.length)labels.append(el('small','키워드 · '+traits.keywords.join(' · ')));
++    if(stats.length)labels.append(el('small','능력치 · '+stats.map(stat=>powerCoefficientStats[stat]).join(' · ')));
+     const effects=authoredEffects(tool);
+     if(tool.forceLimit){
+       effects.push(note('이 도구의 강타 획득 한도 · 전투당 '+tool.forceLimit+'중첩'+
+@@ -1352,19 +1359,20 @@ function conceptToolInventory(tools,{mode,manage,onFailure}){
+   const refresh=()=>{
+     preferences.mode=type.value;
+     preferences.keyword=keyword.value;
+-    const matching=inventory.filter(({traits})=>(!type.value||traits[type.value])&&
+-      (!keyword.value||traits.keywords.includes(keyword.value)));
++    preferences.stat=statSelector.value;
++    const matching=inventory.filter(({traits,stats})=>(!type.value||traits[type.value])&&
++      (!keyword.value||traits.keywords.includes(keyword.value))&&(!statSelector.value||stats.includes(statSelector.value)));
+     list.replaceChildren(...matching.map(renderEntry));
+     if(!matching.length)list.append(note(inventory.length?'선택한 필터에 맞는 도구가 없어요.':'보유한 개념 도구가 없어요.'));
+     count.textContent=matching.length+' / '+inventory.length+'개 표시';
+     const belongings=inspecting?[]:state.storyInventory||[];
+-    if(!type.value&&!keyword.value&&belongings.length){
++    if(!type.value&&!keyword.value&&!statSelector.value&&belongings.length){
+       const section=el('section',undefined,{class:'concept-inventory-belongings'});
+       section.append(el('h4','스토리 소지품'),...belongings.map(({name,quantity})=>note(name+' ×'+quantity)));
+       list.append(section);
+     }
+   };
+-  type.onchange=keyword.onchange=refresh;
++  type.onchange=keyword.onchange=statSelector.onchange=refresh;
+   refresh();
+   return root;
+ }
+@@ -4817,7 +4825,7 @@ function saveSlotsPanel(){
+     fileDropField(button('JSON 불러오기',()=>inputFile.click()),inputFile),inputFile);
+   return panel;
+ }
+-let keywordShopFilter='';
++const trainShopFilters={keyword:'',stat:''};
+ function trainVendingMachine(){
+   const shop=state.trainShop;
+   if(state.battle&&state.battle.phase!=='finished'||!shop||!shop.ready&&!shop.requests.length)return null;
+@@ -4857,6 +4865,7 @@ function trainVendingMachine(){
+       if(item.keyword||item.type==='개념 도구'){
+         const labels=el('div',undefined,{class:'row concept-inventory-labels'});
+         if(item.keyword)labels.append(el('span',item.keyword,{class:'tag'}));
++        if(item.stat)labels.append(el('span',powerCoefficientStats[item.stat],{class:'tag'}));
+         const ticket=conceptToolTicket(item.name,item.grade||item.type,labels,[el('p',item.description)]);
+         const footer=ticket.querySelector('.forge-ticket-footer');
+         if(crafting)footer.before(materials);
+@@ -4870,18 +4879,21 @@ function trainVendingMachine(){
+       return row;
+     };
+     const general=el('div',undefined,{class:'train-general-items'});
+-    general.append(...shop.items.filter(item=>!item.keyword).map(renderItem));
++    general.append(...shop.items.filter(item=>!item.keyword&&!item.stat).map(renderItem));
+     box.append(reroll('general','일반 상품 새로고침'),general);
+-    const workshop=el('section',undefined,{class:'train-keyword-workshop stack'});
+-    const goods=shop.items.filter(item=>item.keyword);
+-    if(goods.length){
+-      const names=[...new Set(goods.map(item=>item.keyword))];
+-      if(!names.includes(keywordShopFilter))keywordShopFilter=names[0];
+-      const keywordPicker=select(undefined,names.map(keyword=>[keyword,keyword]),keywordShopFilter);
++    for(const [group,title,label] of [
++      ['keyword','키워드 도구 공방','주 키워드'],['stat','능력치 도구 공방','주 능력치']
++    ]){
++      const goods=shop.items.filter(item=>item[group]);
++      if(!goods.length)continue;
++      const workshop=el('section',undefined,{class:'train-keyword-workshop stack'});
++      const groups=[...new Set(goods.map(item=>item[group]))];
++      if(!groups.includes(trainShopFilters[group]))trainShopFilters[group]=groups[0];
++      const picker=select(undefined,groups.map(value=>[value,group==='stat'?powerCoefficientStats[value]:value]),trainShopFilters[group]);
+       const items=el('div',undefined,{class:'train-keyword-items'});
+-      const fill=()=>{items.replaceChildren(...goods.filter(item=>item.keyword===keywordPicker.value).map(renderItem));};
+-      keywordPicker.onchange=()=>{keywordShopFilter=keywordPicker.value;fill();};
+-      workshop.append(el('h3','개념 도구 공방'),reroll('keyword','키워드 상품 새로고침'),field('주 키워드',keywordPicker),items);
++      const fill=()=>items.replaceChildren(...goods.filter(item=>item[group]===picker.value).map(renderItem));
++      picker.onchange=()=>{trainShopFilters[group]=picker.value;fill();};
++      workshop.append(el('h3',title),reroll(group,label+' 상품 새로고침'),field(label,picker),items);
+       fill();
+       box.append(workshop);
+     }
+diff --git a/scripts/build.mjs b/scripts/build.mjs
+index 7b205df..bbb8d31 100644
+--- a/scripts/build.mjs
++++ b/scripts/build.mjs
+@@ -37,7 +37,7 @@ execFileSync(process.execPath,['--check','public/tutorial.js'],{stdio:'inherit'}
+ assets['/tutorial.js']={type:'text/javascript; charset=utf-8',body:await readFile('public/tutorial.js','utf8')};
+ execFileSync(process.execPath,['--check','public/authoring-json.js'],{stdio:'inherit'});
+ assets['/authoring-json.js']={type:'text/javascript; charset=utf-8',body:await readFile('public/authoring-json.js','utf8')};
+-const game = (await Promise.all(['enemy-intel.js','boss-card-blocks.js','train-keyword-tools.js','game.js'].map(name=>
++const game = (await Promise.all(['enemy-intel.js','boss-card-blocks.js','train-keyword-tools.js','train-stat-tools.js','game.js'].map(name=>
+   readFile('worker/'+name,'utf8')))).map(source=>source.replace(/^import .*;\r?\n/gm,'')).join('\n');
+ const story = (await readFile('worker/last-passenger-script.md','utf8')).replace(/\r\n/g,'\n');
+ const storySections=story.split(/(?=^#{1,4} )/m).filter(part=>part.trim()).map(part=>{
+diff --git a/scripts/game.test.mjs b/scripts/game.test.mjs
+index 9d68f2b..1ddecbd 100644
+--- a/scripts/game.test.mjs
++++ b/scripts/game.test.mjs
+@@ -9408,3 +9408,69 @@ test('an existing 강타 tool clips an oversized grant to the remaining battle b
+   await f.act('round');
+   assert.ok(!livingForm(f).stacks.강타);
+ });
++
++test('ability tool stock upgrades existing rooms and rerolls independently of the other shelves',async()=>{
++  const f=await fixture();
++  await f.act('start',{solo:true,bots:0,encounter:'stop01'});
++  configureBattle(f,(b,self)=>{self.pos=21;self.hand=['strike'];b.units.enemy.hp=1;});
++  await f.act('plan',{card:'strike',targets:['enemy'],pos:21});
++  await f.act('round');
++  await f.act('reset');
++  const code=f.host.body.code;
++  const saved=JSON.parse(f.DB.prepare('SELECT state FROM game_states WHERE room_code = ?').bind(code).first().state);
++  const {general,keyword}=saved.trainStock;
++  delete saved.trainStock.stat;
++  saved.trainWallets[f.state.me].balance=180;
++  f.DB.prepare('UPDATE game_states SET state = ? WHERE room_code = ?').bind(JSON.stringify(saved),code).run();
++  const before=(await f.send(f.endpoint,undefined,f.host.cookie)).body;
++  const projected=before.trainShop.items.filter(item=>item.stat);
++  assert.equal(projected.length,24);
++  assert.deepEqual(before.trainShop.items.filter(item=>!item.keyword&&!item.stat).map(item=>item.id),general);
++  assert.deepEqual(before.trainShop.items.filter(item=>item.keyword).map(item=>item.id),keyword);
++  await f.act('trainReroll',{group:'stat'});
++  assert.equal(f.state.trainShop.balance,172);
++  assert.deepEqual(f.state.trainShop.items.filter(item=>!item.keyword&&!item.stat).map(item=>item.id),general);
++  assert.deepEqual(f.state.trainShop.items.filter(item=>item.keyword).map(item=>item.id),keyword);
++  const stock=f.state.trainShop.items.filter(item=>item.stat);
++  for(const stat of ['strength','agility','constitution','intelligence','perception','will']){
++    const goods=stock.filter(item=>item.stat===stat);
++    assert.equal(goods.length,4);
++    const recipe=goods.find(item=>item.recipe);
++    assert.equal(recipe.recipe.length,2);
++    assert.notEqual(recipe.id,projected.find(item=>item.stat===stat&&item.recipe).id);
++    assert.ok(recipe.recipe.every(material=>goods.some(item=>item.id===material.id&&!item.recipe)));
++  }
++  const crafted=stock.find(item=>item.stat==='strength'&&item.recipe);
++  for(const {id} of crafted.recipe)await f.act('trainPurchase',{item:id});
++  await f.act('trainCraft',{item:crafted.id});
++  assert.deepEqual(f.state.profile.conceptTools.map(tool=>tool.id),['shop-tool-'+crafted.id]);
++  const tool=f.state.profile.conceptTools[0];
++  assert.equal(tool.enabled,false);
++  const bonus=tool.effects.find(effect=>effect.unitStat==='strength').amount;
++  assert.ok(bonus===5||bonus===7);
++  await f.act('conceptToolToggle',{id:tool.id});
++  await f.act('start',{solo:true,bots:0,mode:'custom'});
++  assert.equal(livingForm(f).stats[0],50+bonus);
++  assert.equal(f.state.profile.stats[0],50);
++  await f.act('reset');
++  await f.act('conceptToolToggle',{id:tool.id});
++  await f.act('start',{solo:true,bots:0,mode:'custom'});
++  assert.equal(livingForm(f).stats?.[0]??50,50);
++});
++
++test('equipped stat tools apply a specialization trade-off without changing the sheet',async()=>{
++  const f=await fixture();
++  await f.act('start',{solo:true,bots:0});
++  const all=f.state.rewardOptions.items.filter(item=>item.id.startsWith('stat-'));
++  assert.equal(all.length,36);
++  await f.act('grantReward',{target:f.state.me,kind:'item',item:'stat-perception-6',quantity:1});
++  await f.act('conceptToolToggle',{id:'shop-tool-stat-perception-6'});
++  await f.act('reset');
++  await f.act('start',{solo:true,bots:0,mode:'custom'});
++  const self=livingForm(f);
++  assert.equal(self.stats[4],57);
++  assert.equal(self.stats[5],48);
++  assert.equal(self.combat.critDamageBonus,3);
++  assert.equal(self.combat.mindGuard,-1);
++  assert.deepEqual(f.state.profile.stats,[50,50,50,50,50,50]);
++});
+diff --git a/worker/game.js b/worker/game.js
+index c6af569..65fb2ad 100644
+--- a/worker/game.js
++++ b/worker/game.js
+@@ -2380,6 +2380,7 @@ const trainShopCards=[
+ ];
+ const trainShop={
+   ...gameTrainKeywordCatalogue(),
++  ...gameTrainStatToolCatalogue(),
+   lantern:{name:trainShopCards[0].name,type:'개념구 카드',cost:35,card:trainShopCards[0].id,description:trainShopCards[0].notes},
+   calendar:{name:trainShopCards[1].name,type:'개념구 카드',cost:40,card:trainShopCards[1].id,description:trainShopCards[1].notes},
+   permit:{name:'덱 수정권',type:'소모품',cost:15,description:'전투 밖에서 GM 승인으로 덱 구성을 1회 변경합니다.'},
+@@ -2396,20 +2397,24 @@ function gameTrainReady(state){
+   return !gameActive(state.battle)&&!!state.campaign?.checkpoints.length&&
+     !gameIsPaper(state.battle);
+ }
+-const trainRerollCosts={general:5,keyword:8};
+-const trainGeneralGoods=Object.keys(trainShop).filter(id=>!trainShop[id].keyword&&id!=='permit');
+-const trainKeywordGoods=new Map();
++const trainRerollCosts={general:5,keyword:8,stat:8};
++const gameTrainItemGroup=item=>item.keyword?'keyword':item.stat?'stat':'general';
++const trainGeneralGoods=Object.keys(trainShop).filter(id=>gameTrainItemGroup(trainShop[id])==='general'&&id!=='permit');
++const trainWorkshopGoods={keyword:new Map(),stat:new Map()};
+ for(const [id,item] of Object.entries(trainShop)){
+-  if(!item.keyword)continue;
+-  if(!trainKeywordGoods.has(item.keyword))trainKeywordGoods.set(item.keyword,[]);
+-  trainKeywordGoods.get(item.keyword).push(id);
++  const group=gameTrainItemGroup(item);
++  const families=trainWorkshopGoods[group];
++  if(!families)continue;
++  const family=item[group];
++  if(!families.has(family))families.set(family,[]);
++  families.get(family).push(id);
+ }
+ function gameRollTrainStock(group,previous=[],random=Math.random){
+   if(group==='general'){
+     const omitted=gameShuffle(trainGeneralGoods.filter(id=>!previous.length||previous.includes(id)),random)[0];
+     return ['permit',...gameShuffle(trainGeneralGoods.filter(id=>id!==omitted),random)];
+   }
+-  return [...trainKeywordGoods.values()].flatMap(ids=>{
++  return [...trainWorkshopGoods[group].values()].flatMap(ids=>{
+     const recipeId=gameShuffle(ids.filter(id=>trainShop[id].recipe&&!previous.includes(id)),random)[0];
+     const materials=trainShop[recipeId].recipe.filter(id=>!trainShop[id].recipe);
+     const extras=gameShuffle(ids.filter(id=>!trainShop[id].recipe&&!materials.includes(id)),random);
+@@ -2417,15 +2422,17 @@ function gameRollTrainStock(group,previous=[],random=Math.random){
+   });
+ }
+ function gameTrainStock(state,roomCode){
+-  if(state.trainStock)return state.trainStock;
+-  // Existing rooms need a stable first stock before their next write.
++  const previous=state.trainStock;
++  if(previous?.stat)return previous;
++  // Seed the new shelf for old rooms while keeping their existing stock.
+   let seed=1;
+   for(const character of roomCode)seed=(Math.imul(31,seed)+character.charCodeAt(0))>>>0;
+   const random=()=>{
+     seed=(Math.imul(seed,1664525)+1013904223)>>>0;
+     return seed/4294967296;
+   };
+-  return {general:gameRollTrainStock('general',[],random),keyword:gameRollTrainStock('keyword',[],random)};
++  return {...(previous||{general:gameRollTrainStock('general',[],random),keyword:gameRollTrainStock('keyword',[],random)}),
++    stat:gameRollTrainStock('stat',[],random)};
+ }
+ const gameShopToolId=id=>'shop-tool-'+id;
+ const gameForceTools=Object.entries(trainShop).filter(([,item])=>item.forceLimit).map(([id,item])=>
+@@ -2448,7 +2455,7 @@ function gameTrainShopView(state,actor,manager,roomCode){
+   const expenses=state.trainWallets?.[actor];
+   const requests=Object.values(state.trainDeckRequests||{});
+   const stock=gameTrainStock(state,roomCode);
+-  const items=[...stock.general,...stock.keyword].filter(id=>Object.hasOwn(trainShop,id));
++  const items=[...stock.general,...stock.keyword,...stock.stat].filter(id=>Object.hasOwn(trainShop,id));
+   return {ready:gameTrainReady(state)&&party.some(unit=>unit.id===actor),balance:expenses?.balance||0,permits:expenses?.permits||0,
+     rerollCosts:trainRerollCosts,locked:party.some(unit=>unit.id===actor),items:items.map(id=>{
+       const {effect,effects,recipe,...item}=trainShop[id];
+@@ -12660,7 +12667,7 @@ async function gameApi(db,room,actor,input,artQuery,account=null,collectionId=nu
+         const wallet=gameTrainWallet(state,actor);
+         const cost=trainRerollCosts[group];
+         if(wallet.balance<cost)gameFail('잔향 조각이 부족해요.');
+-        const stock=state.trainStock??=gameTrainStock(state,room.code);
++        const stock=state.trainStock=gameTrainStock(state,room.code);
+         stock[group]=gameRollTrainStock(group,stock[group]);
+         wallet.balance-=cost;
+         break;
+@@ -12672,7 +12679,7 @@ async function gameApi(db,room,actor,input,artQuery,account=null,collectionId=nu
+         const crafting=input.action==='trainCraft';
+         if(!item||crafting!==!!item.recipe)gameFail(crafting?'조합할 도구를 선택하세요.':'구매할 상품을 선택하세요.');
+         const stock=gameTrainStock(state,room.code);
+-        if(!stock[item.keyword?'keyword':'general'].includes(input.item))gameFail('공유 상품 목록이 바뀌었어요. 현재 목록에서 선택하세요.');
++        if(!stock[gameTrainItemGroup(item)].includes(input.item))gameFail('공유 상품 목록이 바뀌었어요. 현재 목록에서 선택하세요.');
+         const wallet=gameTrainWallet(state,actor);
+         if(wallet.balance<item.cost)gameFail('잔향 조각이 부족해요.');
+         if(crafting){
+@@ -13958,7 +13965,7 @@ async function gameApi(db,room,actor,input,artQuery,account=null,collectionId=nu
+     if(unit.consumedConceptTools?.length&&saved?.conceptTools)
+       saved.conceptTools=saved.conceptTools.filter(tool=>!unit.consumedConceptTools.includes(tool.id));
+   }
+-  if(gameTrainReady(state))state.trainStock??=gameTrainStock(state,room.code);
++  if(gameTrainReady(state))state.trainStock=gameTrainStock(state,room.code);
+   state.lastSavedAt=new Date().toISOString();
+   const roomState=await gameWriteRoomState(state,room.code,bucket);
+   if(!roomState)return error('방 기록을 저장할 저장소에 연결할 수 없어요. 잠시 후 다시 시도해 주세요.',503);
+diff --git a/worker/train-stat-tools.js b/worker/train-stat-tools.js
+new file mode 100644
+index 0000000..7bf2f98
+--- /dev/null
++++ b/worker/train-stat-tools.js
+@@ -0,0 +1,34 @@
++const trainStatToolFamilies=[
++  ['strength','constitution','agility',['객차의 쇠못','편수 운반띠','철근 당김쇠','침목 누름틀','짐꾼의 등받이','마지막 객차의 지렛대']],
++  ['agility','perception','constitution',['가벼운 구둣굽','발맞춤 박자기','급회전 연결핀','무정차 발판','첫발 검표기','먼저 도착한 신발']],
++  ['constitution','will','agility',['두 겹 견장','호흡 보온포','무거운 방풍 흉갑','차륜 완충대','새벽의 생존담요','충격을 받아내는 문']],
++  ['intelligence','perception','strength',['접철 계산자','차장용 색인','벗겨낸 회로판','누락 시간을 세는 계산기','이중 배선 수첩','빈 서가의 해답기']],
++  ['perception','intelligence','will',['유리 관측구','안개 결상경','잠 못 드는 렌즈','흔들림 없는 초점판','잔향 판독기','눈을 감지 않는 검표경']],
++  ['will','constitution','perception',['구겨지지 않는 표','뒤집어 쓴 약속','흔들리는 귀마개','귀환의 이름표','마지막 편지 봉인구','끝까지 남은 승차권']]
++];
++const trainStatToolGrades=['일반','고급','고급','희귀','특급','전설'];
++const trainStatToolCosts=[14,21,25,8,10,12];
++const trainStatToolRecipes=[null,null,null,[1,2],[1,3],[2,3]];
++function gameTrainStatToolCatalogue(){
++  return Object.fromEntries(trainStatToolFamilies.flatMap(([primary,partner,costStat,names])=>{
++    const bonuses=[
++      [[primary,2]],
++      [[primary,3],[partner,1]],
++      [[primary,4],[costStat,-2]],
++      [[primary,5]],
++      [[primary,5],[partner,2]],
++      [[primary,7],[costStat,-2]]
++    ];
++    const prefix='stat-'+primary+'-';
++    return names.map((name,index)=>{
++      const effects=bonuses[index].map(([unitStat,amount])=>({
++        when:'held',kind:'modifyUnitStat',amount,to:'self',unitStat,unitStatLayer:'bonus',unitStatMode:'add'
++      }));
++      const description='전투 중 장착하면 '+bonuses[index].map(([stat,amount])=>
++        powerCoefficientStats[stat]+' '+(amount>0?'+':'')+amount).join(', ')+'.';
++      const recipe=trainStatToolRecipes[index];
++      return [prefix+(index+1),{name,description,stat:primary,type:'개념 도구',grade:trainStatToolGrades[index],
++        cost:trainStatToolCosts[index],effects,...(recipe?{recipe:recipe.map(number=>prefix+number)}:{})}];
++    });
++  }));
++}

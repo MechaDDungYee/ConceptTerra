@@ -11,25 +11,32 @@ const S = require('./concept-relic-synthesis.js');
 
 const cloneCatalog = () => S.CATALOG.map(item => JSON.parse(JSON.stringify(item)));
 
-test('카탈로그 무결성: 정본 등급 3단계 · 재료 29종 · 완성 9종 · 단독 10종 = 48종', () => {
+test('카탈로그 무결성: 정본 등급 3단계 · 재료 29 · 1차 완성 9 · 2중 2 · 비밀 1 · 종이 3 · 단독 10 = 54종', () => {
   assert.deepEqual([...S.CONCEPT_GRADES], ['소문', '괴담', '전설']);
   assert.equal(S.MATERIALS.length, 29);
   assert.equal(S.COMPLETED_TOOLS.length, 9);
+  assert.equal(S.TIER2_TOOLS.length, 2);
+  assert.equal(S.HIDDEN_TOOLS.length, 1);
+  assert.equal(S.PAPER_ITEMS.length, 3);
   assert.equal(S.STANDALONE_TOOLS.length, 10);
-  assert.equal(S.CATALOG.length, 48);
+  assert.equal(S.CATALOG.length, 54);
 
   const report = S.validateCatalog();
   assert.equal(report.ok, true, report.errors.join('\n'));
   assert.deepEqual(report.errors, []);
   assert.deepEqual(report.stats, {
-    total: 48,
+    total: 54,
     materials: 29,
     completed: 9,
+    tier2: 2,
+    hidden: 1,
+    papers: 3,
     standalone: 10,
     grades: ['소문', '괴담', '전설'],
     materialGrades: { '소문': 23, '괴담': 6 },
     completedGrades: { '괴담': 6, '전설': 3 },
-    standaloneGrades: { '소문': 3, '괴담': 4, '전설': 3 }
+    standaloneGrades: { '소문': 3, '괴담': 4, '전설': 3 },
+    paperGrades: { '소문': 1, '괴담': 1, '전설': 1 }
   });
 
   // 재료 29종 이름(기존 25종 + 익사자들의 푸른 창 재료 4종).
@@ -141,11 +148,97 @@ test('카탈로그 무결성: 정본 등급 3단계 · 재료 29종 · 완성 9�
     for (const effect of t.effects) assert.ok(['고유 지속', '사용', '위기 발동'].includes(effect.type), t.name);
   }
 
-  // 전투 훅 요약: 재료 29 + 완성(핵심 18 + 재료 계승 29) + 단독 11 = 87개, 모든 트리거에 한국어 시점 설명이 있다.
+  // 실패 부산물 종이 3종: 소문 종이 조각(4조각) · 괴담 낡은 종이(8조각) · 전설 종이(14조각), 상점 판매 전용.
+  assert.deepEqual(S.PAPER_ITEMS.map(p => [p.id, p.name, p.grade, p.sellPrice, p.kind]), [
+    ['paper-scrap', '종이 조각', '소문', 4, 'paper'],
+    ['worn-paper', '낡은 종이', '괴담', 8, 'paper'],
+    ['blank-paper', '종이', '전설', 14, 'paper']
+  ]);
+  for (const p of S.PAPER_ITEMS) {
+    assert.equal(p.cost, 0, p.name);
+    assert.equal(p.recipe, null, p.name);
+    assert.equal(p.target, null, p.name);
+    assert.ok(p.description.length > 0, p.name);
+  }
+  assert.deepEqual(S.FAILURE_PAPER_BY_GRADE, { '소문': 'paper-scrap', '괴담': 'worn-paper', '전설': 'blank-paper' });
+
+  // 비밀 조합 도구 1종: 누군가의 종이 · 전설 · isHidden · secret · tier hidden · 종이 5장 · 최종 위력 +100%.
+  const hidden = S.HIDDEN_TOOLS[0];
+  assert.equal(S.HIDDEN_TOOLS.length, 1);
+  assert.equal(hidden.id, 'someones-paper');
+  assert.equal(hidden.name, '누군가의 종이');
+  assert.equal(hidden.kind, 'hidden');
+  assert.equal(hidden.tier, 'hidden');
+  assert.equal(hidden.isHidden, true);
+  assert.equal(hidden.secret, true);
+  assert.equal(hidden.grade, '전설');
+  assert.equal(hidden.cost, 0);
+  assert.deepEqual(hidden.recipe, ['blank-paper', 'blank-paper', 'blank-paper', 'blank-paper', 'blank-paper']);
+  assert.deepEqual(S.SOMEONES_PAPER_RECIPE, hidden.recipe);
+  assert.equal(hidden.effects.length, 1);
+  assert.equal(hidden.effects[0].text, '아군 모든 최종 위력 +100%.');
+  assert.equal(hidden.effects[0].params.finalPowerBonusPercent, 100);
+  assert.equal(S.SOMEONES_PAPER_FINAL_POWER_BONUS_PERCENT, 100);
+  assert.equal(S.findItem('누군가의 종이').id, 'someones-paper');
+
+  // 2중 조합(2차 합성) 도구 2종: tier 2 · 전설 · 14조각 · 3재료 · 재료 계승·강화 3/3.
+  assert.deepEqual(S.TIER2_TOOLS.map(t => [t.id, t.name, t.grade, t.cost, t.tier, t.kind]), [
+    ['endless-voyage-legend', '끝나지 않는 항해의 전설', '전설', 14, 2, 'complete'],
+    ['nameless-hero-record', '이름 없는 영웅의 기록', '전설', 14, 2, 'complete']
+  ]);
+  const endless = S.TIER2_TOOLS[0];
+  assert.deepEqual(endless.recipe, ['drowned-blue-spear', 'empty-coffin-bell', 'rewound-thread-spool']);
+  assert.deepEqual(endless.inheritedEffects.map(e => [e.materialId, e.mode]), [
+    ['drowned-blue-spear', 'inherited'], ['empty-coffin-bell', 'upgraded'], ['rewound-thread-spool', 'upgraded']
+  ]);
+  assert.deepEqual(endless.effects.filter(e => e.type !== '재료 계승').map(e => [e.type, e.name]), [
+    ['고유 지속', '끝나지 않는 항해'], ['주기 발동', '〈끝나지 않는 조공〉']
+  ]);
+  assert.ok(endless.effects[0].text.includes('적 전체 속도 -2 (1턴)'));
+  assert.ok(endless.effects[1].text.includes('30%'));
+  assert.ok(endless.effects[1].text.includes('상한 30'));
+
+  const record = S.TIER2_TOOLS[1];
+  assert.deepEqual(record.recipe, ['best-hero-figure', 'nameless-registry', 'dec31-calendar-page']);
+  assert.deepEqual(record.inheritedEffects.map(e => [e.materialId, e.mode]), [
+    ['best-hero-figure', 'inherited'], ['nameless-registry', 'upgraded'], ['dec31-calendar-page', 'upgraded']
+  ]);
+  assert.deepEqual(record.effects.filter(e => e.type !== '재료 계승').map(e => [e.type, e.name]), [
+    ['고유 지속', '기억의 투지']
+  ]);
+  assert.ok(record.effects[0].text.includes('`기억의 투지` +1(최대 5)'));
+  assert.ok(record.effects[0].text.includes('추가 행동 1회'));
+  assert.ok(record.effects[0].text.includes('보호막 16'));
+  assert.ok(record.effects[0].text.includes('〈영원의 합체 일격〉'));
+  const upgradedRegistry = record.inheritedEffects.find(e => e.materialId === 'nameless-registry');
+  assert.ok(upgradedRegistry.summary.includes('+15%') && upgradedRegistry.summary.includes('-10%'));
+  const upgradedCalendar = record.inheritedEffects.find(e => e.materialId === 'dec31-calendar-page');
+  assert.ok(upgradedCalendar.summary.includes('2라운드마다'));
+
+  // 비밀 조합식은 어떤 공개 목록에도 없다: getVisibleRecipes() 11종(9 + 2중 2), 비밀 ID·이름 없음.
+  const visible = S.getVisibleRecipes();
+  assert.equal(visible.length, 11);
+  const visibleJson = JSON.stringify(visible);
+  assert.equal(visibleJson.includes('someones-paper'), false);
+  assert.equal(visibleJson.includes('누군가의 종이'), false);
+  assert.equal(S.VISIBLE_RECIPE_TOOLS.length, 11);
+  assert.equal(S.VISIBLE_RECIPE_TOOLS.some(t => t.id === 'someones-paper'), false);
+  const emptyState = S.createWorkshopState({ pieces: 999, items: {} });
+  const scrolls = S.getShopRecipeScrolls(emptyState);
+  assert.equal(scrolls.length, 11);
+  assert.equal(scrolls.some(s => s.recipeId === 'someones-paper'), false);
+  assert.equal(JSON.stringify(scrolls).includes('누군가의 종이'), false);
+  const emptyBookJson = JSON.stringify(S.getVisibleRecipeBook(emptyState));
+  assert.equal(emptyBookJson.includes('someones-paper'), false);
+  assert.equal(emptyBookJson.includes('누군가의 종이'), false);
+  assert.equal(emptyBookJson.includes('hidden'), false);
+
+  // 전투 훅 요약: 재료 29 + 1차 완성(핵심 18 + 재료 계승 29) + 2중(핵심 3 + 재료 계승 6) + 비밀 1 + 단독 11 = 97개.
   const hooks = S.listCombatHooks();
-  assert.equal(hooks.length, 29 + 18 + 29 + 11);
+  assert.equal(hooks.length, 29 + 18 + 29 + 3 + 6 + 1 + 11);
   assert.equal(hooks.filter(h => h.kind === 'standalone').length, 11);
-  assert.equal(hooks.filter(h => h.effectType === '재료 계승').length, 29);
+  assert.equal(hooks.filter(h => h.effectType === '재료 계승').length, 29 + 6);
+  assert.equal(hooks.filter(h => h.kind === 'hidden').length, 1);
   for (const hook of hooks) {
     for (const trigger of hook.triggers) assert.ok(S.TRIGGER_LABELS[trigger], `${hook.toolName}: ${trigger}`);
   }
@@ -1720,3 +1813,754 @@ test('익사자들의 푸른 창: 가라앉지 않는 자 — 전투당 1회 심
   assert.equal(S.resolveDrownedSpearUndrowned(off, { lethal: true, enemyAfflicted: true, round: 1 }).reason, 'not_equipped');
   assert.equal(S.resolveDrownedSpearAttack(off, { id: 'x', hp: 10, maxHp: 10 }, { baseDamage: 5 }).reason, 'not_equipped');
 });
+
+/* ------------------------------------------------------------------ *
+ *  별도 조합창 · 실패 부산물 종이 · 상점 판매 · 조합식 해금 · 2중 조합 · 비밀 조합식
+ * ------------------------------------------------------------------ */
+
+test('별도 조합창: 일반 1차 조합식을 직접 넣은 재료로 성공 · 순서 무관 · discoveredRecipes 자동 등록', () => {
+  const state = S.createWorkshopState({
+    pieces: 12,
+    items: { 'red-paper': 1, 'motorcycle-helmet': 1, 'sentai-video': 1, 'star-badge': 1 }
+  });
+  assert.ok(state.discoveredRecipes instanceof Set);
+  assert.ok(state.discoveredHiddenRecipes instanceof Set);
+  assert.deepEqual(state.synthesisLog, []);
+  assert.equal(S.getShopRecipeScrolls(state).length, 11);
+
+  const result = S.attemptManualSynthesis(state, ['star-badge', 'red-paper', 'sentai-video', 'motorcycle-helmet']);
+  assert.equal(result.ok, true, result.message);
+  assert.equal(result.status, 'success');
+  assert.equal(result.crafted.id, 'best-hero-figure');
+  assert.equal(result.recipeId, 'best-hero-figure');
+  assert.equal(result.spentPieces, 12);
+  assert.equal(result.tier, 1);
+  assert.equal(result.hidden, false);
+  assert.equal(result.discoveredNew, true);
+  assert.equal(result.discoveredHiddenRecipes, undefined);
+  assert.equal(result.state, state);
+  assert.equal(result.inventory, state.inventory);
+  assert.equal(state.inventory.pieces, 0);
+  assert.equal(state.inventory.items['best-hero-figure'], 1);
+  for (const id of ['red-paper', 'motorcycle-helmet', 'sentai-video', 'star-badge']) {
+    assert.equal(state.inventory.items[id], undefined);
+  }
+  assert.equal(state.discoveredRecipes.has('best-hero-figure'), true);
+  assert.equal(state.discoveredRecipes.size, 1);
+  assert.equal(state.discoveredHiddenRecipes.size, 0);
+  assert.equal(state.synthesisLog.length, 1);
+  assert.equal(state.synthesisLog[0].status, 'success');
+  assert.equal(state.synthesisLog[0].recipeId, 'best-hero-figure');
+  assert.deepEqual(result.consumed.map(c => c.quantity), [1, 1, 1, 1]);
+  assert.equal(result.consumed.length, 4);
+
+  // 이미 보유했으면 중복 제작 차단(무소모 · 원자적 실패)
+  state.inventory = { pieces: 20, items: { 'red-paper': 1, 'motorcycle-helmet': 1, 'sentai-video': 1, 'star-badge': 1, 'best-hero-figure': 1 } };
+  const snapshot = structuredClone(state.inventory);
+  const dup = S.attemptManualSynthesis(state, ['red-paper', 'motorcycle-helmet', 'sentai-video', 'star-badge']);
+  assert.equal(dup.ok, false);
+  assert.equal(dup.status, 'invalid_input');
+  assert.equal(dup.reason, 'already_owned');
+  assert.equal(dup.inventory, state.inventory);
+  assert.deepEqual(state.inventory, snapshot);
+
+  // 기존 버튼형 craftConceptTool()은 그대로 유지된다(무변경)
+  const inv = S.createInventory({ pieces: 8, items: { 'dotted-wrapping-paper': 1, 'folded-blade-shard': 1 } });
+  assert.equal(S.canCraft(inv, 'perforation-hound-fang').ok, true);
+  assert.equal(S.craftConceptTool(inv, 'perforation-hound-fang').ok, true);
+});
+
+test('별도 조합창: 2중 조합 2종(전설 · 14조각) 직접 제작 성공 · discoveredRecipes 등록', () => {
+  const state = S.createWorkshopState({
+    pieces: 20,
+    items: { 'drowned-blue-spear': 1, 'empty-coffin-bell': 1, 'rewound-thread-spool': 1 }
+  });
+  const r1 = S.attemptManualSynthesis(state, ['rewound-thread-spool', 'drowned-blue-spear', 'empty-coffin-bell']);
+  assert.equal(r1.ok, true, r1.message);
+  assert.equal(r1.status, 'success');
+  assert.equal(r1.crafted.id, 'endless-voyage-legend');
+  assert.equal(r1.tier, 2);
+  assert.equal(r1.spentPieces, 14);
+  assert.equal(state.inventory.pieces, 6);
+  assert.equal(state.inventory.items['endless-voyage-legend'], 1);
+  assert.equal(state.inventory.items['drowned-blue-spear'], undefined);
+  assert.equal(state.inventory.items['empty-coffin-bell'], undefined);
+  assert.equal(state.inventory.items['rewound-thread-spool'], undefined);
+  assert.equal(state.discoveredRecipes.has('endless-voyage-legend'), true);
+
+  const state2 = S.createWorkshopState({
+    pieces: 14,
+    items: { 'best-hero-figure': 1, 'nameless-registry': 1, 'dec31-calendar-page': 1 }
+  });
+  const r2 = S.attemptManualSynthesis(state2, ['best-hero-figure', 'nameless-registry', 'dec31-calendar-page']);
+  assert.equal(r2.ok, true, r2.message);
+  assert.equal(r2.crafted.id, 'nameless-hero-record');
+  assert.equal(r2.tier, 2);
+  assert.equal(state2.inventory.pieces, 0);
+  assert.equal(state2.inventory.items['nameless-hero-record'], 1);
+  assert.equal(state2.discoveredRecipes.has('nameless-hero-record'), true);
+
+  // 조각이 1조각 부족하면 원자적 실패(status: invalid_input) · 아무것도 소모하지 않는다
+  const state3 = S.createWorkshopState({
+    pieces: 13,
+    items: { 'best-hero-figure': 1, 'nameless-registry': 1, 'dec31-calendar-page': 1 }
+  });
+  const snapshot = structuredClone(state3.inventory);
+  const poor = S.attemptManualSynthesis(state3, ['best-hero-figure', 'nameless-registry', 'dec31-calendar-page']);
+  assert.equal(poor.ok, false);
+  assert.equal(poor.status, 'invalid_input');
+  assert.equal(poor.reason, 'insufficient_pieces');
+  assert.equal(poor.missingPieces, 1);
+  assert.equal(poor.inventory, state3.inventory);
+  assert.deepEqual(state3.inventory, snapshot);
+  assert.equal(state3.synthesisLog.length, 0);
+});
+
+test('비밀 조합식: 종이 5장을 조합창에 직접 넣어 성공했을 때만 알게 된다(discoveredHiddenRecipes)', () => {
+  const state = S.createWorkshopState({ pieces: 0, items: { 'blank-paper': 5 } });
+  const result = S.attemptManualSynthesis(state, ['종이', '종이', '종이', '종이', '종이']);
+  assert.equal(result.ok, true, result.message);
+  assert.equal(result.status, 'success');
+  assert.equal(result.hidden, true);
+  assert.equal(result.crafted.id, 'someones-paper');
+  assert.equal(result.crafted.name, '누군가의 종이');
+  assert.equal(result.spentPieces, 0);
+  assert.equal(result.discoveredNew, true);
+  assert.equal(state.inventory.pieces, 0);
+  assert.equal(state.inventory.items['blank-paper'], undefined);
+  assert.equal(state.inventory.items['someones-paper'], 1);
+  assert.equal(state.discoveredHiddenRecipes.has('someones-paper'), true);
+  assert.equal(state.discoveredRecipes.size, 0);
+  assert.equal(state.discoveredRecipes.has('someones-paper'), false);
+  assert.equal(state.synthesisLog.length, 1);
+  assert.equal(state.synthesisLog[0].hidden, true);
+
+  // 발견 후 조합식 도감에만 비밀 조합식이 표시된다
+  const book = S.getVisibleRecipeBook(state);
+  assert.equal(book.entries.length, 12);
+  const hiddenEntry = book.entries.find(e => e.recipeId === 'someones-paper');
+  assert.ok(hiddenEntry);
+  assert.equal(hiddenEntry.hidden, true);
+  assert.equal(hiddenEntry.discovered, true);
+  assert.deepEqual(hiddenEntry.recipe, ['blank-paper', 'blank-paper', 'blank-paper', 'blank-paper', 'blank-paper']);
+  assert.deepEqual(hiddenEntry.recipeNames, ['종이', '종이', '종이', '종이', '종이']);
+  assert.deepEqual(hiddenEntry.effectSummaries, ['아군 모든 최종 위력 +100%.']);
+
+  // 중복 보유 시 다시 조합할 수 없다(무소모)
+  state.inventory.items['blank-paper'] = 5;
+  const snapshot = structuredClone(state.inventory);
+  const again = S.attemptManualSynthesis(state, ['blank-paper', 'blank-paper', 'blank-paper', 'blank-paper', 'blank-paper']);
+  assert.equal(again.ok, false);
+  assert.equal(again.status, 'invalid_input');
+  assert.equal(again.reason, 'already_owned');
+  assert.deepEqual(state.inventory, snapshot);
+
+  // 반대로 종이 5장이 아닌 조합은 성공하지 않는다(4장은 재고 부족으로 원자적 실패)
+  const partial = S.createWorkshopState({ pieces: 0, items: { 'blank-paper': 4 } });
+  const partialSnap = structuredClone(partial.inventory);
+  const fail = S.attemptManualSynthesis(partial, ['blank-paper', 'blank-paper', 'blank-paper', 'blank-paper', 'blank-paper']);
+  assert.equal(fail.ok, false);
+  assert.equal(fail.status, 'invalid_input');
+  assert.equal(fail.reason, 'missing_inputs');
+  assert.equal(fail.missing[0].needed, 5);
+  assert.equal(fail.missing[0].have, 4);
+  assert.deepEqual(partial.inventory, partialSnap);
+  assert.equal(partial.synthesisLog.length, 0);
+});
+
+test('비밀 조합식은 어느 공개 목록·상점·모험 해금 풀·도감에도 절대 노출되지 않는다', () => {
+  const state = S.createWorkshopState({ pieces: 500, items: {} });
+  // 1) 공개 조합식 목록
+  assert.equal(S.getVisibleRecipes().some(r => r.recipeId === 'someones-paper'), false);
+  // 2) 상점 조합식서
+  const scrolls = S.getShopRecipeScrolls(state);
+  assert.equal(scrolls.some(s => s.recipeId === 'someones-paper'), false);
+  assert.equal(JSON.stringify(scrolls).includes('누군가의 종이'), false);
+  // 3) 모험 랜덤 해금: 11종을 전부 개방해도 비밀 조합식은 나오지 않는다
+  const rolls = [];
+  for (let i = 0; i < 11; i += 1) {
+    const r = S.unlockRandomAdventureRecipe(state, () => 0);
+    assert.equal(r.ok, true);
+    assert.notEqual(r.recipeId, 'someones-paper');
+    rolls.push(r.recipeId);
+  }
+  assert.equal(new Set(rolls).size, 11);
+  assert.equal(state.discoveredRecipes.size, 11);
+  assert.equal(state.discoveredHiddenRecipes.size, 0);
+  const exhausted = S.unlockRandomAdventureRecipe(state, () => 0);
+  assert.equal(exhausted.ok, false);
+  assert.equal(exhausted.reason, 'pool_empty');
+  // 4) 미발견 상태의 조합식 도감에는 흔적조차 없다
+  const fresh = S.createWorkshopState({ pieces: 0, items: {} });
+  const bookJson = JSON.stringify(S.getVisibleRecipeBook(fresh));
+  assert.equal(bookJson.includes('someones-paper'), false);
+  assert.equal(bookJson.includes('누군가의 종이'), false);
+  assert.equal(bookJson.includes('hidden'), false);
+  // 5) 상점 구매·모험 지정 해금에서도 거부된다
+  const fresh2 = S.createWorkshopState({ pieces: 500, items: {} });
+  const buyHidden = S.buyRecipeScroll(fresh2, 'someones-paper');
+  assert.equal(buyHidden.ok, false);
+  assert.equal(buyHidden.reason, 'hidden_not_for_sale');
+  assert.equal(fresh2.inventory.pieces, 500);
+  assert.equal(fresh2.discoveredRecipes.size, 0);
+  const buyHiddenByName = S.buyRecipeScroll(fresh2, '누군가의 종이');
+  assert.equal(buyHiddenByName.ok, false);
+  assert.equal(buyHiddenByName.reason, 'hidden_not_for_sale');
+  const unlockHidden = S.unlockRecipeFromAdventure(fresh2, 'someones-paper');
+  assert.equal(unlockHidden.ok, false);
+  assert.equal(unlockHidden.reason, 'hidden_not_unlockable');
+  assert.equal(fresh2.discoveredRecipes.size, 0);
+  assert.equal(fresh2.discoveredHiddenRecipes.size, 0);
+  // 6) 유효 레시피로는 발견되지 않는다: 종이 5장은 오직 조합창 직접 투입으로만
+  assert.equal(S.findRecipeByMaterials(['blank-paper', 'blank-paper', 'blank-paper', 'blank-paper', 'blank-paper']), null);
+  assert.equal(S.canCraft(S.createInventory({ pieces: 0, items: { 'blank-paper': 5 } }), 'someones-paper').reason, 'not_a_recipe');
+});
+
+test('별도 조합창 오조합: 투입 재료 소모 + 최고 등급별 종이 1장(조각 미차감 · failed_paper_created)', () => {
+  // 1) 소문 등급 이하 → 종이 조각
+  {
+    const state = S.createWorkshopState({ pieces: 12, items: { 'red-paper': 1, 'motorcycle-helmet': 1 } });
+    const result = S.attemptManualSynthesis(state, ['red-paper', 'motorcycle-helmet']);
+    assert.equal(result.ok, false);
+    assert.equal(result.status, 'failed_paper_created');
+    assert.equal(result.reason, 'recipe_mismatch');
+    assert.equal(result.createdPaperId, 'paper-scrap');
+    assert.equal(result.createdPaperName, '종이 조각');
+    assert.equal(result.highestGrade, '소문');
+    assert.equal(result.crafted, null);
+    assert.equal(result.spentPieces, 0);
+    assert.equal(state.inventory.pieces, 12); // 조합비는 차감하지 않는다
+    assert.equal(state.inventory.items['paper-scrap'], 1);
+    assert.equal(state.inventory.items['red-paper'], undefined);
+    assert.equal(state.inventory.items['motorcycle-helmet'], undefined);
+    assert.equal(state.discoveredRecipes.size, 0);
+    assert.equal(state.synthesisLog.length, 1);
+    assert.equal(state.synthesisLog[0].status, 'failed_paper_created');
+    assert.equal(state.synthesisLog[0].createdPaperId, 'paper-scrap');
+  }
+  // 2) 최고 등급이 괴담 → 낡은 종이
+  {
+    const state = S.createWorkshopState({ pieces: 12, items: { 'red-paper': 1, 'star-badge': 1 } });
+    const result = S.attemptManualSynthesis(state, ['red-paper', 'star-badge']);
+    assert.equal(result.status, 'failed_paper_created');
+    assert.equal(result.createdPaperId, 'worn-paper');
+    assert.equal(result.highestGrade, '괴담');
+    assert.equal(state.inventory.pieces, 12);
+    assert.equal(state.inventory.items['worn-paper'], 1);
+  }
+  // 3) 최고 등급이 전설(합성 도구 포함) → 종이
+  {
+    const state = S.createWorkshopState({ pieces: 0, items: { 'best-hero-figure': 1, 'red-paper': 1 } });
+    const result = S.attemptManualSynthesis(state, ['best-hero-figure', 'red-paper']);
+    assert.equal(result.status, 'failed_paper_created');
+    assert.equal(result.createdPaperId, 'blank-paper');
+    assert.equal(result.createdPaperName, '종이');
+    assert.equal(result.highestGrade, '전설');
+    assert.equal(state.inventory.items['best-hero-figure'], undefined);
+    assert.equal(state.inventory.items['blank-paper'], 1);
+  }
+  // 4) 정답 조합식에 여분 재료가 하나 섞이면 오조합(최고 등급 괴담 → 낡은 종이)
+  {
+    const state = S.createWorkshopState({
+      pieces: 12,
+      items: { 'red-paper': 1, 'motorcycle-helmet': 1, 'sentai-video': 1, 'star-badge': 1, 'silver-cutlery': 1 }
+    });
+    const result = S.attemptManualSynthesis(state, ['red-paper', 'motorcycle-helmet', 'sentai-video', 'star-badge', 'silver-cutlery']);
+    assert.equal(result.status, 'failed_paper_created');
+    assert.equal(result.createdPaperId, 'worn-paper');
+    assert.equal(state.inventory.items['best-hero-figure'], undefined);
+    assert.equal(state.inventory.pieces, 12);
+    assert.equal(state.inventory.items['worn-paper'], 1);
+    assert.equal(result.consumed.length, 5);
+  }
+  // 5) 종이도 오조합 재료로 쓸 수 있다: 종이 3장 → 최고 등급 전설 → 종이 1장(순손실 2장)
+  {
+    const state = S.createWorkshopState({ pieces: 0, items: { 'blank-paper': 3 } });
+    const result = S.attemptManualSynthesis(state, ['blank-paper', 'blank-paper', 'blank-paper']);
+    assert.equal(result.status, 'failed_paper_created');
+    assert.equal(result.createdPaperId, 'blank-paper');
+    assert.equal(state.inventory.items['blank-paper'], 1);
+  }
+});
+
+test('별도 조합창 원자적 실패: 빈 입력 · 알 수 없는 도구 · 재고 부족 · 조각 부족은 상태를 전혀 바꾸지 않는다', () => {
+  const state = S.createWorkshopState({ pieces: 5, items: { 'red-paper': 1 } });
+  const snapshot = structuredClone(state.inventory);
+
+  const empty = S.attemptManualSynthesis(state, []);
+  assert.equal(empty.ok, false);
+  assert.equal(empty.status, 'invalid_input');
+  assert.equal(empty.reason, 'empty_input');
+  assert.equal(empty.inventory, state.inventory);
+
+  const notArray = S.attemptManualSynthesis(state, 'red-paper');
+  assert.equal(notArray.ok, false);
+  assert.equal(notArray.status, 'invalid_input');
+
+  const unknown = S.attemptManualSynthesis(state, ['red-paper', '없는 도구']);
+  assert.equal(unknown.ok, false);
+  assert.equal(unknown.status, 'invalid_input');
+  assert.equal(unknown.reason, 'unknown_item');
+
+  const missing = S.attemptManualSynthesis(state, ['red-paper', 'motorcycle-helmet']);
+  assert.equal(missing.ok, false);
+  assert.equal(missing.status, 'invalid_input');
+  assert.equal(missing.reason, 'missing_inputs');
+
+  // 2장이 필요한데 1장만 있는 중복 투입도 거부
+  const dupMissing = S.attemptManualSynthesis(state, ['red-paper', 'red-paper']);
+  assert.equal(dupMissing.ok, false);
+  assert.equal(dupMissing.reason, 'missing_inputs');
+  assert.equal(dupMissing.missing[0].needed, 2);
+  assert.equal(dupMissing.missing[0].have, 1);
+
+  assert.deepEqual(state.inventory, snapshot);
+  assert.equal(state.synthesisLog.length, 0);
+  assert.equal(state.discoveredRecipes.size, 0);
+  assert.equal(state.discoveredHiddenRecipes.size, 0);
+
+  // 잘못된 상태 객체
+  assert.throws(() => S.attemptManualSynthesis({}, ['red-paper']), /조합창 상태/);
+});
+
+test('종이 상점 판매(sellPaperItem): 종이 조각 4조각 · 낡은 종이 8조각 · 종이 14조각 · 원자적 실패', () => {
+  const inv = S.createInventory({ pieces: 0, items: { 'paper-scrap': 3, 'worn-paper': 2, 'blank-paper': 1, 'red-paper': 1 } });
+  const snap = structuredClone(inv);
+
+  const s1 = S.sellPaperItem(inv, '종이 조각', 2);
+  assert.equal(s1.ok, true);
+  assert.equal(s1.unitPrice, 4);
+  assert.equal(s1.piecesGained, 8);
+  assert.equal(s1.inventory.pieces, 8);
+  assert.equal(s1.inventory.items['paper-scrap'], 1);
+  assert.equal(inv.pieces, 0); // 원본 불변
+  assert.equal(inv.items['paper-scrap'], 3);
+
+  const s2 = S.sellPaperItem(inv, 'worn-paper');
+  assert.equal(s2.ok, true);
+  assert.equal(s2.unitPrice, 8);
+  assert.equal(s2.piecesGained, 8);
+  assert.equal(s2.inventory.pieces, 8);
+  assert.equal(s2.inventory.items['worn-paper'], 1);
+
+  const s3 = S.sellPaperItem(inv, 'blank-paper', 1);
+  assert.equal(s3.ok, true);
+  assert.equal(s3.unitPrice, 14);
+  assert.equal(s3.piecesGained, 14);
+  assert.equal(s3.inventory.pieces, 14);
+  assert.equal(s3.inventory.items['blank-paper'], undefined);
+
+  // 수량 초과 · 비종이 · 0/음수/소수 수량 · 알 수 없는 도구 → 원자적 실패
+  const tooMany = S.sellPaperItem(inv, 'paper-scrap', 4);
+  assert.equal(tooMany.ok, false);
+  assert.equal(tooMany.reason, 'insufficient_paper');
+  assert.equal(tooMany.inventory, inv);
+
+  const notPaper = S.sellPaperItem(inv, 'red-paper', 1);
+  assert.equal(notPaper.ok, false);
+  assert.equal(notPaper.reason, 'not_paper_item');
+  assert.equal(notPaper.inventory, inv);
+
+  for (const badCount of [0, -1, 1.5, '1']) {
+    const bad = S.sellPaperItem(inv, 'paper-scrap', badCount);
+    assert.equal(bad.ok, false, String(badCount));
+    assert.equal(bad.reason, 'invalid_count', String(badCount));
+    assert.equal(bad.inventory, inv);
+  }
+
+  const unknown = S.sellPaperItem(inv, '없는 종이', 1);
+  assert.equal(unknown.ok, false);
+  assert.equal(unknown.reason, 'unknown_item');
+
+  // 비밀 조합 도구도 종이류가 아니다
+  const hiddenSell = S.sellPaperItem(S.createInventory({ items: { 'someones-paper': 1 } }), 'someones-paper', 1);
+  assert.equal(hiddenSell.ok, false);
+  assert.equal(hiddenSell.reason, 'not_paper_item');
+
+  assert.deepEqual(inv, snap);
+});
+
+test('조합식 해금 시스템: 상점 조합식서(괴담 8 · 전설 14 · 2중 18조각) 구매 · 모험 해금 · 가격과 목록', () => {
+  const state = S.createWorkshopState({ pieces: 100, items: {} });
+  const scrolls = S.getShopRecipeScrolls(state);
+  assert.equal(scrolls.length, 11);
+  const byId = Object.fromEntries(scrolls.map(s => [s.recipeId, s]));
+  assert.equal(byId['unyielding-black-shorts'].price, 8); // 1차 괴담
+  assert.equal(byId['unyielding-black-shorts'].tier, 1);
+  assert.equal(byId['best-hero-figure'].price, 14); // 1차 전설
+  assert.equal(byId['endless-voyage-legend'].price, 18); // 2중 전설
+  assert.equal(byId['endless-voyage-legend'].tier, 2);
+  assert.equal(byId['nameless-hero-record'].price, 18);
+  // 조합식서는 재료를 공개하지 않는다(구매 전 미공개)
+  assert.equal(scrolls.every(s => s.recipe === undefined), true);
+
+  // 구매: 조각 차감 + discoveredRecipes 등록 + 목록에서 제거
+  const bought = S.buyRecipeScroll(state, 'unyielding-black-shorts');
+  assert.equal(bought.ok, true, bought.message);
+  assert.equal(bought.price, 8);
+  assert.equal(bought.spentPieces, 8);
+  assert.equal(bought.discoveredNew, true);
+  assert.deepEqual(bought.recipe, ['unbreakable-black-cloth', 'loyalty-knot-cord', 'spirit-whistle']);
+  assert.equal(state.inventory.pieces, 92);
+  assert.equal(state.discoveredRecipes.has('unyielding-black-shorts'), true);
+  assert.equal(S.getShopRecipeScrolls(state).length, 10);
+  assert.equal(S.getShopRecipeScrolls(state).some(s => s.recipeId === 'unyielding-black-shorts'), false);
+
+  // 이미 아는 조합식은 다시 살 수 없다(무차감)
+  const again = S.buyRecipeScroll(state, 'unyielding-black-shorts');
+  assert.equal(again.ok, false);
+  assert.equal(again.reason, 'already_discovered');
+  assert.equal(state.inventory.pieces, 92);
+
+  // 2중 전설 조합식서 구매 18조각
+  const boughtTier2 = S.buyRecipeScroll(state, 'nameless-hero-record');
+  assert.equal(boughtTier2.ok, true);
+  assert.equal(boughtTier2.price, 18);
+  assert.equal(state.inventory.pieces, 74);
+  assert.equal(state.discoveredRecipes.has('nameless-hero-record'), true);
+
+  // 모험 보상 해금: 조각 미차감 · discoveredRecipes 등록
+  const adv = S.unlockRecipeFromAdventure(state, 'best-hero-figure');
+  assert.equal(adv.ok, true);
+  assert.equal(adv.discoveredNew, true);
+  assert.equal(state.discoveredRecipes.has('best-hero-figure'), true);
+  assert.equal(state.inventory.pieces, 74);
+  const advAgain = S.unlockRecipeFromAdventure(state, 'best-hero-figure');
+  assert.equal(advAgain.ok, true);
+  assert.equal(advAgain.discoveredNew, false);
+  assert.equal(advAgain.alreadyDiscovered, true);
+
+  // 모험 랜덤 해금: 0 → 첫 항목, 0.999... → 마지막 항목, 비밀 제외
+  const s2 = S.createWorkshopState({ pieces: 0, items: {} });
+  const first = S.unlockRandomAdventureRecipe(s2, () => 0);
+  assert.equal(first.ok, true);
+  assert.equal(first.recipeId, S.VISIBLE_RECIPE_TOOLS[0].id);
+  const last = S.unlockRandomAdventureRecipe(s2, () => 0.999999);
+  assert.equal(last.ok, true);
+  assert.equal(last.recipeId, S.VISIBLE_RECIPE_TOOLS[S.VISIBLE_RECIPE_TOOLS.length - 1].id);
+  assert.equal(s2.discoveredHiddenRecipes.size, 0);
+
+  // 조각 부족 · 알 수 없는 조합식 → 원자적 실패
+  const poor = S.createWorkshopState({ pieces: 7, items: {} });
+  const poorSnap = structuredClone(poor.inventory);
+  const buyPoor = S.buyRecipeScroll(poor, 'unyielding-black-shorts');
+  assert.equal(buyPoor.ok, false);
+  assert.equal(buyPoor.reason, 'insufficient_pieces');
+  assert.equal(buyPoor.missingPieces, 1);
+  assert.deepEqual(poor.inventory, poorSnap);
+  assert.equal(poor.discoveredRecipes.size, 0);
+  const poorTier2 = S.buyRecipeScroll(poor, 'endless-voyage-legend');
+  assert.equal(poorTier2.ok, false);
+  assert.equal(poorTier2.reason, 'insufficient_pieces');
+  assert.deepEqual(poor.inventory, poorSnap);
+
+  const unknownBuy = S.buyRecipeScroll(state, '없는 조합식');
+  assert.equal(unknownBuy.ok, false);
+  assert.equal(unknownBuy.reason, 'unknown_recipe');
+  const unknownAdv = S.unlockRecipeFromAdventure(state, '없는 조합식');
+  assert.equal(unknownAdv.ok, false);
+  assert.equal(unknownAdv.reason, 'unknown_recipe');
+});
+
+test('조합식 도감(getVisibleRecipeBook): 해금 현황 · 미해금은 재료 비공개 · 비밀은 발견 후에만 표시', () => {
+  const state = S.createWorkshopState({ pieces: 100, items: {} });
+  let book = S.getVisibleRecipeBook(state);
+  assert.equal(book.entries.length, 11);
+  assert.equal(book.totalVisibleRecipes, 11);
+  assert.equal(book.discoveredVisibleCount, 0);
+  for (const entry of book.entries) {
+    assert.equal(entry.discovered, false);
+    assert.equal(entry.recipe, null);
+    assert.equal(entry.recipeNames, null);
+    assert.equal(entry.effectSummaries, undefined);
+    assert.ok(['소문', '괴담', '전설'].includes(entry.grade));
+  }
+  assert.equal(JSON.stringify(book).includes('누군가의 종이'), false);
+
+  S.buyRecipeScroll(state, 'best-hero-figure');
+  S.unlockRecipeFromAdventure(state, 'endless-voyage-legend');
+  book = S.getVisibleRecipeBook(state);
+  assert.equal(book.discoveredVisibleCount, 2);
+  const heroEntry = book.entries.find(e => e.recipeId === 'best-hero-figure');
+  assert.equal(heroEntry.discovered, true);
+  assert.deepEqual(heroEntry.recipe, ['red-paper', 'motorcycle-helmet', 'sentai-video', 'star-badge']);
+  assert.deepEqual(heroEntry.recipeNames, ['빨간 색종이', '오토바이 헬멧', '전대물 비디오', '별 모양 뱃지']);
+  assert.ok(heroEntry.effectSummaries.length >= 2);
+  const endlessEntry = book.entries.find(e => e.recipeId === 'endless-voyage-legend');
+  assert.equal(endlessEntry.tier, 2);
+  assert.deepEqual(endlessEntry.recipe, ['drowned-blue-spear', 'empty-coffin-bell', 'rewound-thread-spool']);
+  assert.equal(book.entries.length, 11); // 아직 비밀 조합식은 없다
+
+  // 비밀 조합식을 직접 찾아내면 그때만 도감에 12번째 항목으로 나타난다
+  state.inventory.items['blank-paper'] = 5;
+  S.attemptManualSynthesis(state, ['blank-paper', 'blank-paper', 'blank-paper', 'blank-paper', 'blank-paper']);
+  book = S.getVisibleRecipeBook(state);
+  assert.equal(book.entries.length, 12);
+  assert.equal(book.discoveredVisibleCount, 2);
+  assert.equal(book.entries[11].hidden, true);
+  assert.equal(book.entries[11].recipeId, 'someones-paper');
+});
+
+test('validateCatalog: 새 카탈로그(2중 계승 매핑 · 비밀 조합식 · 종이 판매가) 손상을 잡아낸다', () => {
+  // 1) 2중 조합 inheritedEffects 누락
+  let broken = cloneCatalog();
+  broken.find(i => i.id === 'endless-voyage-legend').inheritedEffects =
+    broken.find(i => i.id === 'endless-voyage-legend').inheritedEffects.filter(e => e.materialId !== 'rewound-thread-spool');
+  let report = S.validateCatalog(broken);
+  assert.equal(report.ok, false);
+  assert.ok(report.errors.some(e => e.includes('rewound-thread-spool') && e.includes('계승·강화되지 않았습니다')));
+
+  // 2) 2중 조합비 오값
+  broken = cloneCatalog();
+  broken.find(i => i.id === 'endless-voyage-legend').cost = 12;
+  report = S.validateCatalog(broken);
+  assert.equal(report.ok, false);
+  assert.ok(report.errors.some(e => e.includes('14조각')));
+
+  // 3) 2중 조합에 2중 도구를 재료로 넣음
+  broken = cloneCatalog();
+  broken.find(i => i.id === 'nameless-hero-record').recipe = ['endless-voyage-legend', 'nameless-registry', 'dec31-calendar-page'];
+  report = S.validateCatalog(broken);
+  assert.equal(report.ok, false);
+  assert.ok(report.errors.some(e => e.includes('2중 조합 도구여서')));
+
+  // 4) 2중 조합 upgraded인데 재료 원문과 문장이 같음
+  broken = cloneCatalog();
+  const rec = broken.find(i => i.id === 'nameless-hero-record');
+  const calEntry = rec.inheritedEffects.find(e => e.materialId === 'dec31-calendar-page');
+  const calSource = broken.find(i => i.id === 'dec31-calendar-page');
+  calEntry.summary = calSource.effects[0].text;
+  rec.effects.find(e => e.type === '재료 계승' && e.materialId === 'dec31-calendar-page').text = calSource.effects[0].text;
+  report = S.validateCatalog(broken);
+  assert.equal(report.ok, false);
+  assert.ok(report.errors.some(e => e.includes('upgraded인데')));
+
+  // 5) 비밀 조합 도구 속성 훼손
+  broken = cloneCatalog();
+  broken.find(i => i.id === 'someones-paper').secret = false;
+  report = S.validateCatalog(broken);
+  assert.equal(report.ok, false);
+  assert.ok(report.errors.some(e => e.includes('secret')));
+
+  broken = cloneCatalog();
+  broken.find(i => i.id === 'someones-paper').tier = 2;
+  report = S.validateCatalog(broken);
+  assert.equal(report.ok, false);
+  assert.ok(report.errors.some(e => e.includes('hidden')));
+
+  broken = cloneCatalog();
+  broken.find(i => i.id === 'someones-paper').recipe = ['blank-paper', 'blank-paper', 'blank-paper', 'blank-paper'];
+  report = S.validateCatalog(broken);
+  assert.equal(report.ok, false);
+  assert.ok(report.errors.some(e => e.includes('종이 5장')));
+
+  broken = cloneCatalog();
+  broken.find(i => i.id === 'someones-paper').recipe = ['blank-paper', 'blank-paper', 'blank-paper', 'blank-paper', 'red-paper'];
+  report = S.validateCatalog(broken);
+  assert.equal(report.ok, false);
+  assert.ok(report.errors.some(e => e.includes('blank-paper')));
+
+  broken = cloneCatalog();
+  broken.find(i => i.id === 'someones-paper').effects[0].params.finalPowerBonusPercent = 50;
+  report = S.validateCatalog(broken);
+  assert.equal(report.ok, false);
+  assert.ok(report.errors.some(e => e.includes('finalPowerBonusPercent')));
+
+  // 6) 종이 판매가·등급 훼손
+  broken = cloneCatalog();
+  broken.find(i => i.id === 'blank-paper').sellPrice = 10;
+  report = S.validateCatalog(broken);
+  assert.equal(report.ok, false);
+  assert.ok(report.errors.some(e => e.includes('14조각')));
+
+  broken = cloneCatalog();
+  broken.find(i => i.id === 'paper-scrap').grade = '괴담';
+  report = S.validateCatalog(broken);
+  assert.equal(report.ok, false);
+  assert.ok(report.errors.length > 0);
+
+  // 7) 종이 하나가 빠지면 개수 오류
+  broken = cloneCatalog().filter(i => i.id !== 'paper-scrap');
+  report = S.validateCatalog(broken);
+  assert.equal(report.ok, false);
+  assert.ok(report.errors.some(e => e.includes('3종')));
+
+  // 8) 비밀 조합 도구가 빠지면 개수 오류
+  broken = cloneCatalog().filter(i => i.id !== 'someones-paper');
+  report = S.validateCatalog(broken);
+  assert.equal(report.ok, false);
+  assert.ok(report.errors.some(e => e.includes('1종')));
+});
+
+test('누군가의 종이: 아군 모든 최종 위력 +100% 리졸버(resolveSomeonesPaperPower) — 정수·소수 안전', () => {
+  assert.equal(S.resolveSomeonesPaperPower(100), 200);
+  assert.equal(S.resolveSomeonesPaperPower(7), 14);
+  assert.equal(S.resolveSomeonesPaperPower(0), 0);
+  assert.equal(S.resolveSomeonesPaperPower(12.5), 25);
+  assert.equal(S.resolveSomeonesPaperPower(0.1), 0.2);
+  assert.equal(S.resolveSomeonesPaperPower(33.3), 66.6);
+  assert.equal(S.resolveSomeonesPaperPower('15'), 30);
+  assert.equal(Number.isInteger(S.resolveSomeonesPaperPower(100)), true);
+  assert.throws(() => S.resolveSomeonesPaperPower('abc'), TypeError);
+  assert.throws(() => S.resolveSomeonesPaperPower(NaN), TypeError);
+  assert.throws(() => S.resolveSomeonesPaperPower(Infinity), TypeError);
+});
+
+test('끝나지 않는 항해의 전설: 매 2라운드 적 전체 부식 +1 & 속도 -2 (1턴) · 매 4라운드 〈끝나지 않는 조공〉 30% 침식(상한 30)', () => {
+  const state = S.createEndlessVoyageState({ shield: 10 });
+  const e1 = { id: 'e1', tier: '일반', hp: 100, shield: 0 };
+  const e2 = { id: 'e2', tier: '보스', hp: 200, shield: 20 };
+  const enemies = [e1, e2];
+  const allies = [{ id: 'a1', shield: 0 }, { id: 'a2', shield: 5 }];
+
+  // 1라운드: 보호막 재생 없음(기록만), 부식·조공 없음
+  const r1 = S.resolveEndlessVoyageRoundStart(state, { round: 1, enemies, allies });
+  assert.equal(r1.ok, true);
+  assert.equal(r1.shieldRestored, 0);
+  assert.equal(state.lastRoundStartShield, 10);
+  assert.equal(r1.corrosionApplied.length, 0);
+  assert.equal(r1.tribute, null);
+  assert.equal(e1.corrosion, undefined);
+
+  // 2라운드: 직전 라운드 시작 보호막 60% 재생(6) · 적 전체 부식 +1 & 속도 -2 (1턴)
+  const r2 = S.resolveEndlessVoyageRoundStart(state, { round: 2, enemies, allies });
+  assert.equal(r2.shieldRestored, 6);
+  assert.equal(state.shield, 16);
+  assert.equal(state.lastRoundStartShield, 16);
+  assert.equal(r2.corrosionApplied.length, 2);
+  assert.equal(e1.corrosion, 1);
+  assert.equal(e1.corrosionDefensePercent, -10);
+  assert.equal(e1.corrosionShieldGainPercent, -15);
+  assert.equal(e1.speedDelta, -2);
+  assert.equal(e1.speedDownTurns, 1);
+  assert.equal(e2.corrosion, 1);
+  assert.equal(e2.speedDelta, -2);
+  assert.equal(r2.tribute, null);
+  assert.equal(r2.activations, 0);
+
+  // 3라운드: 보호막 재생만(16 × 60% = 9 → 25)
+  const r3 = S.resolveEndlessVoyageRoundStart(state, { round: 3, enemies, allies });
+  assert.equal(r3.shieldRestored, 9);
+  assert.equal(state.shield, 25);
+  assert.equal(r3.corrosionApplied.length, 0);
+  assert.equal(e1.corrosion, 1);
+
+  // 4라운드: 부식 +1(2중첩) & 〈조공〉 — 일반 100%×30%=30, 보스 (200+20)×30%=66→상한 30(보호막 20 우선 + 체력 10)
+  const r4 = S.resolveEndlessVoyageRoundStart(state, { round: 4, enemies, allies });
+  assert.equal(r4.shieldRestored, 15); // 25 × 0.6 = 15 → 40
+  assert.equal(state.shield, 40);
+  assert.equal(e1.corrosion, 2);
+  assert.equal(e1.corrosionDefensePercent, -20);
+  assert.equal(e2.corrosion, 2);
+  assert.equal(e1.speedDelta, -4);
+  assert.equal(e1.speedDownTurns, 1);
+  assert.ok(r4.tribute);
+  assert.equal(r4.tribute.totalStolen, 60); // 30 + 30
+  assert.equal(r4.tribute.partyShieldPool, 30); // 50%
+  assert.deepEqual(r4.tribute.enemiesEroded[0], {
+    id: 'e1', tier: '일반', protectedTier: false, pool: 100,
+    erodedShield: 0, erodedHp: 30, totalEroded: 30, capped: false, hpAfter: 70, shieldAfter: 0
+  });
+  assert.equal(r4.tribute.enemiesEroded[1].protectedTier, true);
+  assert.equal(r4.tribute.enemiesEroded[1].capped, true);
+  assert.equal(r4.tribute.enemiesEroded[1].erodedShield, 20);
+  assert.equal(r4.tribute.enemiesEroded[1].erodedHp, 10);
+  assert.equal(e2.hp, 190);
+  assert.equal(e2.shield, 0);
+  assert.deepEqual(allies, [{ id: 'a1', shield: 15 }, { id: 'a2', shield: 20 }]);
+  assert.equal(r4.activations, 1);
+  assert.equal(state.tributeActivations, 1);
+
+  // 부식 상한 4중첩
+  const capState = S.createEndlessVoyageState({ shield: 0 });
+  const dummy = { id: 'd', hp: 50, shield: 0 };
+  for (const round of [2, 4, 6, 8, 10]) {
+    S.resolveEndlessVoyageRoundStart(capState, { round, enemies: [dummy], allies: [] });
+  }
+  assert.equal(dummy.corrosion, 4);
+  assert.equal(dummy.corrosionDefensePercent, -40);
+
+  // 장착 해제·잘못된 라운드
+  const off = S.createEndlessVoyageState({ equipped: false });
+  assert.equal(S.resolveEndlessVoyageRoundStart(off, { round: 2, enemies, allies }).reason, 'not_equipped');
+  const offRound = S.resolveEndlessVoyageRoundStart(state, { round: 0, enemies, allies });
+  assert.equal(offRound.ok, false);
+  assert.equal(offRound.reason, 'invalid_round');
+});
+
+test('이름 없는 영웅의 기록: 기억의 투지 5중첩 → 추가 행동 1회 + 전원 보호막 16 + 피해 +30% + 〈영원의 합체 일격〉', () => {
+  const state = S.createNamelessHeroRecordState();
+  assert.equal(state.allies.length, 4);
+  for (let i = 0; i < 4; i += 1) {
+    const r = S.resolveNamelessHeroRecordTrigger(state, i % 2 === 0 ? 'allyHit' : 'crit');
+    assert.equal(r.ok, true);
+    assert.equal(r.finisherTriggered, false);
+    assert.equal(state.stacks, i + 1);
+  }
+  assert.equal(state.extraActions, 0);
+  assert.equal(state.finisher, null);
+  assert.equal(state.allies.every(a => a.shield === 0), true);
+
+  const fifth = S.resolveNamelessHeroRecordTrigger(state, 'allyHit');
+  assert.equal(fifth.ok, true);
+  assert.equal(fifth.finisherTriggered, true);
+  assert.equal(state.activations, 1);
+  assert.equal(state.extraActions, 1);
+  assert.equal(state.partyShieldGained, 16 * 4);
+  assert.deepEqual(state.allies.map(a => a.shield), [16, 16, 16, 16]);
+  assert.equal(state.partyDamageBonusPercent, 30);
+  assert.equal(state.stacks, 0); // 발동 후 초기화
+  assert.equal(state.finisher.name, '〈영원의 합체 일격〉');
+  assert.equal(state.finisher.ignoreShield, true);
+  assert.equal(state.finisher.guaranteedCrit, true);
+  assert.equal(fifth.effects[0].extraActions, 1);
+  assert.equal(fifth.effects[0].partyShield, 16);
+  assert.equal(fifth.effects[0].partyDamagePercent, 30);
+  assert.equal(fifth.effects[0].nextAttack.name, '〈영원의 합체 일격〉');
+
+  // 〈영원의 합체 일격〉 소비: ×2 × 피해 +30% = 2.6배 · 보호막 무시 · 확정 치명타 · 화상 4
+  const consumed = S.consumeNamelessHeroFinisher(state, { baseDamage: 100, targetId: 'boss' });
+  assert.equal(consumed.ok, true);
+  assert.equal(consumed.attack.name, '〈영원의 합체 일격〉');
+  assert.equal(consumed.attack.damageMultiplier, 2.6);
+  assert.equal(consumed.attack.damage, 260);
+  assert.equal(consumed.attack.ignoreShield, true);
+  assert.equal(consumed.attack.guaranteedCrit, true);
+  assert.equal(consumed.attack.burn, 4);
+  assert.equal(consumed.attack.targetId, 'boss');
+  assert.equal(state.finisher, null);
+  assert.equal(state.partyDamageBonusPercent, 0);
+  assert.equal(S.consumeNamelessHeroFinisher(state, { baseDamage: 10 }).reason, 'no_finisher');
+
+  // 계승 강화: 빈칸의 무게 — 전투불능(allyDowned)마다 등록 중첩 +1(최대 3) → 피해 +15% · 받는 피해 -10%씩
+  const s2 = S.createNamelessHeroRecordState();
+  for (let i = 1; i <= 3; i += 1) {
+    const r = S.resolveNamelessHeroRecordTrigger(s2, { type: 'allyDowned', allyId: 'ally-1' });
+    assert.equal(r.ok, true);
+    assert.equal(r.registryStacks, i);
+    assert.equal(r.registryDamageBonusPercent, 15 * i);
+    assert.equal(r.registryDamageReductionPercent, 10 * i);
+  }
+  const capped = S.resolveNamelessHeroRecordTrigger(s2, 'allyDowned');
+  assert.equal(capped.registryStacks, 3);
+  assert.equal(s2.registryDamageBonusPercent, 45);
+  assert.equal(s2.registryDamageReductionPercent, 30);
+
+  // 잘못된 이벤트·장착 해제
+  assert.equal(S.resolveNamelessHeroRecordTrigger(s2, 'death').reason, 'unknown_event');
+  const off = S.createNamelessHeroRecordState({ equipped: false });
+  assert.equal(S.resolveNamelessHeroRecordTrigger(off, 'allyHit').reason, 'not_equipped');
+
+  // 계승 강화: 12월 31일 달력 쪽 — 2라운드마다 1턴간 모든 스킬 재사용 대기 -1
+  const s3 = S.createNamelessHeroRecordState();
+  const odd = S.resolveNamelessHeroRecordRoundStart(s3, 1);
+  assert.equal(odd.cooldownReductionActive, false);
+  assert.equal(odd.cooldownReduction, 0);
+  const even = S.resolveNamelessHeroRecordRoundStart(s3, 2);
+  assert.equal(even.cooldownReductionActive, true);
+  assert.equal(even.cooldownReduction, 1);
+  assert.equal(even.durationTurns, 1);
+  assert.equal(S.resolveNamelessHeroRecordRoundStart(s3, 3).cooldownReductionActive, false);
+  assert.equal(S.resolveNamelessHeroRecordRoundStart(s3, 4).cooldownReductionActive, true);
+});
+

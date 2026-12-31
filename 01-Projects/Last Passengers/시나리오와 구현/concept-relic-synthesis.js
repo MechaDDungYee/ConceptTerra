@@ -1,21 +1,27 @@
 /*
  * 라스트 패신저 — 개념물 합성 공방 v2
  *
- * 독립 실행 가능한 카탈로그(재료 개념 도구 29종 · 완성 개념 도구 9종 · 단독 개념 도구 10종 = 48종)와
+ * 독립 실행 가능한 카탈로그(재료 29 · 1차 완성 9 · 2중 조합 2 · 비밀 1 · 종이 3 · 단독 10 = 54종)와
  * 합성(조합) 엔진, 전투 훅 리졸버를 담은 모듈이다.
  * 브라우저에서는 globalThis.ConceptRelicSynthesis, Node에서는 require()로 쓴다.
  *
  * 등급 정본: 소문 → 괴담 → 전설
  *  - 재료 개념 도구: 소문 14조각 / 괴담 21조각
  *  - 2재료 조합: 괴담 · 8조각 / 3재료 조합: 괴담 · 10조각 / 4재료 조합: 전설 · 12조각
+ *  - 2중 조합(2차 합성, tier: 2): 전설 · 14조각 (1차 완성 도구 + 재료 도구)
  *  - 조합은 재료 2~4개의 순서 무관 매칭이며, 실패 시 아무것도 소모하지 않는다(원자적 실패).
  *  - 완성 개념 도구는 1회 한정이며 이미 보유하고 있으면 다시 조합할 수 없다.
  *  - 단독 개념 도구 10종(소문 3 · 괴담 4 · 전설 3)은 조합 대상이 아니며(isCraftable: false),
  *    전투·필드에서 단독으로 획득한다(source: '단독 획득').
+ *  - 별도 조합창(attemptManualSynthesis)은 플레이어가 직접 넣은 재료를 매칭한다. 오조합이면 투입 재료를
+ *    소모하고 최고 등급에 따라 실패 부산물 종이(종이 조각·낡은 종이·종이) 1장을 준다(조합비 미차감).
+ *    종이는 상점에서 sellPaperItem()으로 판매할 수 있다.
+ *  - 비밀 조합식(〈누군가의 종이〉)은 getVisibleRecipes()·getShopRecipeScrolls()·
+ *    unlockRandomAdventureRecipe()·getVisibleRecipeBook()(미발견 시) 어디에도 노출되지 않는다.
  *
  * 전역 규칙
- *  1. 재료 효과 계승·강화(inheritedEffects): 모든 완성 개념 도구 9종은 조합 재료 도구 각각의 효과를
- *     빠짐없이 계승(inherited)하거나 상위 버전으로 강화(upgraded)해 effects에 '재료 계승' 효과로 갖는다.
+ *  1. 재료 효과 계승·강화(inheritedEffects): 모든 완성 개념 도구(1차 9종 + 2중 2종)는 조합 재료 각각의
+ *     효과를 빠짐없이 계승(inherited)하거나 상위 버전으로 강화(upgraded)해 effects에 '재료 계승' 효과로 갖는다.
  *     validateCatalog()가 레시피 재료 ID와 inheritedEffects의 1:1 매핑을 전부 검사한다.
  *  2. 속도 감소 통일: 대상을 직접 순서로 미는 표현·필드를 쓰지 않고 `속도 -N (지속 턴)`으로만 표현한다.
  *     validateCatalog()가 직접 순서 밀기 금지 표현을 검사한다.
@@ -40,8 +46,25 @@
     maxRecipeSize: 4,
     expectedMaterialCount: 29,
     expectedCompletedCount: 9,
+    expectedTier2Count: 2,
+    expectedHiddenCount: 1,
+    expectedPaperCount: 3,
     expectedStandaloneCount: 10,
-    standaloneSource: '단독 획득'
+    standaloneSource: '단독 획득',
+    // 2중 조합(2차 합성)
+    tier2CraftCost: 14,
+    tier2Grade: '전설',
+    tier2RecipeScrollPrice: 18,
+    // 상점에서 미해금 일반 조합식서를 살 때의 가격 (등급별)
+    recipeScrollPriceByGrade: Object.freeze({ '괴담': 8, '전설': 14 }),
+    // 실패 부산물 종이 등급별 상점 판매가
+    paperSellPriceByGrade: Object.freeze({ '소문': 4, '괴담': 8, '전설': 14 }),
+    // 조합식 불일치(오조합) 시 투입 재료의 최고 등급 → 실패 부산물 종이
+    paperFailureGradeOrder: Object.freeze(['소문', '괴담', '전설']),
+    // 비밀 조합식: 종이 5장(조합비 0조각)
+    hiddenRecipeItemId: 'blank-paper',
+    hiddenRecipeCount: 5,
+    hiddenFinalPowerBonusPercent: 100
   });
 
   // 완성 도구 효과 종류: 고유 지속 · 사용 · 위기 발동 · 주기 발동 · 재료 계승
@@ -91,7 +114,8 @@
     healthLost: '체력 손실 시',
     debuffImmunityTriggered: '디버프 면역 발동 시',
     turnStart: '턴 시작 시',
-    beforeTurnEnd: '턴 종료 선언 직전'
+    beforeTurnEnd: '턴 종료 선언 직전',
+    passive: '상시 적용'
   });
 
   /* ------------------------------------------------------------------ *
@@ -722,9 +746,215 @@
       ])
   ];
 
-  const CATALOG = Object.freeze([...MATERIALS, ...COMPLETED_TOOLS, ...STANDALONE_TOOLS]);
+  /* ------------------------------------------------------------------ *
+   *  실패 부산물 종이 3종 (상점 판매 가능)
+   *  조합창에서 조합식이 틀렸을 때, 투입한 재료 중 최고 등급에 따라 1장이 나온다.
+   *   - 소문 등급 → 종이 조각 (4조각) / 괴담 등급 → 낡은 종이 (8조각) / 전설 등급 → 종이 (14조각)
+   * ------------------------------------------------------------------ */
+
+  function paperItem(id, name, grade, sellPrice, description) {
+    return {
+      id,
+      name,
+      kind: 'paper',
+      grade,
+      cost: 0,
+      sellPrice,
+      recipe: null,
+      target: null,
+      source: '실패 부산물',
+      description,
+      effects: []
+    };
+  }
+
+  const PAPER_ITEMS = [
+    paperItem('paper-scrap', '종이 조각', '소문', 4,
+      '조합식이 어긋나 뭉개진 종이 자락. 소문 등급 이하의 재료를 넣었다가 실패하면 나온다. 상점에 팔면 4조각.'),
+    paperItem('worn-paper', '낡은 종이', '괴담', 8,
+      '괴담 등급의 재료를 넣었다가 어긋나 나온 낡은 종이. 가장자리가 바랬다. 상점에 팔면 8조각.'),
+    paperItem('blank-paper', '종이', '전설', 14,
+      '전설 등급의 재료를 넣었다가 어긋나 나온 빈 종이. 아무것도 적혀 있지 않다. 상점에 팔면 14조각.')
+  ];
+
+  // 오조합 시 투입 재료의 최고 등급 → 지급할 종이 id
+  const FAILURE_PAPER_BY_GRADE = Object.freeze({
+    '소문': 'paper-scrap',
+    '괴담': 'worn-paper',
+    '전설': 'blank-paper'
+  });
+
+  const GRADE_RANK = Object.freeze({ '소문': 0, '괴담': 1, '전설': 2 });
+
+  /* ------------------------------------------------------------------ *
+   *  비밀 조합식 — 〈누군가의 종이〉 (완전 비밀)
+   *  어느 목록·상점·모험 해금 풀에도 절대 노출되지 않는다.
+   *  오직 플레이어가 조합창에 종이 5장을 직접 넣어 성공했을 때만 discoveredHiddenRecipes에 기록된다.
+   * ------------------------------------------------------------------ */
+
+  const SOMEONES_PAPER_RECIPE = Object.freeze([
+    SYNTHESIS_RULES.hiddenRecipeItemId,
+    SYNTHESIS_RULES.hiddenRecipeItemId,
+    SYNTHESIS_RULES.hiddenRecipeItemId,
+    SYNTHESIS_RULES.hiddenRecipeItemId,
+    SYNTHESIS_RULES.hiddenRecipeItemId
+  ]);
+  const SOMEONES_PAPER_FINAL_POWER_BONUS_PERCENT = SYNTHESIS_RULES.hiddenFinalPowerBonusPercent;
+
+  const HIDDEN_TOOLS = [
+    {
+      id: 'someones-paper',
+      name: '누군가의 종이',
+      kind: 'hidden',
+      tier: 'hidden',
+      isHidden: true,
+      secret: true,
+      grade: '전설',
+      cost: 0,
+      recipe: [...SOMEONES_PAPER_RECIPE],
+      allowDuplicateRecipe: true,
+      target: null,
+      source: '비밀 조합',
+      description: '빈 종이 다섯 장이 겹쳐져 한 사람의 종이가 된다. 종이 위에는 아무 이름도 없지만, 그것을 쥔 아군 모두가 더 강해진다.',
+      effects: [
+        {
+          type: '고유 지속',
+          name: '누군가의 최종 위력',
+          triggers: ['passive'],
+          text: '아군 모든 최종 위력 +100%.',
+          params: { finalPowerBonusPercent: SOMEONES_PAPER_FINAL_POWER_BONUS_PERCENT }
+        }
+      ],
+      inheritedEffects: []
+    }
+  ];
+
+  /* ------------------------------------------------------------------ *
+   *  2중 조합(2차 합성) 개념 도구 2종 (tier: 2 · 전설 · 14조각)
+   *  1차 완성 도구(합성) + 1차 완성 도구(합성) + 재료 도구의 3재료 조합.
+   *  재료 효과를 100% 계승(inherited)·강화(upgraded)한다(inheritedEffects 1:1 매핑).
+   * ------------------------------------------------------------------ */
+
+  // 2중 조합의 재료(1차 완성 도구 또는 재료 도구) 1종의 효과를 계승·강화한다.
+  function inheritSource(sourceId, mode, summary, triggers, params) {
+    const source = [...MATERIALS, ...COMPLETED_TOOLS].find(item => item.id === sourceId);
+    if (!source) throw new Error(`알 수 없는 2중 조합 재료입니다: ${sourceId}`);
+    return {
+      effect: {
+        type: '재료 계승',
+        name: `${mode === 'upgraded' ? '강화' : '계승'} · ${source.name}`,
+        materialId: sourceId,
+        mode,
+        triggers,
+        text: summary,
+        params
+      },
+      meta: { materialId: sourceId, materialName: source.name, mode, summary }
+    };
+  }
+
+  function tier2(id, name, grade, target, recipe, description, coreEffects, inherited = []) {
+    return {
+      id,
+      name,
+      kind: 'complete',
+      tier: 2,
+      grade,
+      cost: SYNTHESIS_RULES.tier2CraftCost,
+      recipe: [...recipe],
+      target,
+      description,
+      effects: [...coreEffects, ...inherited.map(entry => entry.effect)],
+      inheritedEffects: inherited.map(entry => ({ ...entry.meta }))
+    };
+  }
+
+  const TIER2_TOOLS = [
+    tier2('endless-voyage-legend', '끝나지 않는 항해의 전설', '전설', '끝나지 않는 항해',
+      ['drowned-blue-spear', 'empty-coffin-bell', 'rewound-thread-spool'],
+      '익사자들의 푸른 창과 빈 관을 끄는 종, 되감긴 실타래가 한데 감겨 끝없이 돌아가는 항해가 된다. 배는 가라앉지 않고 종은 멈추지 않으며 물은 끝없이 차오른다.',
+      [
+        {
+          type: '고유 지속',
+          name: '끝나지 않는 항해',
+          triggers: ['roundStart'],
+          text: '매 2라운드 시작 시 적 전체에게 `부식` +1을 부여하고 적 전체 속도 -2 (1턴)을 적용한다. `부식`은 최대 4중첩이다.',
+          params: {
+            everyRounds: 2,
+            applyStatusAllEnemies: { name: '부식', stacks: 1, maxStacks: 4 },
+            corrosionDefensePercentPerStack: -10,
+            corrosionShieldGainPercentPerStack: -15,
+            enemySpeedDelta: -2,
+            speedDownTurns: 1
+          }
+        },
+        {
+          type: '주기 발동',
+          name: '〈끝나지 않는 조공〉',
+          triggers: ['roundStart'],
+          text: '매 4라운드 시작 시 모든 적의 현재 체력·보호막 중 30%를 침식한다(강적·보스는 보호막 우선 침식 + 피해 상한 30). 빼앗은 총량의 50%를 아군 전체 보호막으로 분배한다.',
+          params: {
+            everyRounds: 4,
+            erodePercent: 30,
+            protectedTierCap: 30,
+            protectedTiers: ['강적', '보스'],
+            shieldFirstForProtected: true,
+            partyShieldSharePercent: 50
+          }
+        }
+      ],
+      [
+        inheritSource('drowned-blue-spear', 'inherited', '`부식`·〈용골 파괴〉·`가라앉지 않는 자` 유지.', ['attack', 'roundStart', 'lethal'], { retains: ['부식', '용골 파괴', '가라앉지 않는 자'], sourceToolId: 'drowned-blue-spear' }),
+        inheritSource('empty-coffin-bell', 'upgraded', '체력 손실 시 `침수` +1(최대 4), `만조의 종` 적 전체 속도 -3 (1턴).', ['healthPaidOrLost', 'attack', 'use'], { stack: '침수', maxStacks: 4, flatDamagePerStack: 2, tideOfBell: { enemySpeedDelta: -3, speedDownTurns: 1 } }),
+        inheritSource('rewound-thread-spool', 'upgraded', '라운드 시작 시 직전 라운드 시작 보호막 60% 재생.', ['roundStart'], { restorePercentOfLastRoundStartShield: 60 })
+      ]),
+
+    tier2('nameless-hero-record', '이름 없는 영웅의 기록', '전설', '이름 없는 영웅',
+      ['best-hero-figure', 'nameless-registry', 'dec31-calendar-page'],
+      '최고의 히어로 피규어와 이름을 지운 호적부, 12월 31일 달력 쪽이 겹쳐져 한 권의 기록이 된다. 이름은 없지만, 그것을 쥔 이의 곁에 선 이들은 모두 영웅이 된다.',
+      [
+        {
+          type: '고유 지속',
+          name: '기억의 투지',
+          triggers: ['allyHit', 'crit', 'allyDowned'],
+          text: '전투 중 아군이 피격·치명타·전투불능 중 하나를 겪을 때마다 `기억의 투지` +1(최대 5). 5중첩에 도달하면 즉시 추가 행동 1회 + 아군 전원 보호막 16 + 피해 +30% + 다음 공격이 〈영원의 합체 일격〉으로 발동한다.',
+          params: {
+            stack: '기억의 투지',
+            maxStacks: 5,
+            stacksPerEvent: 1,
+            triggerEvents: ['allyHit', 'crit', 'allyDowned'],
+            onMaxStacks: {
+              extraActions: 1,
+              partyShield: 16,
+              partyDamagePercent: 30,
+              nextAttack: { name: '〈영원의 합체 일격〉', ignoreShield: true, guaranteedCrit: true, damageMultiplier: 2, burn: 4 }
+            }
+          }
+        }
+      ],
+      [
+        inheritSource('best-hero-figure', 'inherited', '`열혈`·〈최종 합체 일격〉·`주인공 보정` 유지.', ['allyHit', 'crit', 'lethal'], { retains: ['열혈', '〈최종 합체 일격〉', '주인공 보정'], sourceToolId: 'best-hero-figure' }),
+        inheritSource('nameless-registry', 'upgraded', '`빈칸의 무게` 피해 +15% · 받는 피해 -10%(최대 3중첩), `이름 소거` 유지.', ['allyDowned', 'use'], { maxStacks: 3, partyDamagePercentPerStack: 15, partyDamageReductionPercentPerStack: 10, duration: 'battle', keepsNameErasure: true }),
+        inheritSource('dec31-calendar-page', 'upgraded', '2라운드마다 1턴간 모든 스킬 재사용 대기 -1.', ['roundStart'], { everyRounds: 2, cooldownReduction: 1, durationTurns: 1 })
+      ])
+  ];
+
+  const CATALOG = Object.freeze([...MATERIALS, ...COMPLETED_TOOLS, ...TIER2_TOOLS, ...HIDDEN_TOOLS, ...PAPER_ITEMS, ...STANDALONE_TOOLS]);
   const CATALOG_BY_ID = new Map(CATALOG.map(item => [item.id, item]));
   const CATALOG_BY_NAME = new Map(CATALOG.map(item => [item.name, item]));
+
+  // 조합식(도감·상점·모험 해금)에 노출되는 도구들 — 비밀 도구(HIDDEN_TOOLS)는 절대 포함하지 않는다.
+  const VISIBLE_RECIPE_TOOLS = Object.freeze([...COMPLETED_TOOLS, ...TIER2_TOOLS]);
+  const VISIBLE_RECIPE_BY_ID = new Map(VISIBLE_RECIPE_TOOLS.map(tool => [tool.id, tool]));
+  const HIDDEN_RECIPE_IDS = new Set(HIDDEN_TOOLS.map(tool => tool.id));
+  const HIDDEN_RECIPE_NAMES = new Set(HIDDEN_TOOLS.map(tool => tool.name));
+
+  function recipeSignature(ids) {
+    return ids.slice().sort().join('|');
+  }
+
+  const VISIBLE_RECIPE_BY_SIGNATURE = new Map(VISIBLE_RECIPE_TOOLS.map(tool => [recipeSignature(tool.recipe), tool]));
+  const HIDDEN_RECIPE_BY_SIGNATURE = new Map(HIDDEN_TOOLS.map(tool => [recipeSignature(tool.recipe), tool]));
 
   function findItem(key) {
     if (typeof key !== 'string') return null;
@@ -745,6 +975,9 @@
     const byId = new Map();
     const materials = [];
     const completedTools = [];
+    const tier2Tools = [];
+    const hiddenTools = [];
+    const paperItems = [];
     const standaloneTools = [];
 
     for (const item of catalog) {
@@ -758,8 +991,10 @@
       else seenNames.add(item.name);
       if (!CONCEPT_GRADES.includes(item.grade)) errors.push(`${label}: 등급 '${item.grade}'이(가) 정본 등급(소문·괴담·전설)이 아닙니다.`);
       if (typeof item.description !== 'string' || !item.description.trim()) errors.push(`${label}: 설명이 비어 있습니다.`);
-      if (item.kind !== 'standalone' && (typeof item.cost !== 'number' || !Number.isInteger(item.cost) || item.cost <= 0)) errors.push(`${label}: 조각 비용이 올바른 양의 정수가 아닙니다.`);
-      if (!Array.isArray(item.effects) || item.effects.length === 0) {
+      if (item.kind !== 'standalone' && item.kind !== 'paper' && item.kind !== 'hidden' && (typeof item.cost !== 'number' || !Number.isInteger(item.cost) || item.cost <= 0)) errors.push(`${label}: 조각 비용이 올바른 양의 정수가 아닙니다.`);
+      if (item.kind === 'paper') {
+        if (item.effects !== undefined && !Array.isArray(item.effects)) errors.push(`${label}: effects는 배열이어야 합니다.`);
+      } else if (!Array.isArray(item.effects) || item.effects.length === 0) {
         errors.push(`${label}: 효과가 비어 있습니다.`);
       } else {
         item.effects.forEach((effect, index) => {
@@ -774,9 +1009,14 @@
         });
       }
       if (item.kind === 'material') materials.push(item);
-      else if (item.kind === 'complete') completedTools.push(item);
+      else if (item.kind === 'complete') {
+        if (item.tier === 2) tier2Tools.push(item);
+        else completedTools.push(item);
+      }
       else if (item.kind === 'standalone') standaloneTools.push(item);
-      else errors.push(`${label}: kind가 material, complete, standalone 중 하나가 아닙니다.`);
+      else if (item.kind === 'paper') paperItems.push(item);
+      else if (item.kind === 'hidden') hiddenTools.push(item);
+      else errors.push(`${label}: kind가 material, complete, standalone, paper, hidden 중 하나가 아닙니다.`);
     }
 
     for (const item of materials) {
@@ -890,6 +1130,146 @@
       }
     }
 
+    // 2중 조합(2차 합성) 도구 검증: tier 2 · 전설 · 14조각 · 1차 완성 도구 포함 · 재료 계승·강화 1:1 매핑
+    for (const item of tier2Tools) {
+      if (item.tier !== 2) errors.push(`${item.id}: 2중 조합 도구는 tier가 2여야 합니다.`);
+      if (item.grade !== SYNTHESIS_RULES.tier2Grade) errors.push(`${item.id}: 2중 조합 도구 등급은 ${SYNTHESIS_RULES.tier2Grade}이어야 합니다(현재 ${item.grade}).`);
+      if (item.cost !== SYNTHESIS_RULES.tier2CraftCost) errors.push(`${item.id}: 2중 조합비는 ${SYNTHESIS_RULES.tier2CraftCost}조각이어야 합니다(현재 ${item.cost}).`);
+      if (typeof item.target !== 'string' || !item.target.trim()) errors.push(`${item.id}: 대상(target)이 비어 있습니다.`);
+      if (!Array.isArray(item.recipe) || item.recipe.length < SYNTHESIS_RULES.minRecipeSize) { errors.push(`${item.id}: 2중 조합 도구에는 ${SYNTHESIS_RULES.minRecipeSize}개 이상의 조합 재료가 필요합니다.`); continue; }
+      if (new Set(item.recipe).size !== item.recipe.length) errors.push(`${item.id}: 2중 조합에 같은 재료가 중복됩니다.`);
+      let tier1SourceCount = 0;
+      for (const sourceId of item.recipe) {
+        const source = byId.get(sourceId);
+        if (!source) { errors.push(`${item.id}: 조합 재료 '${sourceId}'가 카탈로그에 없습니다.`); continue; }
+        if (source.kind === 'complete' && source.tier === 2) errors.push(`${item.id}: '${sourceId}'는 2중 조합 도구여서 2중 조합 재료로 쓸 수 없습니다.`);
+        else if (source.kind === 'complete') tier1SourceCount += 1;
+        else if (source.kind === 'material') { /* 재료 도구 허용 */ }
+        else errors.push(`${item.id}: '${sourceId}'는 2중 조합 재료(1차 완성 도구 또는 재료 도구)가 아닙니다.`);
+      }
+      if (tier1SourceCount === 0) errors.push(`${item.id}: 2중 조합에는 1차 완성 도구가 최소 1개 포함되어야 합니다.`);
+      const itemEffects = Array.isArray(item.effects) ? item.effects : [];
+      if (itemEffects.length === 0) errors.push(`${item.id}: 효과가 비어 있습니다.`);
+      itemEffects.forEach((effect, index) => {
+        const where = `${item.id}: ${index + 1}번 효과`;
+        if (!effect || typeof effect !== 'object') return;
+        if (!COMPLETED_EFFECT_TYPES.includes(effect.type)) errors.push(`${where} 종류 '${effect.type}'가 올바르지 않습니다.`);
+        if (typeof effect.name !== 'string' || !effect.name.trim()) errors.push(`${where} 이름이 비어 있습니다.`);
+        if (effect.type === '재료 계승') {
+          if (!item.recipe.includes(effect.materialId)) errors.push(`${where} 재료 계승의 materialId '${effect.materialId}'가 조합식에 없습니다.`);
+          if (!INHERIT_MODES.includes(effect.mode)) errors.push(`${where} 재료 계승의 mode '${effect.mode}'가 올바르지 않습니다.`);
+        }
+      });
+      // 전역 규칙 1: 2중 조합 레시피 재료 ID와 inheritedEffects의 100% 1:1 매핑 검증.
+      if (!Array.isArray(item.inheritedEffects)) {
+        errors.push(`${item.id}: inheritedEffects 배열이 없습니다.`);
+        continue;
+      }
+      const coveredSourceIds = [];
+      item.inheritedEffects.forEach((entry, index) => {
+        const where = `${item.id}: inheritedEffects ${index + 1}번`;
+        if (!entry || typeof entry !== 'object') { errors.push(`${where}가 객체가 아닙니다.`); return; }
+        if (typeof entry.materialId !== 'string' || !entry.materialId) { errors.push(`${where}에 materialId가 없습니다.`); return; }
+        const source = byId.get(entry.materialId);
+        if (!source || (source.kind !== 'material' && !(source.kind === 'complete' && source.tier !== 2))) { errors.push(`${where}의 materialId '${entry.materialId}'가 2중 조합 재료 도구가 아닙니다.`); return; }
+        if (!item.recipe.includes(entry.materialId)) errors.push(`${where}의 재료 '${entry.materialId}'가 조합식에 없습니다.`);
+        if (coveredSourceIds.includes(entry.materialId)) errors.push(`${where}의 재료 '${entry.materialId}'가 중복 매핑됩니다.`);
+        coveredSourceIds.push(entry.materialId);
+        if (entry.materialName !== source.name) errors.push(`${where}의 materialName이 '${source.name}'이어야 합니다(현재 '${entry.materialName}').`);
+        if (!INHERIT_MODES.includes(entry.mode)) errors.push(`${where}의 mode '${entry.mode}'는 inherited 또는 upgraded여야 합니다.`);
+        if (typeof entry.summary !== 'string' || !entry.summary.trim()) errors.push(`${where}의 summary가 비어 있습니다.`);
+        if (entry.mode === 'upgraded' && source.effects && source.effects[0] && entry.summary === source.effects[0].text) {
+          errors.push(`${where}는 upgraded인데 재료 효과와 문장이 같습니다(강화 내용이 필요).`);
+        }
+        const linked = itemEffects.find(effect => effect && effect.type === '재료 계승' && effect.materialId === entry.materialId);
+        if (!linked) errors.push(`${where}에 대응하는 '재료 계승' 효과가 effects에 없습니다.`);
+        else {
+          if (linked.text !== entry.summary) errors.push(`${where}의 summary가 effects의 재료 계승 문장과 일치하지 않습니다.`);
+          if (linked.mode !== entry.mode) errors.push(`${where}의 mode가 effects의 재료 계승 mode와 일치하지 않습니다.`);
+        }
+      });
+      for (const sourceId of item.recipe) {
+        if (!coveredSourceIds.includes(sourceId)) errors.push(`${item.id}: 조합 재료 '${sourceId}'의 효과가 inheritedEffects에 계승·강화되지 않았습니다.`);
+      }
+      for (const effect of itemEffects) {
+        if (effect && effect.type === '재료 계승' && !item.inheritedEffects.some(entry => entry && entry.materialId === effect.materialId)) {
+          errors.push(`${item.id}: effects의 재료 계승 '${effect.materialId}'가 inheritedEffects에 없습니다.`);
+        }
+      }
+    }
+
+    // 실패 부산물 종이 3종 검증: 등급별 1종(소문·괴담·전설), 판매가 4·8·14조각, 조각 비용 0.
+    const seenPaperGrades = new Set();
+    for (const item of paperItems) {
+      if (item.cost !== 0) errors.push(`${item.id}: 종이류는 조각 비용이 0이어야 합니다(현재 ${item.cost}).`);
+      if (!Number.isInteger(item.sellPrice) || item.sellPrice <= 0) errors.push(`${item.id}: 종이 판매가(sellPrice)가 올바른 양의 정수가 아닙니다.`);
+      else if (SYNTHESIS_RULES.paperSellPriceByGrade[item.grade] !== undefined && item.sellPrice !== SYNTHESIS_RULES.paperSellPriceByGrade[item.grade]) {
+        errors.push(`${item.id}: ${item.grade} 종이 판매가는 ${SYNTHESIS_RULES.paperSellPriceByGrade[item.grade]}조각이어야 합니다(현재 ${item.sellPrice}).`);
+      }
+      if (seenPaperGrades.has(item.grade)) errors.push(`${item.id}: ${item.grade} 등급 종이가 중복됩니다.`);
+      seenPaperGrades.add(item.grade);
+      if (item.recipe !== null && item.recipe !== undefined) errors.push(`${item.id}: 종이류는 recipe를 가질 수 없습니다.`);
+      if (item.target !== null && item.target !== undefined) errors.push(`${item.id}: 종이류는 target을 가질 수 없습니다.`);
+    }
+    for (const grade of CONCEPT_GRADES) {
+      if (!paperItems.some(item => item.grade === grade)) errors.push(`${grade} 등급 종이가 없습니다.`);
+    }
+    for (const [grade, paperId] of Object.entries(FAILURE_PAPER_BY_GRADE)) {
+      const paper = paperItems.find(item => item.id === paperId);
+      if (!paper || paper.grade !== grade) errors.push(`실패 부산물 매핑 오류: ${grade} 등급 → '${paperId}' 종이가 없습니다.`);
+    }
+
+    // 비밀 조합 도구 검증: isHidden · secret · tier 'hidden' · 전설 · 0조각 · 종이 5장 · 최종 위력 +100%.
+    for (const item of hiddenTools) {
+      if (item.isHidden !== true) errors.push(`${item.id}: 비밀 조합 도구는 isHidden이 true여야 합니다.`);
+      if (item.secret !== true) errors.push(`${item.id}: 비밀 조합 도구는 secret이 true여야 합니다.`);
+      if (item.tier !== 'hidden') errors.push(`${item.id}: 비밀 조합 도구는 tier가 'hidden'이어야 합니다.`);
+      if (item.grade !== '전설') errors.push(`${item.id}: 비밀 조합 도구 등급은 전설이어야 합니다(현재 ${item.grade}).`);
+      if (item.cost !== 0) errors.push(`${item.id}: 비밀 조합 도구의 조합비는 0조각이어야 합니다(현재 ${item.cost}).`);
+      if (!Array.isArray(item.recipe) || item.recipe.length !== SYNTHESIS_RULES.hiddenRecipeCount) {
+        errors.push(`${item.id}: 비밀 조합식은 종이 ${SYNTHESIS_RULES.hiddenRecipeCount}장 조합이어야 합니다.`);
+      } else {
+        if (item.recipe.some(id => id !== SYNTHESIS_RULES.hiddenRecipeItemId)) errors.push(`${item.id}: 비밀 조합식의 재료는 전부 '${SYNTHESIS_RULES.hiddenRecipeItemId}'(종이)여야 합니다.`);
+        for (const id of item.recipe) {
+          const paper = byId.get(id);
+          if (!paper || paper.kind !== 'paper') errors.push(`${item.id}: 비밀 조합 재료 '${id}'가 종이류가 아닙니다.`);
+        }
+      }
+      const hiddenEffects = Array.isArray(item.effects) ? item.effects : [];
+      const hasFinalPowerBonus = hiddenEffects.some(effect => effect && effect.params && effect.params.finalPowerBonusPercent === SOMEONES_PAPER_FINAL_POWER_BONUS_PERCENT);
+      if (!hasFinalPowerBonus) errors.push(`${item.id}: 비밀 조합 도구는 finalPowerBonusPercent ${SOMEONES_PAPER_FINAL_POWER_BONUS_PERCENT} 효과가 있어야 합니다.`);
+    }
+
+    // 비밀 조합식 비노출 검증: 어느 공개 목록·상점·모험 해금 풀·도감에도 절대 나타나면 안 된다.
+    for (const hidden of hiddenTools) {
+      const visibleRecipes = getVisibleRecipes();
+      if (visibleRecipes.some(recipe => recipe.recipeId === hidden.id || recipe.name === hidden.name)) {
+        errors.push(`${hidden.id}: 비밀 조합식이 getVisibleRecipes()에 노출됩니다.`);
+      }
+      const probeState = createWorkshopState({ pieces: 999, items: {} });
+      const scrolls = getShopRecipeScrolls(probeState);
+      if (scrolls.some(scroll => scroll.recipeId === hidden.id || scroll.name === hidden.name)) {
+        errors.push(`${hidden.id}: 비밀 조합식이 상점 조합식서 목록에 노출됩니다.`);
+      }
+      const bookJson = JSON.stringify(getVisibleRecipeBook(probeState));
+      if (bookJson.includes(hidden.id) || bookJson.includes(hidden.name)) {
+        errors.push(`${hidden.id}: 비밀 조합식이 미발견 상태의 조합식 도감에 노출됩니다.`);
+      }
+      const rollState = createWorkshopState({ pieces: 0, items: {} });
+      for (let i = 0; i < VISIBLE_RECIPE_TOOLS.length + 3; i += 1) {
+        const unlock = unlockRandomAdventureRecipe(rollState, () => (i % VISIBLE_RECIPE_TOOLS.length) / VISIBLE_RECIPE_TOOLS.length);
+        if (!unlock.ok) break;
+        if (unlock.recipeId === hidden.id) { errors.push(`${hidden.id}: 비밀 조합식이 모험 해금 풀에 노출됩니다.`); break; }
+      }
+      if (rollState.discoveredHiddenRecipes.has(hidden.id)) errors.push(`${hidden.id}: 비밀 조합식이 모험 해금으로 발견 처리되었습니다.`);
+      if (VISIBLE_RECIPE_TOOLS.some(tool => tool.id === hidden.id) || COMPLETED_TOOLS.some(tool => tool.id === hidden.id)) {
+        errors.push(`${hidden.id}: 비밀 조합 도구가 공개 조합 목록에 들어 있습니다.`);
+      }
+      if (findRecipeByMaterials([...hidden.recipe]) !== null) {
+        errors.push(`${hidden.id}: 비밀 조합식이 findRecipeByMaterials()로 찾아집니다.`);
+      }
+    }
+
     for (const mat of materials) {
       if (!materialUsedBy.has(mat.id)) errors.push(`${mat.id}: 어떤 조합식에도 쓰이지 않습니다.`);
     }
@@ -906,9 +1286,12 @@
     }
 
     if (materials.length !== SYNTHESIS_RULES.expectedMaterialCount) errors.push(`재료 개념 도구는 ${SYNTHESIS_RULES.expectedMaterialCount}종이어야 합니다(현재 ${materials.length}종).`);
-    if (completedTools.length !== SYNTHESIS_RULES.expectedCompletedCount) errors.push(`완성 개념 도구는 ${SYNTHESIS_RULES.expectedCompletedCount}종이어야 합니다(현재 ${completedTools.length}종).`);
+    if (completedTools.length !== SYNTHESIS_RULES.expectedCompletedCount) errors.push(`1차 완성 개념 도구는 ${SYNTHESIS_RULES.expectedCompletedCount}종이어야 합니다(현재 ${completedTools.length}종).`);
+    if (tier2Tools.length !== SYNTHESIS_RULES.expectedTier2Count) errors.push(`2중 조합 개념 도구는 ${SYNTHESIS_RULES.expectedTier2Count}종이어야 합니다(현재 ${tier2Tools.length}종).`);
+    if (hiddenTools.length !== SYNTHESIS_RULES.expectedHiddenCount) errors.push(`비밀 조합 개념 도구는 ${SYNTHESIS_RULES.expectedHiddenCount}종이어야 합니다(현재 ${hiddenTools.length}종).`);
+    if (paperItems.length !== SYNTHESIS_RULES.expectedPaperCount) errors.push(`실패 부산물 종이는 ${SYNTHESIS_RULES.expectedPaperCount}종이어야 합니다(현재 ${paperItems.length}종).`);
     if (standaloneTools.length !== SYNTHESIS_RULES.expectedStandaloneCount) errors.push(`단독 획득 개념 도구는 ${SYNTHESIS_RULES.expectedStandaloneCount}종이어야 합니다(현재 ${standaloneTools.length}종).`);
-    const expectedTotal = SYNTHESIS_RULES.expectedMaterialCount + SYNTHESIS_RULES.expectedCompletedCount + SYNTHESIS_RULES.expectedStandaloneCount;
+    const expectedTotal = SYNTHESIS_RULES.expectedMaterialCount + SYNTHESIS_RULES.expectedCompletedCount + SYNTHESIS_RULES.expectedTier2Count + SYNTHESIS_RULES.expectedHiddenCount + SYNTHESIS_RULES.expectedPaperCount + SYNTHESIS_RULES.expectedStandaloneCount;
     if (catalog.length !== expectedTotal) errors.push(`카탈로그는 ${expectedTotal}종이어야 합니다(현재 ${catalog.length}종).`);
 
     return {
@@ -918,6 +1301,9 @@
         total: catalog.length,
         materials: materials.length,
         completed: completedTools.length,
+        tier2: tier2Tools.length,
+        hidden: hiddenTools.length,
+        papers: paperItems.length,
         standalone: standaloneTools.length,
         grades: [...CONCEPT_GRADES],
         materialGrades: {
@@ -932,6 +1318,11 @@
           '소문': standaloneTools.filter(t => t.grade === '소문').length,
           '괴담': standaloneTools.filter(t => t.grade === '괴담').length,
           '전설': standaloneTools.filter(t => t.grade === '전설').length
+        },
+        paperGrades: {
+          '소문': paperItems.filter(p => p.grade === '소문').length,
+          '괴담': paperItems.filter(p => p.grade === '괴담').length,
+          '전설': paperItems.filter(p => p.grade === '전설').length
         }
       }
     };
@@ -971,10 +1362,14 @@
     }
     const ownedPieces = inventory.pieces;
     if (target.kind !== 'complete') {
+      const kindLabel = target.kind === 'standalone' ? '단독 획득 개념 도구'
+        : target.kind === 'paper' ? '실패 부산물 종이'
+        : target.kind === 'hidden' ? '비밀 조합 도구(별도 조합창 전용)'
+        : '재료 개념 도구';
       return {
         ok: false, reason: 'not_a_recipe', target, targetId: target.id, targetName: target.name,
         missingMaterials: [], missingMaterialNames: [], missingPieces: 0, requiredPieces: 0, ownedPieces,
-        message: `${target.name}은(는) 조합 대상 완성 도구가 아닌 ${target.kind === 'standalone' ? '단독 획득 개념 도구' : '재료 개념 도구'}입니다.`
+        message: `${target.name}은(는) 조합 대상 완성 도구가 아닌 ${kindLabel}입니다.`
       };
     }
     if ((inventory.items[target.id] || 0) > 0) {
@@ -1044,6 +1439,343 @@
     if (new Set(ids).size !== ids.length) return null;
     const signature = ids.slice().sort().join('|');
     return COMPLETED_TOOLS.find(tool => tool.recipe.slice().sort().join('|') === signature) || null;
+  }
+
+  /* ------------------------------------------------------------------ *
+   *  별도 조합창(workshop) · 조합식 발견·구매·모험 해금 · 종이 판매
+   *  state = createWorkshopState() → { inventory, discoveredRecipes: Set,
+   *    discoveredHiddenRecipes: Set, synthesisLog: [] }
+   * ------------------------------------------------------------------ */
+
+  function requireWorkshopState(state) {
+    if (!state || typeof state !== 'object' || !state.inventory ||
+        !(state.discoveredRecipes instanceof Set) || !(state.discoveredHiddenRecipes instanceof Set) ||
+        !Array.isArray(state.synthesisLog)) {
+      throw new Error('유효한 조합창 상태가 아닙니다. createWorkshopState()로 만들어 주세요.');
+    }
+    return state;
+  }
+
+  function createWorkshopState(initialInventory = {}) {
+    const inventory = cloneInventory(createInventory(initialInventory || {}));
+    return {
+      inventory,
+      discoveredRecipes: new Set(),
+      discoveredHiddenRecipes: new Set(),
+      synthesisLog: []
+    };
+  }
+
+  // 조합에 실패했을 때(오조합) 투입 재료의 최고 등급에 따라 지급할 종이.
+  function failurePaperForInputs(items) {
+    let highestGrade = '소문';
+    for (const item of items) {
+      if (GRADE_RANK[item.grade] > GRADE_RANK[highestGrade]) highestGrade = item.grade;
+    }
+    const paperId = FAILURE_PAPER_BY_GRADE[highestGrade];
+    return { highestGrade, paperId, paper: CATALOG_BY_ID.get(paperId) };
+  }
+
+  // 별도 조합창: 플레이어가 직접 넣은 inputIds 배열(중복 허용 — 종이 5장!)을 조합식과 대조한다.
+  // 성공: 재료 소모 + 조합비 차감 → 완성 도구 1개 지급 + 조합식 자동 발견 등록.
+  // 오조합: 투입 재료 전부 소모 + 최고 등급에 따른 종이 1장 지급(조합비는 차감하지 않음).
+  // 입력 오류·재고 부족·조각 부족·중복 보유: 상태를 전혀 바꾸지 않는 원자적 실패(status: 'invalid_input').
+  function attemptManualSynthesis(state, inputIds, options = {}) {
+    requireWorkshopState(state);
+
+    const invalidInput = (reason, message, extra = {}) => ({
+      ok: false, status: 'invalid_input', reason, message,
+      state, inventory: state.inventory, crafted: null, recipeId: null,
+      spentPieces: 0, consumed: [], createdPaperId: null, createdPaperName: null,
+      discoveredNew: false, hidden: false, ...extra
+    });
+
+    if (!Array.isArray(inputIds) || inputIds.length === 0) {
+      return invalidInput('empty_input', '조합창에 넣은 재료가 없습니다.');
+    }
+    const resolved = [];
+    for (const key of inputIds) {
+      const item = findItem(key);
+      if (!item) return invalidInput('unknown_item', `알 수 없는 개념 도구입니다: ${key}`, { unknown: String(key) });
+      resolved.push(item);
+    }
+
+    // 재고 확인(중복 투입 수량 포함). 부족하면 아무것도 바꾸지 않는다.
+    const needed = new Map();
+    for (const item of resolved) needed.set(item.id, (needed.get(item.id) || 0) + 1);
+    const missing = [];
+    for (const [id, need] of needed) {
+      const have = state.inventory.items[id] || 0;
+      if (have < need) missing.push({ id, name: CATALOG_BY_ID.get(id).name, needed: need, have });
+    }
+    if (missing.length) {
+      return invalidInput('missing_inputs',
+        `재고가 부족한 재료가 있습니다: ${missing.map(m => `${m.name}(필요 ${m.needed}, 보유 ${m.have})`).join(', ')}.`, { missing });
+    }
+
+    const ids = resolved.map(item => item.id);
+    const signature = recipeSignature(ids);
+    const consumedSummary = () => [...needed].map(([id, quantity]) => {
+      const item = CATALOG_BY_ID.get(id);
+      return { id, name: item.name, grade: item.grade, quantity };
+    });
+    const reduceInputs = (next) => {
+      for (const [id, quantity] of needed) {
+        next.items[id] -= quantity;
+        if (next.items[id] <= 0) delete next.items[id];
+      }
+    };
+    const pushLog = (entry) => {
+      state.synthesisLog.push({ index: state.synthesisLog.length, ...entry });
+    };
+
+    // 1) 비밀 조합식: 종이 5장 → 누군가의 종이 (조합비 0조각). 발견 시에만 discoveredHiddenRecipes에 기록.
+    const hiddenRecipe = HIDDEN_RECIPE_BY_SIGNATURE.get(signature) || null;
+    if (hiddenRecipe) {
+      if ((state.inventory.items[hiddenRecipe.id] || 0) > 0) {
+        return invalidInput('already_owned', `${hiddenRecipe.name}은(는) 이미 보유하고 있어 다시 조합할 수 없습니다.`, { recipeId: hiddenRecipe.id });
+      }
+      const next = cloneInventory(state.inventory);
+      reduceInputs(next);
+      next.items[hiddenRecipe.id] = (next.items[hiddenRecipe.id] || 0) + 1;
+      state.inventory = next;
+      const wasDiscovered = state.discoveredHiddenRecipes.has(hiddenRecipe.id);
+      state.discoveredHiddenRecipes.add(hiddenRecipe.id);
+      const consumed = consumedSummary();
+      const message = `${hiddenRecipe.name} 조합 완성!`;
+      pushLog({ type: 'manual_synthesis', status: 'success', hidden: true, recipeId: hiddenRecipe.id, inputs: ids, consumed, spentPieces: 0, createdPaperId: null, message });
+      return {
+        ok: true, status: 'success', reason: null, message,
+        state, inventory: state.inventory, crafted: hiddenRecipe, recipeId: hiddenRecipe.id,
+        spentPieces: 0, consumed, createdPaperId: null, createdPaperName: null,
+        discoveredNew: !wasDiscovered, hidden: true
+      };
+    }
+
+    // 2) 일반 1차·2차 조합식 일치
+    const recipe = VISIBLE_RECIPE_BY_SIGNATURE.get(signature) || null;
+    if (recipe) {
+      if ((state.inventory.items[recipe.id] || 0) > 0) {
+        return invalidInput('already_owned', `${recipe.name}은(는) 이미 보유하고 있어 다시 조합할 수 없습니다.`, { recipeId: recipe.id });
+      }
+      if (state.inventory.pieces < recipe.cost) {
+        const missingPieces = recipe.cost - state.inventory.pieces;
+        return invalidInput('insufficient_pieces', `잔향 조각이 부족합니다. ${missingPieces}조각 더 필요합니다.`, {
+          recipeId: recipe.id, requiredPieces: recipe.cost, ownedPieces: state.inventory.pieces, missingPieces
+        });
+      }
+      const next = cloneInventory(state.inventory);
+      reduceInputs(next);
+      next.pieces -= recipe.cost;
+      next.items[recipe.id] = (next.items[recipe.id] || 0) + 1;
+      state.inventory = next;
+      const wasDiscovered = state.discoveredRecipes.has(recipe.id);
+      state.discoveredRecipes.add(recipe.id);
+      const consumed = consumedSummary();
+      const message = `${recipe.name} 조합 완성!`;
+      pushLog({ type: 'manual_synthesis', status: 'success', hidden: false, recipeId: recipe.id, inputs: ids, consumed, spentPieces: recipe.cost, createdPaperId: null, message });
+      return {
+        ok: true, status: 'success', reason: null, message,
+        state, inventory: state.inventory, crafted: recipe, recipeId: recipe.id,
+        tier: recipe.tier === 2 ? 2 : 1,
+        spentPieces: recipe.cost, consumed, createdPaperId: null, createdPaperName: null,
+        discoveredNew: !wasDiscovered, hidden: false
+      };
+    }
+
+    // 3) 오조합: 투입 재료 소모 + 최고 등급에 따른 종이 1장 (조합비는 차감하지 않음)
+    const { highestGrade, paperId, paper } = failurePaperForInputs(resolved);
+    const next = cloneInventory(state.inventory);
+    reduceInputs(next);
+    next.items[paperId] = (next.items[paperId] || 0) + 1;
+    state.inventory = next;
+    const consumed = consumedSummary();
+    const message = `조합식이 맞지 않아 투입한 재료가 소모되고 ${paper.name} 1장이 되었습니다.`;
+    pushLog({ type: 'manual_synthesis', status: 'failed_paper_created', hidden: false, recipeId: null, inputs: ids, consumed, spentPieces: 0, createdPaperId: paperId, highestGrade, message });
+    return {
+      ok: false, status: 'failed_paper_created', reason: 'recipe_mismatch', message,
+      state, inventory: state.inventory, crafted: null, recipeId: null,
+      spentPieces: 0, consumed, createdPaperId: paperId, createdPaperName: paper.name,
+      highestGrade, discoveredNew: false, hidden: false
+    };
+  }
+
+  // 종이 재고를 차감하고 판매가 × 수량만큼 조각을 지급한다. 실패 시 재고를 바꾸지 않는다(원자적 실패).
+  function sellPaperItem(inventory, paperId, count = 1) {
+    const paper = findItem(paperId);
+    if (!paper) {
+      return { ok: false, reason: 'unknown_item', message: `알 수 없는 개념 도구입니다: ${paperId}`, inventory, paperId: null, paperName: null, count: 0, unitPrice: 0, piecesGained: 0, pieces: inventory?.pieces ?? 0 };
+    }
+    if (paper.kind !== 'paper') {
+      return { ok: false, reason: 'not_paper_item', message: `${paper.name}은(는) 상점에 팔 수 있는 종이가 아닙니다.`, inventory, paperId: paper.id, paperName: paper.name, count: 0, unitPrice: 0, piecesGained: 0, pieces: inventory?.pieces ?? 0 };
+    }
+    if (!Number.isInteger(count) || count <= 0) {
+      return { ok: false, reason: 'invalid_count', message: '판매 수량은 1 이상의 정수여야 합니다.', inventory, paperId: paper.id, paperName: paper.name, count, unitPrice: paper.sellPrice, piecesGained: 0, pieces: inventory?.pieces ?? 0 };
+    }
+    const have = inventory?.items?.[paper.id] || 0;
+    if (have < count) {
+      return { ok: false, reason: 'insufficient_paper', message: `${paper.name}이(가) 부족합니다(보유 ${have}장, 필요 ${count}장).`, inventory, paperId: paper.id, paperName: paper.name, count, unitPrice: paper.sellPrice, piecesGained: 0, pieces: inventory?.pieces ?? 0 };
+    }
+    const next = cloneInventory(inventory);
+    next.items[paper.id] -= count;
+    if (next.items[paper.id] <= 0) delete next.items[paper.id];
+    const piecesGained = paper.sellPrice * count;
+    next.pieces += piecesGained;
+    return {
+      ok: true, reason: null, message: `${paper.name} ${count}장을 팔아 ${piecesGained}조각을 받았습니다.`,
+      inventory: next, paperId: paper.id, paperName: paper.name, count,
+      unitPrice: paper.sellPrice, piecesGained, pieces: next.pieces
+    };
+  }
+
+  // 공개 조합식(1차 + 2중). 비밀 조합식은 절대 포함되지 않는다.
+  function getVisibleRecipes() {
+    return VISIBLE_RECIPE_TOOLS.map(tool => ({
+      recipeId: tool.id,
+      name: tool.name,
+      grade: tool.grade,
+      tier: tool.tier === 2 ? 2 : 1,
+      cost: tool.cost,
+      recipe: [...tool.recipe],
+      recipeNames: tool.recipe.map(id => CATALOG_BY_ID.get(id).name)
+    }));
+  }
+
+  function findVisibleRecipe(key) {
+    if (typeof key !== 'string') return null;
+    const byId = VISIBLE_RECIPE_BY_ID.get(key);
+    if (byId) return byId;
+    return VISIBLE_RECIPE_TOOLS.find(tool => tool.name === key) || null;
+  }
+
+  function getRecipeScrollPrice(tool) {
+    if (!tool) return 0;
+    if (tool.tier === 2) return SYNTHESIS_RULES.tier2RecipeScrollPrice;
+    return SYNTHESIS_RULES.recipeScrollPriceByGrade[tool.grade] ?? 0;
+  }
+
+  // 상점에서 구매 가능한 미해금 일반·2중 조합식서 목록. 비밀 조합식은 절대 제외한다.
+  function getShopRecipeScrolls(state) {
+    const discovered = state && state.discoveredRecipes instanceof Set ? state.discoveredRecipes : new Set();
+    return VISIBLE_RECIPE_TOOLS
+      .filter(tool => !discovered.has(tool.id))
+      .map(tool => ({
+        recipeId: tool.id,
+        name: tool.name,
+        grade: tool.grade,
+        tier: tool.tier === 2 ? 2 : 1,
+        price: getRecipeScrollPrice(tool)
+      }));
+  }
+
+  // 조각을 지불하고 조합식서를 산다. 비밀 조합식 id/이름은 거부한다.
+  function buyRecipeScroll(state, recipeId) {
+    requireWorkshopState(state);
+    if (typeof recipeId === 'string' && (HIDDEN_RECIPE_IDS.has(recipeId) || HIDDEN_RECIPE_NAMES.has(recipeId))) {
+      return { ok: false, reason: 'hidden_not_for_sale', message: '비밀 조합식은 상점에서 팔지 않습니다.', state, inventory: state.inventory, recipeId: null, price: 0, spentPieces: 0, discoveredNew: false };
+    }
+    const tool = findVisibleRecipe(recipeId);
+    if (!tool) {
+      return { ok: false, reason: 'unknown_recipe', message: `알 수 없는 조합식입니다: ${recipeId}`, state, inventory: state.inventory, recipeId: null, price: 0, spentPieces: 0, discoveredNew: false };
+    }
+    if (state.discoveredRecipes.has(tool.id)) {
+      return { ok: false, reason: 'already_discovered', message: `${tool.name} 조합식은 이미 알고 있습니다.`, state, inventory: state.inventory, recipeId: tool.id, price: 0, spentPieces: 0, discoveredNew: false };
+    }
+    const price = getRecipeScrollPrice(tool);
+    if (state.inventory.pieces < price) {
+      const missingPieces = price - state.inventory.pieces;
+      return { ok: false, reason: 'insufficient_pieces', message: `잔향 조각이 부족합니다. ${missingPieces}조각 더 필요합니다.`, state, inventory: state.inventory, recipeId: tool.id, price, requiredPieces: price, ownedPieces: state.inventory.pieces, missingPieces, spentPieces: 0, discoveredNew: false };
+    }
+    state.inventory = { pieces: state.inventory.pieces - price, items: { ...state.inventory.items } };
+    state.discoveredRecipes.add(tool.id);
+    state.synthesisLog.push({ index: state.synthesisLog.length, type: 'scroll_purchase', status: 'success', recipeId: tool.id, spentPieces: price });
+    return {
+      ok: true, reason: null, message: `${tool.name} 조합식서를 ${price}조각에 구매했습니다.`,
+      state, inventory: state.inventory, recipeId: tool.id,
+      recipe: [...tool.recipe], recipeNames: tool.recipe.map(id => CATALOG_BY_ID.get(id).name),
+      price, spentPieces: price, discoveredNew: true
+    };
+  }
+
+  // 모험 보상으로 조합식을 개방한다. 비밀 조합식 id/이름은 거부한다.
+  function unlockRecipeFromAdventure(state, recipeId) {
+    requireWorkshopState(state);
+    if (typeof recipeId === 'string' && (HIDDEN_RECIPE_IDS.has(recipeId) || HIDDEN_RECIPE_NAMES.has(recipeId))) {
+      return { ok: false, reason: 'hidden_not_unlockable', message: '비밀 조합식은 모험 해금 대상이 아닙니다.', state, inventory: state.inventory, recipeId: null, recipe: null, discoveredNew: false };
+    }
+    const tool = findVisibleRecipe(recipeId);
+    if (!tool) {
+      return { ok: false, reason: 'unknown_recipe', message: `알 수 없는 조합식입니다: ${recipeId}`, state, inventory: state.inventory, recipeId: null, recipe: null, discoveredNew: false };
+    }
+    const already = state.discoveredRecipes.has(tool.id);
+    if (!already) {
+      state.discoveredRecipes.add(tool.id);
+      state.synthesisLog.push({ index: state.synthesisLog.length, type: 'adventure_unlock', status: 'success', recipeId: tool.id, spentPieces: 0 });
+    }
+    return {
+      ok: true, reason: null, alreadyDiscovered: already, discoveredNew: !already,
+      message: already ? `${tool.name} 조합식은 이미 알고 있습니다.` : `모험 보상으로 ${tool.name} 조합식이 개방되었습니다.`,
+      state, inventory: state.inventory, recipeId: tool.id,
+      recipe: [...tool.recipe], recipeNames: tool.recipe.map(id => CATALOG_BY_ID.get(id).name)
+    };
+  }
+
+  // 모험 보상 랜덤 조합식 개방. 풀에는 공개 조합식(1차 + 2중)만 들어가며 비밀 조합식은 절대 포함되지 않는다.
+  function unlockRandomAdventureRecipe(state, rng = Math.random) {
+    requireWorkshopState(state);
+    const pool = VISIBLE_RECIPE_TOOLS.filter(tool => !state.discoveredRecipes.has(tool.id));
+    if (pool.length === 0) {
+      return { ok: false, reason: 'pool_empty', message: '개방할 조합식이 남아 있지 않습니다.', state, inventory: state.inventory, recipeId: null, recipe: null, discoveredNew: false };
+    }
+    const raw = typeof rng === 'function' ? Number(rng()) : 0;
+    const clamped = Number.isFinite(raw) ? Math.min(Math.max(raw, 0), 0.999999999) : 0;
+    const index = Math.min(pool.length - 1, Math.floor(clamped * pool.length));
+    const tool = pool[index];
+    return unlockRecipeFromAdventure(state, tool.id);
+  }
+
+  // 조합식 도감: 일반·2중 조합식 해금 현황 + 발견한 경우에만 비밀 조합식 표시(미발견 시 완전 미노출).
+  function getVisibleRecipeBook(state) {
+    const discovered = state && state.discoveredRecipes instanceof Set ? state.discoveredRecipes : new Set();
+    const hiddenDiscovered = state && state.discoveredHiddenRecipes instanceof Set ? state.discoveredHiddenRecipes : new Set();
+    const entries = VISIBLE_RECIPE_TOOLS.map(tool => {
+      const isDiscovered = discovered.has(tool.id);
+      const entry = {
+        recipeId: tool.id,
+        name: tool.name,
+        grade: tool.grade,
+        tier: tool.tier === 2 ? 2 : 1,
+        discovered: isDiscovered,
+        cost: tool.cost,
+        recipe: isDiscovered ? [...tool.recipe] : null,
+        recipeNames: isDiscovered ? tool.recipe.map(id => CATALOG_BY_ID.get(id).name) : null
+      };
+      if (isDiscovered) {
+        entry.effectSummaries = tool.effects.filter(effect => effect.type !== '재료 계승').map(effect => effect.text);
+      }
+      return entry;
+    });
+    for (const hidden of HIDDEN_TOOLS) {
+      if (hiddenDiscovered.has(hidden.id)) {
+        entries.push({
+          recipeId: hidden.id,
+          name: hidden.name,
+          grade: hidden.grade,
+          tier: 'hidden',
+          hidden: true,
+          discovered: true,
+          cost: hidden.cost,
+          recipe: [...hidden.recipe],
+          recipeNames: hidden.recipe.map(id => CATALOG_BY_ID.get(id).name),
+          effectSummaries: hidden.effects.map(effect => effect.text)
+        });
+      }
+    }
+    return {
+      entries,
+      totalVisibleRecipes: VISIBLE_RECIPE_TOOLS.length,
+      discoveredVisibleCount: VISIBLE_RECIPE_TOOLS.filter(tool => discovered.has(tool.id)).length
+    };
   }
 
   /* ------------------------------------------------------------------ *
@@ -2346,6 +3078,288 @@
   }
 
   /* ------------------------------------------------------------------ *
+   *  20. 누군가의 종이 (비밀 조합 · 아군 모든 최종 위력 +100%)
+   * ------------------------------------------------------------------ */
+
+  // 아군 모든 최종 위력 +100% → 최종 위력 ×2. 정수·소수 모두 안전하게 돌려준다.
+  function resolveSomeonesPaperPower(baseFinalPower) {
+    const base = typeof baseFinalPower === 'number' ? baseFinalPower : Number(baseFinalPower);
+    if (!Number.isFinite(base)) throw new TypeError('최종 위력은 유한한 숫자여야 합니다.');
+    const powered = base * (1 + SOMEONES_PAPER_FINAL_POWER_BONUS_PERCENT / 100);
+    return Number.isInteger(powered) ? powered : Math.round(powered * 1e6) / 1e6;
+  }
+
+  /* ------------------------------------------------------------------ *
+   *  21. 끝나지 않는 항해의 전설 (2중 조합 · tier 2)
+   * ------------------------------------------------------------------ */
+
+  const ENDLESS_VOYAGE = Object.freeze({
+    corrosionEveryRounds: 2,
+    corrosionMaxStacks: 4,
+    corrosionDefensePercentPerStack: -10,
+    corrosionShieldGainPercentPerStack: -15,
+    corrosionSpeedDelta: -2,
+    speedDownTurns: 1,
+    tributeEveryRounds: 4,
+    tributeErodePercent: 30,
+    tributeProtectedTierCap: 30,
+    tributeProtectedTiers: Object.freeze(['강적', '보스']),
+    tributePartyShieldSharePercent: 50,
+    shieldRestorePercent: 60
+  });
+
+  function createEndlessVoyageState({ equipped = true, shield = 0 } = {}) {
+    return {
+      equipped,
+      shield,
+      lastRoundStartShield: null,
+      roundStartsResolved: 0,
+      corrosionApplications: 0,
+      tributeActivations: 0,
+      shieldRestoredTotal: 0
+    };
+  }
+
+  // 라운드 시작 1회 해석:
+  //  - 되감긴 실타래 강화: 직전 라운드 시작 보호막의 60% 재생(첫 라운드는 기록만).
+  //  - 매 2라운드: 적 전체 `부식` +1(최대 4) & 적 전체 속도 -2 (1턴).
+  //  - 매 4라운드: 〈끝나지 않는 조공〉 — 적 현재 체력·보호막 30% 침식(강적·보스 보호막 우선 + 상한 30),
+  //    빼앗은 총량의 50%를 아군 전체 보호막으로 분배.
+  function resolveEndlessVoyageRoundStart(state, { round = 1, enemies = [], allies = [] } = {}) {
+    const result = {
+      ok: true, reason: null, round,
+      shieldRestored: 0, shield: state.shield,
+      corrosionApplied: [], tribute: null, activations: state.tributeActivations
+    };
+    if (!state.equipped) { result.ok = false; result.reason = 'not_equipped'; return result; }
+    if (!Number.isInteger(round) || round <= 0) { result.ok = false; result.reason = 'invalid_round'; return result; }
+
+    const previous = state.lastRoundStartShield;
+    const restored = previous === null ? 0 : Math.floor(previous * ENDLESS_VOYAGE.shieldRestorePercent / 100);
+    state.shield += restored;
+    state.shieldRestoredTotal += restored;
+    state.lastRoundStartShield = state.shield;
+    result.shieldRestored = restored;
+    result.shield = state.shield;
+
+    if (round % ENDLESS_VOYAGE.corrosionEveryRounds === 0 && Array.isArray(enemies)) {
+      state.corrosionApplications += 1;
+      for (const enemy of enemies) {
+        if (!enemy || typeof enemy !== 'object') continue;
+        const before = Math.min(ENDLESS_VOYAGE.corrosionMaxStacks, Math.max(0, Number(enemy.corrosion) || 0));
+        const after = Math.min(ENDLESS_VOYAGE.corrosionMaxStacks, before + 1);
+        enemy.corrosion = after;
+        enemy.corrosionDefensePercent = after * ENDLESS_VOYAGE.corrosionDefensePercentPerStack;
+        enemy.corrosionShieldGainPercent = after * ENDLESS_VOYAGE.corrosionShieldGainPercentPerStack;
+        enemy.speedDelta = (Number(enemy.speedDelta) || 0) + ENDLESS_VOYAGE.corrosionSpeedDelta;
+        enemy.speedDownTurns = ENDLESS_VOYAGE.speedDownTurns;
+        result.corrosionApplied.push({
+          id: enemy.id ?? null, corrosionBefore: before, corrosion: after,
+          stackGained: after - before, capped: after === before,
+          speedDelta: ENDLESS_VOYAGE.corrosionSpeedDelta, speedDownTurns: ENDLESS_VOYAGE.speedDownTurns
+        });
+      }
+    }
+
+    if (round % ENDLESS_VOYAGE.tributeEveryRounds === 0 && Array.isArray(enemies) && enemies.length > 0) {
+      const tribute = { enemiesEroded: [], totalStolen: 0, partyShieldPool: 0, partyShieldDistributed: [] };
+      for (const enemy of enemies) {
+        if (!enemy || typeof enemy !== 'object') continue;
+        const tier = enemy.tier ?? null;
+        const protectedTier = ENDLESS_VOYAGE.tributeProtectedTiers.includes(tier);
+        const hpBefore = Math.max(0, Number(enemy.hp) || 0);
+        const shieldBefore = Math.max(0, Number(enemy.shield) || 0);
+        const pool = hpBefore + shieldBefore;
+        let target = Math.floor(pool * ENDLESS_VOYAGE.tributeErodePercent / 100);
+        let capped = false;
+        if (protectedTier && target > ENDLESS_VOYAGE.tributeProtectedTierCap) {
+          target = ENDLESS_VOYAGE.tributeProtectedTierCap;
+          capped = true;
+        }
+        const erodedShield = Math.min(shieldBefore, target);
+        const erodedHp = Math.min(hpBefore, Math.max(0, target - erodedShield));
+        enemy.shield = shieldBefore - erodedShield;
+        enemy.hp = hpBefore - erodedHp;
+        const totalEroded = erodedShield + erodedHp;
+        tribute.totalStolen += totalEroded;
+        tribute.enemiesEroded.push({
+          id: enemy.id ?? null, tier, protectedTier, pool,
+          erodedShield, erodedHp, totalEroded, capped,
+          hpAfter: enemy.hp, shieldAfter: enemy.shield
+        });
+      }
+      const partyShieldPool = Math.floor(tribute.totalStolen * ENDLESS_VOYAGE.tributePartyShieldSharePercent / 100);
+      tribute.partyShieldPool = partyShieldPool;
+      if (partyShieldPool > 0 && Array.isArray(allies) && allies.length > 0) {
+        const each = Math.floor(partyShieldPool / allies.length);
+        let remainder = partyShieldPool - each * allies.length;
+        for (const ally of allies) {
+          if (!ally || typeof ally !== 'object') continue;
+          const share = each + (remainder > 0 ? 1 : 0);
+          if (remainder > 0) remainder -= 1;
+          ally.shield = (Number(ally.shield) || 0) + share;
+          tribute.partyShieldDistributed.push({ id: ally.id ?? null, shieldGained: share, shield: ally.shield });
+        }
+      }
+      state.tributeActivations += 1;
+      result.tribute = tribute;
+      result.activations = state.tributeActivations;
+    }
+
+    state.roundStartsResolved += 1;
+    return result;
+  }
+
+  /* ------------------------------------------------------------------ *
+   *  22. 이름 없는 영웅의 기록 (2중 조합 · tier 2)
+   * ------------------------------------------------------------------ */
+
+  const NAMELESS_HERO_RECORD = Object.freeze({
+    stack: '기억의 투지',
+    maxStacks: 5,
+    stacksPerEvent: 1,
+    triggerEvents: Object.freeze(['allyHit', 'crit', 'allyDowned']),
+    onMaxStacks: Object.freeze({ extraActions: 1, partyShield: 16, partyDamagePercent: 30 }),
+    finisher: Object.freeze({ name: '〈영원의 합체 일격〉', ignoreShield: true, guaranteedCrit: true, damageMultiplier: 2, burn: 4 }),
+    registryMaxStacks: 3,
+    registryDamagePercentPerStack: 15,
+    registryDamageReductionPercentPerStack: 10,
+    calendarEveryRounds: 2,
+    calendarCooldownReduction: 1,
+    calendarDurationTurns: 1
+  });
+
+  function createNamelessHeroRecordState({ equipped = true, allies } = {}) {
+    const roster = (allies && allies.length ? allies : [
+      { id: 'ally-1', hp: 30, maxHp: 30 },
+      { id: 'ally-2', hp: 30, maxHp: 30 },
+      { id: 'ally-3', hp: 30, maxHp: 30 },
+      { id: 'ally-4', hp: 30, maxHp: 30 }
+    ]).map(ally => ({
+      id: ally.id,
+      hp: ally.hp,
+      maxHp: ally.maxHp ?? ally.hp,
+      shield: ally.shield ?? 0
+    }));
+    return {
+      equipped,
+      stacks: 0,
+      maxStacks: NAMELESS_HERO_RECORD.maxStacks,
+      allies: roster,
+      registryStacks: 0,
+      registryDamageBonusPercent: 0,
+      registryDamageReductionPercent: 0,
+      extraActions: 0,
+      partyShieldGained: 0,
+      partyDamageBonusPercent: 0,
+      finisher: null,
+      finisherCount: 0,
+      activations: 0,
+      triggersResolved: 0,
+      roundStartsResolved: 0,
+      cooldownReductionActive: false,
+      cooldownReduction: 0
+    };
+  }
+
+  function applyNamelessHeroRecordFinisher(state, result) {
+    state.stacks = 0;
+    state.extraActions += 1;
+    for (const ally of state.allies) ally.shield += NAMELESS_HERO_RECORD.onMaxStacks.partyShield;
+    state.partyShieldGained += NAMELESS_HERO_RECORD.onMaxStacks.partyShield * state.allies.length;
+    state.partyDamageBonusPercent = NAMELESS_HERO_RECORD.onMaxStacks.partyDamagePercent;
+    state.finisher = { ...NAMELESS_HERO_RECORD.finisher };
+    state.finisherCount += 1;
+    state.activations += 1;
+    result.finisherTriggered = true;
+    result.stacks = state.stacks;
+    result.effects.push({
+      kind: 'finisher',
+      name: '기억의 투지',
+      extraActions: NAMELESS_HERO_RECORD.onMaxStacks.extraActions,
+      partyShield: NAMELESS_HERO_RECORD.onMaxStacks.partyShield,
+      partyDamagePercent: NAMELESS_HERO_RECORD.onMaxStacks.partyDamagePercent,
+      nextAttack: { ...NAMELESS_HERO_RECORD.finisher }
+    });
+  }
+
+  // event: 'allyHit' | 'crit' | 'allyDowned' (문자열) 또는 { type, allyId }.
+  function resolveNamelessHeroRecordTrigger(state, event) {
+    const payload = typeof event === 'string' ? { type: event } : (event || {});
+    const type = payload.type;
+    const result = {
+      ok: true, event: type, reason: null,
+      stackGained: 0, stacks: state.stacks,
+      registryStackGained: 0, registryStacks: state.registryStacks,
+      registryDamageBonusPercent: state.registryDamageBonusPercent,
+      registryDamageReductionPercent: state.registryDamageReductionPercent,
+      finisherTriggered: false, activations: state.activations,
+      effects: []
+    };
+    if (!state.equipped) { result.ok = false; result.reason = 'not_equipped'; return result; }
+    if (!NAMELESS_HERO_RECORD.triggerEvents.includes(type)) { result.ok = false; result.reason = 'unknown_event'; return result; }
+    state.triggersResolved += 1;
+    const before = state.stacks;
+    state.stacks = Math.min(state.maxStacks, state.stacks + NAMELESS_HERO_RECORD.stacksPerEvent);
+    result.stackGained = state.stacks - before;
+    result.stacks = state.stacks;
+    if (type === 'allyDowned') {
+      const registryBefore = state.registryStacks;
+      state.registryStacks = Math.min(NAMELESS_HERO_RECORD.registryMaxStacks, state.registryStacks + 1);
+      state.registryDamageBonusPercent = state.registryStacks * NAMELESS_HERO_RECORD.registryDamagePercentPerStack;
+      state.registryDamageReductionPercent = state.registryStacks * NAMELESS_HERO_RECORD.registryDamageReductionPercentPerStack;
+      result.registryStackGained = state.registryStacks - registryBefore;
+      result.registryStacks = state.registryStacks;
+      result.registryDamageBonusPercent = state.registryDamageBonusPercent;
+      result.registryDamageReductionPercent = state.registryDamageReductionPercent;
+    }
+    if (state.stacks >= state.maxStacks) applyNamelessHeroRecordFinisher(state, result);
+    result.activations = state.activations;
+    return result;
+  }
+
+  // 〈영원의 합체 일격〉 소비: 다음 공격 하나에 ×2 · 피해 +30% · 보호막 무시 · 확정 치명타 · 화상 4.
+  function consumeNamelessHeroFinisher(state, attack = {}) {
+    if (!state.finisher) return { ok: false, reason: 'no_finisher', state, attack: null };
+    const baseDamage = Number(attack.baseDamage ?? attack.damage ?? 0);
+    const bonusPercent = state.partyDamageBonusPercent + state.registryDamageBonusPercent;
+    const multiplier = state.finisher.damageMultiplier * (1 + bonusPercent / 100);
+    const resolved = {
+      name: state.finisher.name,
+      baseDamage,
+      damage: Math.round(baseDamage * multiplier),
+      damageMultiplier: multiplier,
+      ignoreShield: state.finisher.ignoreShield,
+      guaranteedCrit: state.finisher.guaranteedCrit,
+      critMultiplierApplied: false,
+      burn: state.finisher.burn,
+      targetId: attack.targetId ?? null
+    };
+    state.finisher = null;
+    state.partyDamageBonusPercent = 0;
+    return { ok: true, reason: null, state, attack: resolved };
+  }
+
+  // 12월 31일 달력 쪽 강화: 2라운드마다 1턴간 모든 스킬 재사용 대기 -1.
+  function resolveNamelessHeroRecordRoundStart(state, round = 1) {
+    const result = { ok: true, reason: null, round, cooldownReductionActive: false, cooldownReduction: 0, durationTurns: 0 };
+    if (!state.equipped) { result.ok = false; result.reason = 'not_equipped'; return result; }
+    if (!Number.isInteger(round) || round <= 0) { result.ok = false; result.reason = 'invalid_round'; return result; }
+    state.roundStartsResolved += 1;
+    if (round % NAMELESS_HERO_RECORD.calendarEveryRounds === 0) {
+      state.cooldownReductionActive = true;
+      state.cooldownReduction = NAMELESS_HERO_RECORD.calendarCooldownReduction;
+      result.cooldownReductionActive = true;
+      result.cooldownReduction = NAMELESS_HERO_RECORD.calendarCooldownReduction;
+      result.durationTurns = NAMELESS_HERO_RECORD.calendarDurationTurns;
+    } else {
+      state.cooldownReductionActive = false;
+      state.cooldownReduction = 0;
+    }
+    return result;
+  }
+
+  /* ------------------------------------------------------------------ *
    *  전투 훅 요약 (문서·검증용)
    * ------------------------------------------------------------------ */
 
@@ -2378,9 +3392,18 @@
     INHERIT_MODES,
     FORBIDDEN_ORDER_PUSH_PATTERNS,
     DROWNED_SPEAR,
+    ENDLESS_VOYAGE,
+    NAMELESS_HERO_RECORD,
+    FAILURE_PAPER_BY_GRADE,
+    SOMEONES_PAPER_RECIPE,
+    SOMEONES_PAPER_FINAL_POWER_BONUS_PERCENT,
     MATERIALS: Object.freeze(MATERIALS),
     COMPLETED_TOOLS: Object.freeze(COMPLETED_TOOLS),
+    TIER2_TOOLS: Object.freeze(TIER2_TOOLS),
+    HIDDEN_TOOLS: Object.freeze(HIDDEN_TOOLS),
+    PAPER_ITEMS: Object.freeze(PAPER_ITEMS),
     STANDALONE_TOOLS: Object.freeze(STANDALONE_TOOLS),
+    VISIBLE_RECIPE_TOOLS,
     CATALOG,
     HERO_RED_FINISHER,
     EXECUTABLE_TIERS,
@@ -2395,7 +3418,24 @@
     canCraft,
     craftConceptTool,
     findRecipeByMaterials,
+    createWorkshopState,
+    attemptManualSynthesis,
+    sellPaperItem,
+    getVisibleRecipes,
+    getShopRecipeScrolls,
+    buyRecipeScroll,
+    unlockRecipeFromAdventure,
+    unlockRandomAdventureRecipe,
+    getVisibleRecipeBook,
+    getRecipeScrollPrice,
     listCombatHooks,
+    resolveSomeonesPaperPower,
+    createEndlessVoyageState,
+    resolveEndlessVoyageRoundStart,
+    createNamelessHeroRecordState,
+    resolveNamelessHeroRecordTrigger,
+    consumeNamelessHeroFinisher,
+    resolveNamelessHeroRecordRoundStart,
     createHeroRedState,
     resolveHeroRedTrigger,
     consumeHeroRedFinisher,

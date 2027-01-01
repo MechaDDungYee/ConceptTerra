@@ -1,0 +1,1045 @@
+diff --git a/public/authoring/guide.md b/public/authoring/guide.md
+index c23523a..db997d3 100644
+--- a/public/authoring/guide.md
++++ b/public/authoring/guide.md
+@@ -1,6 +1,100 @@
+ # 콘셉트테라 TRPG 통합 AI 제작 가이드
+ 
+-카드·패시브·중첩·개념 도구와 캐릭터 전체 파일 제작을 한 문서에서 다룹니다. 변수와 전투 인벤토리를 쓰는 캐릭터는 [변수·목록·문자열 작성법](#변수목록문자열-작성법)도 참고하세요. JSON을 작성할 때 [규칙 목록](reference.json)의 가이드 버전이 이 문서와 같은지 확인하세요.
++카드·패시브·중첩·개념 도구와 캐릭터 전체 파일 제작을 한 문서에서 다룹니다. 전투 연출은 [VFX 만들기](#vfx-만들기--이동-카드-행동-효과)를 참고하세요. 변수와 전투 인벤토리를 쓰는 캐릭터는 [변수·목록·문자열 작성법](#변수목록문자열-작성법)도 참고하세요. JSON을 작성할 때 [규칙 목록](reference.json)의 가이드 버전이 이 문서와 같은지 확인하세요.
++
++## VFX 만들기 — 이동, 카드, 행동 효과
++
++VFX는 전투판 위에서 재생되는 투명 이미지 연출입니다. 캐릭터 자세나 카드 일러스트 위에 겹쳐 보이고 전투 판정, 피해, 이동 칸 수에는 관여하지 않습니다. 각 플레이어는 개인 제작실에서 파일을 만든 뒤, 세션에서 쓸 캐릭터나 카드에 연결할 수 있습니다.
++
++### 1. 연출을 넣을 위치 선택
++
++| 위치 | 열어야 할 메뉴 | 재생되는 순간과 위치 |
++| --- | --- | --- |
++| 이동 출발 | 캐릭터 → 캐릭터 이동 · 기본 전투 VFX | 실제 이동이 처리될 때 출발 칸. 발밑 먼지, 가속 불꽃에 어울립니다. |
++| 이동 도착 | 캐릭터 → 캐릭터 이동 · 기본 전투 VFX | 실제 이동이 끝난 칸. 착지 충격, 사라졌다 나타나는 잔상에 어울립니다. |
++| 행동 발동 | 카드 편집 → 카드 전투 VFX | 카드의 행동을 재생할 때 시전자 칸. 마법진, 총구의 섬광, 준비 동작에 어울립니다. |
++| 합 충돌 | 카드 편집 → 카드 전투 VFX | 합 판정의 첫 충돌 때 두 유닛 사이. 불꽃과 짧은 충격파에 어울립니다. |
++| 적중 | 카드 편집 → 카드 전투 VFX | 타격이 적중한 유닛의 칸. 빗나감, 회피, 취소에서는 생략합니다. |
++| 이 타격의 적중 | 카드 편집 → 해당 타격 → 이 타격의 적중 VFX | 지정한 타격의 적중. 이 설정이 카드 공통 적중 VFX보다 먼저 적용됩니다. |
++| 조건에 맞춘 행동 연출 | 카드·패시브·중첩·개념 도구의 효과 블록 → 전투 연출 → VFX 재생 | 지정한 이벤트와 조건이 성립하면 효과 대상이 있던 칸에 표시됩니다. |
++
++카드 항목이 비어 있으면 캐릭터의 기본 전투 VFX를 사용합니다. 다타격 카드라면 공통 적중은 타격마다 표시되므로, 마지막 타격만 크게 보이게 하고 싶을 때는 공통 적중을 비우고 마지막 타격에만 파일을 넣으세요. 다른 기본 적중 VFX가 있으면 그 효과는 먼저 재생될 수 있습니다. VFX 재생 블록은 공통 연출에 추가로 재생되므로 같은 타이밍에 같은 파일을 두 번 넣지 않아도 됩니다.
++
++### 2. 이미지와 스프라이트 시트 규격
++
++- 지원 파일은 **PNG 또는 정적 WebP**입니다. 투명 배경이 필요한 경우 알파 채널을 포함해 내보내세요. 파일당 **8MB**, 이미지 가로·세로 **각 2048px**까지 등록할 수 있습니다. MP4나 GIF로 받은 원본은 프레임을 뽑아 투명 PNG나 WebP 시트로 조립합니다.
++- 한 장만 표시하려면 **가로 1칸 · 세로 1칸 · 1프레임**으로 설정하세요. 정지 이미지는 약 0.55초 동안 표시됩니다.
++- 여러 프레임은 동일한 크기의 투명 칸에 나눕니다. 재생 순서는 **왼쪽 위부터 오른쪽으로, 다음 줄에서도 왼쪽부터**입니다. 칸 사이에 별도 여백이나 격자선을 넣지 마세요. 안전 여백은 각 칸 내부에 둡니다.
++- 가로·세로 각각 **1–8칸**, 총 **1–48프레임**, **4–30fps**, 길이 **3초 이내**를 지원합니다. 프레임 수는 가로 칸 × 세로 칸 이하로 적습니다. 예를 들어 4×3 시트에 10프레임만 넣었다면 마지막 두 칸은 투명하게 두고 10프레임으로 설정합니다.
++- 시작하기 좋은 구성은 **256×256px 프레임 12장**, **4×3 시트 1024×768px**, **12fps**입니다. 약 1초 재생됩니다. 화면 크기는 타일 대비 **50–300%**로 조절합니다. 발밑 효과는 90–120%, 일반 적중은 125–155%, 마지막 적중은 160–190% 정도로 시작하세요.
++- 각 프레임의 중심을 고정하고, 바깥쪽 12–16%는 끝이 잘리지 않도록 비워 두세요. 테스트할 때는 어두운 배경과 밝은 배경 모두에서 검은 테두리, 흰색 사각형, 배경 빨려 들어가는 현상을 확인합니다.
++
++### 3. AI용 복사 프롬프트
++
++아래 프롬프트에서 색상과 소재만 캐릭터에 맞게 바꿔도 됩니다. 이미지 AI가 한 번에 격자를 정확히 만들기 어려우면 **한 칸씩 12장**을 생성하고, 아래의 조립 방법을 이용하세요. 빠른 전체 화면 섬광이나 흰색 점멸을 계속 반복하지 않도록 요청합니다.
++
++#### 이동 출발 · 얇은 종이 가속 잔상
++
++> Create an original 2D game VFX sprite sheet for a tactical RPG. The effect is a low, horizontal gust of white paper fragments and a thin pale-blue ink streak, as if a character just stepped off a train platform. No character or body silhouette. Fixed orthographic camera and fixed effect origin at the center of every frame. Transparent RGBA background. Each frame is 256 × 256 px. Arrange 12 distinct frames in an exact 4-column by 3-row grid, left-to-right and then top-to-bottom, with no gaps, borders, grid lines, or labels. Frames 1–3 show a small puff at the origin. Frames 4–7 form a sharp low streak and three broad paper strips. Frames 8–12 break into smaller fragments and fade into transparency. Keep the brightest core inside the central 70% of each frame. Maintain a clear silhouette on dark and light battle maps. No text, characters, floor texture, frame numbers, watermarks, background color, or full-screen flash.
++
++등록 예시 · 캐릭터 **이동 출발**, 4×3, 12프레임, 15fps, 110%. 도착용을 따로 만들 때는 같은 프롬프트의 가운데 구간을 바깥쪽으로 퍼지는 낮은 고리로 바꿉니다.
++
++#### 카드 발동 · 검표 인장
++
++> Create a transparent 2D VFX sprite sheet for a tactical card game. A cold teal stamp impression forms in the center, with geometric ring segments and restrained amber sparks. The ring should read at a small tile size and have an empty center so the character remains visible. Use 12 frames, each exactly 256 × 256 px, in a 4×3 grid with no gutters, labels or outlines around cells. Top-left is frame 1. Fixed camera, consistent center and scale. Frames 1–3 draw the broken ring from left and right. Frames 4–6 close it into a short impact. Frames 7–9 leave two soft ripples. Frames 10–12 fade back to transparent. Render clean alpha edges. No letters, logos, character, props, shadows on the ground, background, camera movement, or flickering white fill.
++
++등록 예시 · 카드 **행동 발동**, 4×3, 12프레임, 12fps, 135%. 시전자 위에 나타나므로 중심을 비워 두면 캐릭터가 잘 보입니다.
++
++#### 다타격 마무리 · 종이 절취선 파열
++
++> Generate 12 transparent RGBA frames of an original hit VFX for a dark fantasy tactical RPG. A jagged white diagonal paper tear opens on impact, revealing a narrow violet core, then breaks into small ink flecks and vanishes. Position the main impact at the center of every 256 × 256 px cell. Render in one exact 1024 × 768 px sheet, 4 columns and 3 rows, in reading order, with no gutters or decoration. Frames 1–2 form a thin line. Frames 3–5 show the widest rupture. Frames 6–9 scatter restrained shards outwards. Frames 10–12 dissolve the remaining edges. Keep the effect inside the frame; leave transparent safety padding at all sides. No body, wound, scene, ground, type, watermark, uniform backdrop, camera shake, or persistent full-frame flash.
++
++등록 예시 · 다타격 카드의 **마지막 타격 → 이 타격의 적중 VFX**, 4×3, 12프레임, 18fps, 175%. 일반 타격에도 쓰고 싶다면 크기를 135%로 줄인 별도 설정을 사용합니다.
++
++#### 행동 블록 · 회복 성공 표시
++
++> Make a compact 2D RPG support VFX for a healed ally, with an open ring of soft mint light and a few faint motes rising from the center. Use eight 256 × 256 px transparent frames in a 4×2 atlas, left-to-right then top-to-bottom, no gutters. The center anchor stays fixed. Frames 1–2 form the ring, 3–5 lift the motes gently, 6–8 fade. Keep the upper half loose and transparent so the unit's nameplate remains readable. No icon text, plus sign, character, background, borders, strobe, or bright fill.
++
++등록 예시 · 카드 **적중 시 → VFX 재생 → 대상**, 4×2, 8프레임, 12fps, 125%. 이 블록은 VFX만 표시합니다. 회복 카드를 만들 때는 같은 대상에 회복 블록도 넣으세요. 연출을 매 턴 한 번만 보고 싶다면 VFX 블록에 **턴당 1회** 제한을 추가합니다.
++
++### 4. 생성한 파일 검수 및 조립
++
++1. 한 장씩 받았다면 프레임을 `00.png`부터 번호순으로 저장합니다. 편집기에서 모든 프레임을 256×256 캔버스로 맞추고, 밑단이나 충돌 지점을 같은 좌표에 놓습니다. 프레임을 일괄 압축하기 전에 중심이 흔들리지 않는지 확인합니다.
++2. 4×3의 경우 1024×768 투명 캔버스를 만듭니다. 첫 줄의 프레임은 x=0, 256, 512, 768과 y=0에 둡니다. 다음 줄은 y=256, 마지막 줄은 y=512입니다. 칸 안의 이펙트가 클 경우 **모든 프레임을 같은 비율로** 줄입니다.
++3. 이미지가 이미 한 시트라면 편집기에서 등분 안내선을 켜고 잘린 칸, 중복 칸, 잘못 정렬된 프레임을 수정합니다. 배경이 하얗게 구워졌다면 알파 내보내기 옵션을 다시 확인합니다. 미리보기 체크무늬가 PNG 파일 안에 포함되어 있으면 지우고 다시 내보냅니다.
++4. 배경이 투명한 PNG 또는 알파가 있는 정적 WebP로 내보냅니다. 예시 파일명 `paper_dash_start_4x3_12f.png`처럼 용도와 격자를 기록하면 설정하기 쉽습니다.
++
++### 5. 사이트에 넣고 확인
++
++1. 개인 제작실 또는 방의 캐릭터/카드 편집 화면에서 위 표에 해당하는 메뉴를 엽니다. 원하는 항목에서 **PNG · WebP 등록**을 누르고 파일을 고릅니다.
++2. 등록이 끝나면 가로 칸, 세로 칸, 프레임 수, fps, 크기를 입력합니다. **미리보기**를 눌러 순서와 알파를 확인합니다. 필요하면 같은 파일을 다른 fps나 크기로 조정해 비교합니다.
++3. **캐릭터 저장** 또는 **카드 저장**을 눌러 연결을 저장합니다. 효과 블록에 넣을 때도 블록을 추가한 카드·패시브·중첩·개념 도구를 마지막에 저장합니다.
++4. 실제 테스트 전투에서 이동 VFX는 한 칸 이상 이동을 확정해 확인합니다. 카드가 발동하는 장면, 합 충돌, 첫 타격과 마지막 타격, 빗나간 경우를 각각 검증하세요. 조건부 블록은 조건을 만족하는 경우와 만족하지 않는 경우를 한 번씩 검사합니다.
++5. 다른 사용자가 가져올 때는 카드/캐릭터 JSON과 원본 투명 이미지를 같이 전달하세요. 내보낸 JSON은 사이트가 등록해 준 주소를 참조하므로 파일 자체를 담지 않습니다. 원본 주소에 접근할 수 없으면 받은 사용자가 자기 제작실에서 이미지를 다시 등록하고 연결하면 됩니다.
++6. 흰 사각형이 보이면 PNG의 알파를 확인합니다. 프레임이 어긋나면 이미지 전체 가로·세로가 칸 수로 나누어떨어지는지 확인합니다. 적중 VFX가 안 보이면 회피·취소 여부와 캐릭터 기본/카드 공통/개별 타격의 우선순위를 확인하세요. 브라우저의 동작 줄이기 설정에서는 전투 중 대표 프레임이 짧게 보입니다.
++
++#### AI에게 JSON 연결까지 맡기는 프롬프트
++
++> 내가 제공하는 기존 카드 또는 캐릭터 JSON만 수정해 줘. [규칙 목록]의 combatVfx 규격을 따라 이미지 주소는 내가 사이트에서 파일 등록 후 복사한 /battle-vfx/ 경로를 그대로 사용해. 외부 URL, 로컬 파일명, 임의의 업로드 주소를 만들지 마. 캐릭터 기본은 character.vfx의 moveStart, moveEnd, use, clash, hit이고 카드 기본은 카드 vfx의 use, clash, hit야. 각 설정은 image, columns, rows, frames, fps, scale을 써. 개별 적중은 카드 hitVfx 배열의 0번이 첫 타격이고 빈 타격은 null이야. 이벤트로 재생하려면 effects에 kind가 playVfx인 블록을 추가하고 when, to, visual을 써. 기존 전투 수치, 대상, 이름, 타수, 발동 횟수는 그대로 둬. 업로드 주소가 제공되지 않았다면 JSON에 임의 값을 넣지 말고 해당 칸을 비운 뒤 어떤 파일을 등록해야 하는지 알려 줘.
++
++다음은 필드의 형태입니다. `image`의 예제 값은 파일을 등록한 뒤 발급받은 실제 주소로 교체합니다.
++
++```json
++{
++  "kind": "playVfx",
++  "when": "hit",
++  "to": "target",
++  "visual": {
++    "image": "/battle-vfx/00000000000000000000000000000000",
++    "columns": 4,
++    "rows": 2,
++    "frames": 8,
++    "fps": 12,
++    "scale": 125
++  },
++  "limit": { "period": "turn", "count": 1 }
++}
++```
+ 
+ ## 전투에서 일어날 일부터 적기
+ 
+diff --git a/public/battle-cinematic.js b/public/battle-cinematic.js
+index 2cf5df4..5bf29e6 100644
+--- a/public/battle-cinematic.js
++++ b/public/battle-cinematic.js
+@@ -1,3 +1,4 @@
++import {playCombatVfx} from './battle-vfx.js';
+ import {combatMotionPath,combatArtSlot,cardGifPath} from './rules.js';
+ import {cardArtImage} from './card-gif.js';
+ import {serverPath} from './site-paths.js';
+@@ -51,6 +52,24 @@ export function battleCinematic({board,world,tiles,actors,reproject,roundHeading
+     return motion.finished.catch(()=>{}).finally(()=>{if(moves.get(node)===motion)moves.delete(node);});
+   };
+   const point=pos=>positions[pos];
++  function vfx(visual,pos,otherPos){
++    if(!visual||!gridValid(pos)||!world.isConnected)return;
++    const tile=tiles[pos];
++    if(!tile)return;
++    const size=Math.max(24,Math.min(tile.offsetWidth,tile.offsetHeight));
++    const at=positions?.[pos];
++    if(board.hasAttribute('data-cinematic')&&at){
++      const other=positions[otherPos];
++      const center=other?mix(at,other,.5):at;
++      void playCombatVfx(world,visual,{...center,size});
++    }else{
++      const rect=tile.getBoundingClientRect(),area=world.getBoundingClientRect();
++      if(!area.width||!area.height)return;
++      void playCombatVfx(world,visual,{x:(rect.left+rect.width/2-area.left)*world.clientWidth/area.width,
++        y:(rect.top+rect.height/2-area.top)*world.clientHeight/area.height,size});
++    }
++  }
++
+   const place=(node,rect)=>Object.assign(node.style,{
+     left:rect.left-origin.left+'px',top:rect.top-origin.top+'px',width:rect.width+'px',height:rect.height+'px'
+   });
+@@ -306,5 +325,5 @@ export function battleCinematic({board,world,tiles,actors,reproject,roundHeading
+     await Promise.all([slide(world,current,'none',350),...[...actorsInScene.values()].map(actor=>
+       slide(actor.holder,getComputedStyle(actor.holder).transform,translate(resting),350))]);
+   }
+-  return {board,playing,prepare,health,down,start,actor,aim,pulse,rest,finish,reset};
++  return {board,playing,prepare,health,down,start,actor,aim,pulse,rest,finish,reset,vfx};
+ }
+diff --git a/public/battle-judgment.js b/public/battle-judgment.js
+index 8e6c190..3f0966b 100644
+--- a/public/battle-judgment.js
++++ b/public/battle-judgment.js
+@@ -1,3 +1,4 @@
++import {preloadVfx} from './battle-vfx.js';
+ import {combatMotionPath,customClipPath,combatClips,maxClipBytes} from './rules.js';
+ import {serverPath} from './site-paths.js';
+ import {cardArtImage} from './card-gif.js';
+@@ -43,9 +44,11 @@ export function motionFor(action,pose,hit){
+ }
+ function prepareMedia(entry){
+   const preload=sound=>{
+-    if(customClipPath(sound?.clip))void loadCombatClip(sound.clip).catch(()=>{});
++    if(audio&&customClipPath(sound?.clip))void loadCombatClip(sound.clip).catch(()=>{});
+   };
+   for(const action of [entry.action,entry.opposing]){
++    Object.values(action?.vfx||{}).forEach(preloadVfx);
++    action?.hitVfx?.forEach(preloadVfx);
+     for(const slots of [action?.motions,...(action?.hitMotions||[])]){
+       for(const path of Object.values(slots||{})){
+         if(combatMotionPath(path))new Image().src=serverPath(path);
+@@ -56,8 +59,10 @@ function prepareMedia(entry){
+   }
+   for(const step of [...(entry.leftSteps||[]),...(entry.rightSteps||[])]){
+     step.sounds?.forEach(preload);
++    step.vfx?.forEach(event=>preloadVfx(event.visual));
+     step.impacts?.forEach(impact=>preload(impact.hurt));
+   }
++  for(const list of [entry.beforeVfx,entry.afterVfx])list?.forEach(event=>preloadVfx(event.visual));
+   for(const list of [entry.sounds,entry.clashSounds,entry.afterSounds])list?.forEach(preload);
+ }
+ export async function previewCombatSound(sound){
+@@ -344,6 +349,16 @@ export function openBattleJudgments(entries,map,summarizeEffect=effect=>effect.p
+     await map.start(entry);
+     if(run!==generation)return;
+     if(!map.playing()){close();return;}
++    const showVfx=events=>{for(const {visual,pos} of events||[])map.vfx(visual,pos);};
++    showVfx(entry.beforeVfx);
++    if(entry.result!=='interrupted'){
++      map.vfx(entry.action?.vfx?.use,entry.left.pos);
++      if(clash)map.vfx(entry.opposing?.vfx?.use,entry.right[0]?.pos);
++      if(clash&&quick){
++        map.vfx(entry.action?.vfx?.clash,entry.left.pos,entry.right[0]?.pos);
++        map.vfx(entry.opposing?.vfx?.clash,entry.right[0]?.pos,entry.left.pos);
++      }
++    }
+     const attacker=map.actor(entry.left);
+     const defenders=entry.right.map(unit=>map.actor(unit));
+     if(entry.changes?.length){
+@@ -392,6 +407,10 @@ export function openBattleJudgments(entries,map,summarizeEffect=effect=>effect.p
+       attacker.pose('attack',entry.action?.motions?.attack);
+       for(const defender of defenders)defender.pose('attack',entry.opposing?.motions?.attack);
+       map.pulse([entry.left,...entry.right],'clash');
++      if(number===0){
++        map.vfx(entry.action?.vfx?.clash,entry.left.pos,entry.right[0]?.pos);
++        map.vfx(entry.opposing?.vfx?.clash,entry.right[0]?.pos,entry.left.pos);
++      }
+       cue('clash',entry.action?.clashCue??entry.opposing?.clashCue??entry.action?.sfx?.clash??entry.opposing?.sfx?.clash);
+       if(number===0)playClips(entry.clashSounds);
+       if(number<last)status.textContent='동점 · 다시 합';
+@@ -427,7 +446,15 @@ export function openBattleJudgments(entries,map,summarizeEffect=effect=>effect.p
+         const changes=step.impacts.flatMap(impact=>impact.changes||[]);
+         return changes.length?apply(changes,run,900):wait(480,run,true);
+       }
+-      if(quick||step.activation)playClips(step.sounds);
++      const hitVfx=()=>{
++        showVfx(step.vfx);
++        const action=actionFor(side);
++        const visual=action?.hitVfx?.[step.hit-1]||action?.vfx?.hit;
++        if(!visual)return;
++        const places=new Set((step.impacts||[]).filter(impact=>impact.damage!=null&&!impact.cancelled).map(impact=>impact.unit.pos));
++        for(const pos of [...places].slice(0,8))map.vfx(visual,pos);
++      };
++      if(quick||step.activation){playClips(step.sounds);hitVfx();}
+       if(quick){
+         status.textContent=step.activation?'효과 발동':step.hit+'타 · '+display(step.power);
+         hitSummary.textContent='';
+@@ -486,6 +513,7 @@ export function openBattleJudgments(entries,map,summarizeEffect=effect=>effect.p
+         }
+       }else cue('total');
+       playClips(step.sounds);
++      hitVfx();
+       status.textContent=step.hit+'타'+(step.repeat?' 재사용':'')+' · '+(strikes.length?
+         strikes.map(({unit,damage,resource,mindDamage,critical,strikeCritical})=>{
+           const parts=[];
+@@ -532,6 +560,7 @@ export function openBattleJudgments(entries,map,summarizeEffect=effect=>effect.p
+       }
+     }
+     playClips(entry.afterSounds);
++    showVfx(entry.afterVfx);
+     for(const [label,changes] of [['행동 종료 효과',entry.after],['라운드 종료 효과',entry.roundEnd]]){
+       if(!changes?.length)continue;
+       status.textContent=label;
+@@ -550,7 +579,7 @@ export function hasPendingJudgments(battle){
+   const previous=seenRounds.get(battle.id);
+   return previous!=null&&previous!==battle.judgmentRound;
+ }
+-const heardEvents=new Map();
++const heardEvents=new Map(),seenVfxEvents=new Map();
+ export function queueBattleJudgments(battle,map,summarizeEffect){
+   const playRound=hasPendingJudgments(battle);
+   const events=battle.soundEvents||[];
+@@ -564,7 +593,14 @@ export function queueBattleJudgments(battle,map,summarizeEffect){
+       else cue(null,sound);
+     }
+   }
+-  if(audio&&playRound&&battle.judgments.length)prepareMedia(battle.judgments[0]);
++  const visuals=battle.vfxEvents||[];
++  const previousVisual=seenVfxEvents.get(battle.id);
++  seenVfxEvents.set(battle.id,visuals.at(-1)?.id||0);
++  if(seenVfxEvents.size>20)seenVfxEvents.delete(seenVfxEvents.keys().next().value);
++  if(previousVisual!=null)for(const event of visuals){
++    if(event.id>previousVisual)requestAnimationFrame(()=>map.vfx(event.visual,event.pos));
++  }
++  if(playRound&&battle.judgments.length)prepareMedia(battle.judgments[0]);
+   seenRounds.set(battle.id,battle.judgmentRound??0);
+   if(seenRounds.size>20)seenRounds.delete(seenRounds.keys().next().value);
+   if(!playRound)return;
+diff --git a/public/battle-vfx.js b/public/battle-vfx.js
+new file mode 100644
+index 0000000..2077727
+--- /dev/null
++++ b/public/battle-vfx.js
+@@ -0,0 +1,69 @@
++import {combatVfxLimits,combatVfxPath} from './rules.js';
++import {serverPath} from './site-paths.js';
++
++const loadedVfx=new Map();
++function vfxImage(source){
++  if(loadedVfx.has(source))return loadedVfx.get(source);
++  const request=new Promise((resolve,reject)=>{
++    const image=new Image();
++    image.onload=()=>resolve(image);
++    image.onerror=reject;
++    image.src=source;
++  });
++  if(loadedVfx.size>=12)loadedVfx.delete(loadedVfx.keys().next().value);
++  loadedVfx.set(source,request);
++  request.catch(()=>{if(loadedVfx.get(source)===request)loadedVfx.delete(source);});
++  return request;
++}
++export function preloadVfx(visual){
++  if(combatVfxPath(visual?.image))void vfxImage(serverPath(visual.image)).catch(()=>{});
++}
++export function vfxFrame(visual,index){
++  return {column:index%visual.columns,row:Math.floor(index/visual.columns)};
++}
++export function validVfxGrid(visual,width,height){
++  return width>0&&height>0&&width<=combatVfxLimits.side&&height<=combatVfxLimits.side&&width%visual.columns===0&&height%visual.rows===0;
++}
++export function playCombatVfx(parent,visual,{x,y,size,source,preview=false}){
++  if(!parent?.isConnected||!combatVfxPath(visual?.image)&&!(preview&&source?.startsWith('blob:')))return Promise.resolve(false);
++  const url=source||serverPath(visual.image);
++  const imagePromise=preview?new Promise((resolve,reject)=>{
++    const image=new Image();image.onload=()=>resolve(image);image.onerror=reject;image.src=url;
++  }):vfxImage(url);
++  return imagePromise.then(image=>{
++    if(!parent.isConnected||!validVfxGrid(visual,image.width,image.height))return false;
++    const layer=document.createElement('canvas');
++    layer.className='combat-vfx';
++    layer.setAttribute('aria-hidden','true');
++    const width=image.width/visual.columns,height=image.height/visual.rows;
++    layer.width=width;layer.height=height;
++    const span=size*(visual.scale||140)/100;
++    const fit=span/Math.max(width,height);
++    Object.assign(layer.style,{left:x+'px',top:y+'px',width:width*fit+'px',height:height*fit+'px'});
++    const children=parent.querySelectorAll(':scope > .combat-vfx');
++    if(children.length>=16)children[0].remove();
++    parent.append(layer);
++    const context=layer.getContext('2d');
++    if(!context){layer.remove();return false;}
++    const reduced=!preview&&matchMedia('(prefers-reduced-motion: reduce)').matches;
++    const frameLength=1000/visual.fps;
++    const duration=reduced?240:visual.frames===1?550:Math.min(combatVfxLimits.duration,visual.frames*frameLength);
++    const started=performance.now();
++    let previous=-1;
++    const draw=now=>{
++      const age=now-started;
++      if(!layer.isConnected||age>=duration){layer.remove();return;}
++      const frame=reduced?Math.floor((visual.frames-1)/2):Math.min(visual.frames-1,Math.floor(age/frameLength));
++      if(frame!==previous){
++        const {column,row}=vfxFrame(visual,frame);
++        context.clearRect(0,0,width,height);
++        context.drawImage(image,column*width,row*height,width,height,0,0,width,height);
++        previous=frame;
++      }
++      if(!reduced&&visual.frames===1)layer.style.opacity=String(Math.min(1,(duration-age)/170));
++      requestAnimationFrame(draw);
++    };
++    draw(started);
++    return true;
++  }).catch(()=>false);
++}
+diff --git a/public/effect-help.js b/public/effect-help.js
+index 857df7d..3ffb85e 100644
+--- a/public/effect-help.js
++++ b/public/effect-help.js
+@@ -1,5 +1,6 @@
+ const standardEffectHelp={
+   emitEvent:'효과에 지정한 전투 이벤트를 발생시켜 연결된 효과를 확인합니다.',
++  playVfx:'이벤트가 발생하면 효과의 대상 위치에 지정한 스프라이트를 한 번 재생합니다. 판정 수치나 피해량에는 영향을 주지 않습니다.',
+   playSound:'지정한 효과음을 현재 행동 연출에 추가합니다.',
+   imitateEffects:'지정한 카드나 패시브에서 조건에 맞는 효과를 찾아 실행합니다.',
+   forceClashWin:'현재 진행 중인 합의 승자를 지정된 쪽으로 결정합니다.',
+diff --git a/public/game.css b/public/game.css
+index 323e388..c09f7d6 100644
+--- a/public/game.css
++++ b/public/game.css
+@@ -1471,3 +1471,8 @@ body:has(.judgment-map) .tutorial-coach{display:none}
+ .motion-thumb{display:grid;place-items:center;text-align:center;min-height:90px;background:#111f26;color:#bea982;font-size:12px}
+ .motion-thumb img{width:100%;height:98px;object-fit:contain}
+ .battle-cinematic-actor[data-custom-art]>.battle-sprite:not(.motion-overlay),.battle-cinematic-actor[data-custom-art]>.battle-token>b{visibility:hidden}
++
++.combat-vfx{position:absolute;display:block;max-width:none;transform:translate(-50%,-50%);z-index:8;pointer-events:none}
++.vfx-settings{display:grid;grid-template-columns:repeat(auto-fit,minmax(8rem,1fr));gap:.45rem}
++.vfx-preview{position:relative;min-height:7.25rem;overflow:hidden;border:1px solid #596675;border-radius:.4rem;background:repeating-conic-gradient(#212932 0% 25%,#343c46 0% 50%) 50%/20px 20px}
++.vfx-editor summary{cursor:pointer}
+diff --git a/public/game.js b/public/game.js
+index 6a788be..117ef27 100644
+--- a/public/game.js
++++ b/public/game.js
+@@ -1,3 +1,5 @@
++import {playCombatVfx} from './battle-vfx.js';
++import {combatVfxSlots,combatVfxLimits,combatVfxPath} from './rules.js';
+ import {combatMotionPath,combatArtSlot} from './rules.js';
+ import {combatClips,customClipPath,maxClipBytes} from './rules.js';
+ import {previewCombatSound} from './battle-judgment.js';
+@@ -1096,16 +1098,101 @@ function soundPanel(title,saved,slots,help){
+   update();
+   return {node,read:()=>Object.fromEntries(controls.map(([key,control])=>[key,control.value()]).filter(([,sound])=>sound))};
+ }
++function vfxControl(label,saved,asBlock=false){
++  const node=el('fieldset',undefined,{class:'stack'});
++  const file=el('input',undefined,{type:'file',accept:'image/png,image/webp',hidden:true});
++  const fields=el('div',undefined,{class:'vfx-settings'});
++  const preview=el('div',undefined,{class:'vfx-preview','aria-label':'VFX 미리보기'});
++  const message=el('small','',{role:'status'});
++  const limits=combatVfxLimits;
++  const data=asBlock?input('visual','','hidden'):null;
++  const address=input(undefined,saved?.image||'','text',{readonly:true});
++  const definitions=[
++    ['columns','가로 칸',1,1,limits.columns],['rows','세로 칸',1,1,limits.rows],
++    ['frames','프레임 수',1,1,limits.frames],['fps','초당 프레임',12,limits.fpsMin,limits.fpsMax],
++    ['scale','크기 (% · 타일 기준)',140,limits.scaleMin,limits.scaleMax]
++  ];
++  const controls=definitions.map(([key,title,fallback,min,max])=>{
++    const control=input(undefined,saved?.[key]??fallback,'number',{min,max,step:1});
++    fields.append(field(title,control));
++    return [key,control,min,max];
++  });
++  let uploading=false;
++  function read(validate=true){
++    if(validate&&uploading)throw Error('VFX 파일 등록이 끝난 뒤 저장해 주세요.');
++    if(!combatVfxPath(address.value))return;
++    const result={image:address.value,...Object.fromEntries(controls.map(([key,control])=>[key,Number(control.value)]))};
++    if(validate&&(controls.some(([key,,min,max])=>!Number.isInteger(result[key])||result[key]<min||result[key]>max)||
++      result.frames>result.columns*result.rows||result.frames*1000/result.fps>limits.duration))
++      throw Error(label+'의 격자와 프레임 수, 초당 프레임을 확인해 주세요. 재생은 최대 3초예요.');
++    return result;
++  }
++  const play=button('미리보기',async()=>{
++    try{
++      const visual=read();
++      if(!visual)return;
++      preview.replaceChildren();
++      const ok=await playCombatVfx(preview,visual,{x:preview.clientWidth/2,y:preview.clientHeight/2,size:62,preview:true});
++      message.textContent=ok?'':'이미지를 불러올 수 없거나 이미지 크기가 격자 수로 나누어떨어지지 않아요.';
++    }catch(error){message.textContent=error.message;}
++  });
++  const remove=button('지우기',()=>{
++    address.value='';
++    preview.replaceChildren();
++    message.textContent='';
++    publishValue();
++  });
++  const upload=button('PNG · WebP 등록',()=>file.click());
++  function update(){
++    if(data)data.value=JSON.stringify(read(false)||{});
++    play.disabled=remove.disabled=!address.value||uploading;
++    for(const [,control] of controls)control.disabled=!address.value||uploading;
++  }
++  function publishValue(){
++    update();
++    (data||address).dispatchEvent(new Event('change',{bubbles:true}));
++  }
++  fields.addEventListener('input',update);
++  fields.addEventListener('change',update);
++  file.onchange=async()=>{
++    const asset=file.files[0];
++    file.value='';
++    if(!asset)return;
++    if(asset.size>limits.bytes){message.textContent='VFX 파일은 8MB 이내여야 해요.';return;}
++    uploading=true;upload.disabled=true;update();
++    message.textContent='VFX 파일 등록 중…';
++    try{
++      const size=new URLSearchParams({battleVfx:1,size:asset.size});
++      const response=await serverFetch(endpoint+'?'+size,{method:'POST',body:asset});
++      const result=await response.json();
++      if(!response.ok||!combatVfxPath(result.image))throw Error(result.error||'VFX 파일을 등록하지 못했어요.');
++      address.value=result.image;
++      message.textContent='등록 완료. 격자를 설정하고 미리 본 뒤 저장하세요.';
++    }catch(error){message.textContent=error.message;}
++    finally{uploading=false;upload.disabled=false;publishValue();}
++  };
++  node.append(el('legend',label),group(upload,play,remove),file,field('등록된 VFX 주소',address),fields,preview,message);
++  if(data)node.append(data);
++  update();
++  return {node,read};
++}
++function vfxPanel(title,saved,slots,help){
++  const node=el('details',undefined,{class:'vfx-editor stack full'});
++  const controls=slots.map(slot=>[slot,vfxControl(combatVfxSlots[slot],saved?.[slot])]);
++  node.append(el('summary',title),note(help),...controls.map(([,control])=>control.node));
++  return {node,read:()=>Object.fromEntries(controls.map(([slot,control])=>[slot,control.read()]).filter(([,value])=>value))};
++}
+ function character(){
+   const p=state.profile;
+   const mindEditors=['mind','drain'].map(kind=>({
+     kind,rules:(p.mindRules||[]).filter(effect=>effect.kind===kind),workspace:null
+   }));
++  const visuals=vfxPanel('캐릭터 이동 · 기본 전투 VFX',p.vfx,Object.keys(combatVfxSlots),'이동 출발·도착은 실제 이동 때 표시됩니다. 카드에 따로 지정한 VFX가 있으면 그 효과를 먼저 사용해요.');
+   const defaults=soundPanel('캐릭터 기본 효과음',p.sfx,Object.keys(sfxLabels),'카드에서 비운 항목은 이 설정을 사용해요. 피격음은 내 캐릭터가 맞았을 때 재생돼요.');
+   const form=formFor('profile',async(_,data)=>{
+     const fields={
+       ...Object.fromEntries(['name','country','status','wall','job','concept','goal'].map(key=>[key,data.get(key)])),
+-      sfx:defaults.read(),
++      sfx:defaults.read(),vfx:visuals.read(),
+       activityLocations:data.getAll('activityLocations'),
+       stats:statNames.map((_,i)=>Number(data.get('stat'+i))),mindRules:mindEditors.flatMap(editor=>editor.workspace?.rows()??editor.rules)
+     };
+@@ -1167,7 +1254,7 @@ function character(){
+     disclosure.addEventListener('toggle',()=>{if(disclosure.open)initialize();});
+     mindConditions.append(disclosure);
+   }
+-  stats.append(legend,list,hp);form.append(locations,stats,mindConditions,defaults.node,submit('캐릭터 저장'));
++  stats.append(legend,list,hp);form.append(locations,stats,mindConditions,defaults.node,visuals.node,submit('캐릭터 저장'));
+   const locked=state.battle?.phase==='planning'&&state.battle.units.some(unit=>unit.id===state.me);
+   const newSheet=button('새 캐릭터 만들기',async()=>{
+     if(busy||!confirm('새 시트를 만들면 현재 시트의 정보, 일러스트, 패시브, 개념 도구, 중첩, 덱과 저장하지 않은 편집 내용이 비워져요. 새 시트를 만들까요?'))return;
+@@ -1638,7 +1725,7 @@ const effectFamilies = {
+   '치명타':['critChance','critCharges','critMultiplier'],
+   '체력과 정신력 대가':['healthCost','mindCost','mindCostDiscount','mind','power','allyHeal','rallyHeal','rallyShield','focusClash'],
+   '행동력':['spendActions','extraAction','reduceActions','blockAction','unblockAction'],
+-  '전투 음악·효과음':['playSound','battleMusicCue'],
++  '전투 연출':['playVfx','playSound','battleMusicCue'],
+   '특수 기믹':['delayedStrike','positionAnchor','debtShield','clashMemory','afterimage','overloadEcho','emptyHandReload','clashStreak','shareCopy','hastenStrike','preserveMove','spareShield','revealDistance','lastStand'],
+   '피해 증감과 조건부 효과':['outgoingDamage','outgoingShieldDamage','incomingDamage','doubleEdge','damageDebt','eraseDebt','barrierBurst','shieldBreakDraw'],
+   '위력 증감':Object.keys(powerAdjustmentStages),
+@@ -1699,6 +1786,7 @@ function effectSentence(e,extra=[]){
+ function effectSentenceText(e,extra=[]){
+   const signedAmount=value=>typeof value==='number'?signed(value):value;
+   if(e.publicLabel)return e.publicLabel;
++  if(e.kind==='playVfx')return 'VFX 재생 · '+(e.visual?.frames??1)+'프레임 · '+(e.visual?.scale??140)+'%';
+   if(e.kind==='playSound')return '효과음 재생 · '+(combatClips[e.sound?.clip]||e.sound?.title||'파일')+' · '+(e.sound?.volume??100)+'%';
+   if(e.kind==='battleMusicCue'){
+     const label=state?.roomMusic?.find(track=>track.id===e.musicTrack)?.title||'지정한 방의 음악';
+@@ -2060,6 +2148,7 @@ function authoredEffects(item,cards=[]){
+ function readEffect(row){
+   const controls=[...row.querySelectorAll('[name]'),...(row.amountPart?.querySelectorAll('[name]')||[])].filter(control=>control.name!=='variableName'||!control.disabled);
+   const {scaleBy,scaleCostMode,scaleCostAmount,scaleHealthBasis,limitPeriod,limitCount,...effect}=Object.fromEntries(controls.map(x=>[x.name,x.type==='number'?Number(x.value):x.value]));
++  if(effect.kind==='playVfx'&&typeof effect.visual==='string')effect.visual=JSON.parse(effect.visual||'{}');
+   if(effect.kind==='playSound'&&typeof effect.sound==='string')effect.sound=JSON.parse(effect.sound||'{}');
+   if(effect.variableDataType==='boolean')effect.variableValue=effect.variableBoolean==='true';
+   if(['char','string'].includes(effect.variableDataType))effect.variableValue=effect.variableText;
+@@ -2514,6 +2603,7 @@ function effectRow(row,refresh,scoped,passive,stack,mindKind,testEditor,numberSo
+       field('저장 범위',select('variableScope',scopes,row.variableScope||'unit')),field('목록 연산',operation),
+       sourceField,literal,replacement,lookup,popField,result,order);
+   }
++  if(row.kind==='playVfx')eventFields.push(vfxControl('재생할 VFX',row.visual,true).node,note('효과의 대상을 정하면 그 유닛의 위치에서 재생돼요.'));
+   if(row.kind==='playSound')eventFields.push(clipControl('재생할 효과음',row.sound,true).box,note('MP3 · WAV · OGG · M4A, 3MB / 12초 이내. 블록이 발동할 때 재생돼요.'));
+   if(row.kind==='battleSay')eventFields.push(field('말할 내용',input('speech',row.speech||'','text',{maxlength:120})),textTemplateHelp());
+   if(row.when==='customEvent')eventFields.push(field('받을 사용자 지정 이벤트 이름',input('eventName',row.eventName||'','text',{maxlength:80})));
+@@ -4234,6 +4324,7 @@ function cards(){
+   const hitEditor=el('fieldset',undefined,{class:'stack full'});
+   const hitList=el('div',undefined,{class:'stack full'});
+   const cardMotion=motionPanel(c.motions);
++  const cardVfx=vfxPanel('카드 전투 VFX',c.vfx,['use','clash','hit'],'행동 발동은 시전자, 합 충돌은 두 유닛 사이, 적중은 맞은 유닛의 위치에 표시됩니다.');
+   const cardSounds=soundPanel('카드 효과음',c.sfx,['use','clash','swing','hit','finisher'],'타격별 설정이 먼저 적용돼요. 적중음을 지정하면 마지막 타격에도 사용하며, 마지막 적중음을 따로 지정할 수 있어요.');
+   const hits=[];
+   let nextHitId=0;
+@@ -4263,7 +4354,7 @@ function cards(){
+     });
+     addHit.disabled=hits.length>=maxCardHits;
+   };
+-  function addHitRow(formula,effects=[],targetMode='',text='',expression=null,hitSounds,hitArt){
++  function addHitRow(formula,effects=[],targetMode='',text='',expression=null,hitSounds,hitArt,hitVisual){
+     const id='hit-power-'+(++nextHitId);
+     const node=el('fieldset',undefined,{class:'hit-editor stack'});
+     const legend=el('legend');
+@@ -4376,10 +4467,11 @@ function cards(){
+     const flavor=area(undefined,text,180);
+     node.usagePower=power;node.usageFlavor=flavor;
+     const motion=motionPanel(hitArt,true);
++    const visual=vfxPanel('이 타격의 적중 VFX',{hit:hitVisual},['hit'],'비워 두면 카드 또는 캐릭터 기본 적중 VFX를 사용해요.');
+     const sounds=soundPanel('이 타격의 효과음',hitSounds,['swing','hit','finisher'],'비워 두면 카드 → 캐릭터 → 게임 기본음 순으로 적용해요.');
+-    const hit={motion,sounds,node,legend,label,power,flavor,targetModeControl,targetModeField,up,down,remove,workspace,expression:()=>expression};
++    const hit={motion,visual,sounds,node,legend,label,power,flavor,targetModeControl,targetModeField,up,down,remove,workspace,expression:()=>expression};
+     actions.append(up,down,remove);
+-    node.append(legend,actions,label,powerBlocks,targetModeField,field('타격 플레이버 텍스트',flavor),motion.node,sounds.node,effectRows);
++    node.append(legend,actions,label,powerBlocks,targetModeField,field('타격 플레이버 텍스트',flavor),motion.node,sounds.node,visual.node,effectRows);
+     hits.push(hit);
+     hitList.append(node);
+     return hit;
+@@ -4391,7 +4483,7 @@ function cards(){
+     hit.power.focus();
+     changed();
+   });
+-  cardHitPowers(c).forEach((formula,index)=>addHitRow(formula??'2d+5',(c.effects||[]).filter(effect=>effect.hitIndex===index+1),c.hitTargets?.[index],c.hitFlavors?.[index],c.hitPowerExpressions?.[index],c.hitSfx?.[index],c.hitMotions?.[index]));
++  cardHitPowers(c).forEach((formula,index)=>addHitRow(formula??'2d+5',(c.effects||[]).filter(effect=>effect.hitIndex===index+1),c.hitTargets?.[index],c.hitFlavors?.[index],c.hitPowerExpressions?.[index],c.hitSfx?.[index],c.hitMotions?.[index],c.hitVfx?.[index]));
+   syncHits();
+   const rangeForm=rangeEditor(c,changed,{label:'주 사거리 · 시전자 기준',shapeLabel:'주 사거리 모양'});
+   const splashForm=rangeEditor(c.splash||{range:'1'},changed,{
+@@ -4427,7 +4519,7 @@ function cards(){
+     const motions=await cardMotion.save(),hitMotions=[];
+     for(const hit of hits)hitMotions.push(await hit.motion.save());
+     const splash=isSplashTarget(chosen)?{range:splashForm.range.value,rangeShape:splashForm.value()}:undefined;
+-    return {card:{id:c.id,name:data.get('name'),characterGroup:data.get('characterGroup'),cardTags:parseCardTags(data.get('cardTags')),gmOnly:data.has('gmOnly'),publicName:data.get('publicName'),publicHint:data.get('publicHint'),motions,hitMotions,sfx:cardSounds.read(),hitSfx:hits.map(hit=>hit.sounds.read()),hitPowers,hitTargets,hitFlavors:hits.map(hit=>hit.flavor.value),flavor:data.get('flavor'),target:['guard','counter','evade'].includes(role.value)?'self':targetValue(chosen),randomTarget:chosen==='random'&&!['guard','counter','evade'].includes(role.value),targetFaction:data.get('targetFaction'),
++    return {card:{id:c.id,name:data.get('name'),characterGroup:data.get('characterGroup'),cardTags:parseCardTags(data.get('cardTags')),gmOnly:data.has('gmOnly'),publicName:data.get('publicName'),publicHint:data.get('publicHint'),motions,hitMotions,vfx:cardVfx.read(),hitVfx:hits.map(hit=>hit.visual.read().hit),sfx:cardSounds.read(),hitSfx:hits.map(hit=>hit.sounds.read()),hitPowers,hitTargets,hitFlavors:hits.map(hit=>hit.flavor.value),flavor:data.get('flavor'),target:['guard','counter','evade'].includes(role.value)?'self':targetValue(chosen),randomTarget:chosen==='random'&&!['guard','counter','evade'].includes(role.value),targetFaction:data.get('targetFaction'),
+       baseDamageType:data.get('baseDamageType')||undefined,
+       ...(data.get('baseDamageType')==='both'?{hpDamagePercent:Number(data.get('hpDamagePercent')),mindDamagePercent:Number(data.get('mindDamagePercent'))}:{}),
+       stackCost:data.get('stackCostTag')?{tag:data.get('stackCostTag'),count:Number(data.get('stackCostCount'))}:undefined,
+@@ -4504,7 +4596,7 @@ function cards(){
+     factionHelp,
+     autoNearest,
+     cardUseSettings,
+-    cardMotion.node,
++    cardMotion.node,cardVfx.node,
+     cardSounds.node,
+     ranges,
+     cardTypeFields,field('사용 가능 상태',select('requiredState',Object.entries(cardStates),c.requiredState||'any')),cost,clashField,
+diff --git a/public/rules.js b/public/rules.js
+index e68f214..cda09c2 100644
+--- a/public/rules.js
++++ b/public/rules.js
+@@ -116,6 +116,9 @@ const unitLifetimeFields={unitRounds:['유지 라운드 (0이면 전투 종료
+ const unitSummonFields={...unitLifetimeFields,unitHp:['개체 최대 체력',10,1,99999],unitMind:['개체 정신력',50,0,100],
+   unitMovement:['개체 이동력',2,0,7],unitActions:['개체 행동력',1,0,10],unitSpeed:['개체 속도',3,0,999]};
+ export const maxRoomMusicBytes=15*1024*1024;
++export const combatVfxSlots={moveStart:'이동 출발',moveEnd:'이동 도착',use:'행동 발동',clash:'합 충돌',hit:'적중'};
++export const combatVfxLimits={bytes:8*1024*1024,side:2048,columns:8,rows:8,frames:48,fpsMin:4,fpsMax:30,scaleMin:50,scaleMax:300,duration:3000};
++export const combatVfxPath=path=>typeof path==='string'&&/^\/battle-vfx\/[a-f0-9]{32}$/.test(path);
+ export const combatMotionPath=path=>typeof path==='string'&&/^\/battle-motion\/[a-f0-9]{32}$/.test(path);
+ export const combatArtSlot=slot=>typeof slot==='string'&&/^(?:gallery\.[a-f0-9]{32}|(?:normal|crisis|concept|awakened)\.(?:idle|ready|attack|clash|hurt|guard|down|shift))$/.test(slot);
+ export const combatClips={clash:'금속 충돌',hit:'기본 타격',finisher:'마지막 타격',dice:'주사위',total:'판정 완료',silent:'무음'};
+@@ -130,6 +133,7 @@ export const battleMusicCueNumbers={
+ };
+ export const newEffects = {
+   playSound:['효과음 재생','use','self','효과음 재생'],
++  playVfx:['VFX 재생','use','self','지정한 위치에 전투 VFX 재생'],
+   battleMusicCue:['전투 BGM 재생·종료','use','self','전투 BGM 재생 상태 변경'],
+   summonUnit:['개체 소환','use','self','개체 {n}기 소환'],
+   splitUnit:['대상을 나누어 소환','use','target','대상을 개체 {n}기로 나눔'],
+@@ -761,7 +765,7 @@ export const listValueOperations=['insert','append','extend','set','remove','inc
+ export const listResultOperations=['pop','copy','slice','get','length','includes','indexOf','lastIndexOf','count','concat','join','sum','min','max','average','pick','reduce','find','every','some'];
+ export const listFormulaOperations=['map','reduce','find','every','some','filterBy'];
+ export const listIndexOperations=['insert','set','delete','get','slice','splice'];
+-export const unnumberedEffects = ['battleCollection','editList','imitateEffects','forceClashWin','forceBreakAction','forceBreakUnstoppable','battleSay','emitEvent','playSound','battleMusicCue','killUnit','forceKillUnit','modifyCardProperties','autoPlayCard','changeCardTags',...Object.keys(attackRuleOptions),'hitUnstoppable','breakHit','replaceGrantedCard','adjustStackGrant','saveDamageRecord','replaceCard','discardAllCost','return','exile','replay','replayHit','unblockAction','clearStatus','topdeck','bottomdeck','rootNext','provoke','cleanseStacks','shuffleDeck','positionAnchor',
++export const unnumberedEffects = ['battleCollection','editList','imitateEffects','forceClashWin','forceBreakAction','forceBreakUnstoppable','battleSay','emitEvent','playSound','playVfx','battleMusicCue','killUnit','forceKillUnit','modifyCardProperties','autoPlayCard','changeCardTags',...Object.keys(attackRuleOptions),'hitUnstoppable','breakHit','replaceGrantedCard','adjustStackGrant','saveDamageRecord','replaceCard','discardAllCost','return','exile','replay','replayHit','unblockAction','clearStatus','topdeck','bottomdeck','rootNext','provoke','cleanseStacks','shuffleDeck','positionAnchor',
+   'clearActionPenalty','clearActionBonus','clearRoot','collapseImmune','clearAwakening','clearMindBuffs','clearMindDebuffs','purgeDefense','purgeOffense','purgeRegen','clearCardMark'];
+ export const effects = {
+   battleCollection:'인벤토리·카드 목록 읽기 / 수정',editList:'리스트·배열 조작',setVariable:'변수·키워드 값 정하기',changeVariable:'변수·키워드 값 더하기',battleSay:'말하기',
+@@ -976,7 +980,7 @@ export function normalizeDamageTiming(effect){
+ }
+ export const passiveTimings = ['customEvent','always',...Object.keys(passiveCombatEvents),...passiveRoundTimings,...planningTimings,...cardZoneTimings,'replace','use','unopposed','counter','end','clash','win','lose','tie','hit','damage','critical','noncritical','attackEnd','struck','hurt'];
+ export const passiveEffectKinds = [
+-  'playSound','battleMusicCue','imitateEffects','forceClashWin','forceBreakAction','forceBreakUnstoppable',
++  'playSound','playVfx','battleMusicCue','imitateEffects','forceClashWin','forceBreakAction','forceBreakUnstoppable',
+   'speedMod',
+   'focusedAreaDamage',
+   'mindCostDiscount',
+diff --git a/scripts/battle-cinematic.test.mjs b/scripts/battle-cinematic.test.mjs
+index 933afba..ee898f5 100644
+--- a/scripts/battle-cinematic.test.mjs
++++ b/scripts/battle-cinematic.test.mjs
+@@ -1,5 +1,6 @@
+ import test from 'node:test';
+ import assert from 'node:assert/strict';
++import {vfxFrame,validVfxGrid} from '../public/battle-vfx.js';
+ import {gridActionSeparation} from '../public/grid.js';
+ import {actionApproach,actionFacing,actionFraming} from '../public/battle-cinematic.js';
+ 
+@@ -42,3 +43,14 @@ test('fighters turn toward the projected position of their opponent',()=>{
+   assert.equal(actionFacing({x:100},{x:100.5},-1),-1);
+   assert.equal(actionFacing({x:100},undefined,1),1);
+ });
++
++
++test('a VFX atlas uses reading order and requires equal-sized cells',()=>{
++  const atlas={columns:4,rows:3};
++  assert.deepEqual([0,3,4,11].map(index=>vfxFrame(atlas,index)),[
++    {column:0,row:0},{column:3,row:0},{column:0,row:1},{column:3,row:2}
++  ]);
++  assert.equal(validVfxGrid(atlas,1024,768),true);
++  assert.equal(validVfxGrid(atlas,1023,768),false);
++  assert.equal(validVfxGrid(atlas,2048,3072),false);
++});
+diff --git a/scripts/build.mjs b/scripts/build.mjs
+index edc63a7..9480be5 100644
+--- a/scripts/build.mjs
++++ b/scripts/build.mjs
+@@ -9,7 +9,7 @@ for(const name of ['guide.md','example-cards.json','example-auto-play.json','exa
+   assets['/'+path]={type:(name.endsWith('.md')?'text/markdown':'application/json')+'; charset=utf-8',
+     body:await readFile('public/'+path,'utf8')};
+ }
+-for (const [name, type] of [['index.html','text/html'],['style.css','text/css'],['app.js','text/javascript'],['account.js','text/javascript'],['site-paths.js','text/javascript'],['game.html','text/html'],['game.js','text/javascript'],['card-preview-layout.js','text/javascript'],['file-drop.js','text/javascript'],['effect-help.js','text/javascript'],['blocks.js','text/javascript'],['game.css','text/css'],['rules.js','text/javascript'],['grid.js','text/javascript'],['battle-camera.js','text/javascript'],['battle-judgment.js','text/javascript'],['battle-cinematic.js','text/javascript'],['battle-forecast.js','text/javascript'],['dialogue-text.js','text/javascript'],['battle-music.js','text/javascript'],['card-gif.js','text/javascript']]) {
++for (const [name, type] of [['index.html','text/html'],['style.css','text/css'],['app.js','text/javascript'],['account.js','text/javascript'],['site-paths.js','text/javascript'],['game.html','text/html'],['game.js','text/javascript'],['card-preview-layout.js','text/javascript'],['file-drop.js','text/javascript'],['effect-help.js','text/javascript'],['blocks.js','text/javascript'],['game.css','text/css'],['rules.js','text/javascript'],['grid.js','text/javascript'],['battle-camera.js','text/javascript'],['battle-judgment.js','text/javascript'],['battle-cinematic.js','text/javascript'],['battle-vfx.js','text/javascript'],['battle-forecast.js','text/javascript'],['dialogue-text.js','text/javascript'],['battle-music.js','text/javascript'],['card-gif.js','text/javascript']]) {
+   if(type==='text/javascript')execFileSync(process.execPath,['--check','public/'+name],{stdio:'inherit'});
+   assets['/'+name] = {type: type+'; charset=utf-8', body: await readFile('public/'+name,'utf8')};
+ }
+@@ -75,6 +75,7 @@ const reference={
+   version:1,
+   description:'콘셉트테라 업로드용 규칙 참조 자료입니다. 이 JSON 자체는 가져오기 파일이 아닙니다.',
+   ruleOptions,
++  combatVfx:{slots:rulesModule.combatVfxSlots,limits:rulesModule.combatVfxLimits,assetPath:'/battle-vfx/<업로드 응답의 식별자>'},
+   builtInCards,
+   passiveEventsByEffect:Object.fromEntries(ruleOptions.passiveEffectKinds.map(kind=>[kind,rulesModule.passiveTimingsFor(kind)])),
+   serverValidation:{
+diff --git a/scripts/dev.mjs b/scripts/dev.mjs
+index ccacc2f..c014a3c 100644
+--- a/scripts/dev.mjs
++++ b/scripts/dev.mjs
+@@ -11,6 +11,7 @@ const DB = localDb('preview.sqlite');
+ const bucketDirectory=new URL('../dist/preview-bucket/',import.meta.url);
+ await mkdir(new URL('standing/',bucketDirectory),{recursive:true});
+ await mkdir(new URL('card-gif/',bucketDirectory),{recursive:true});
++await mkdir(new URL('battle-vfx/',bucketDirectory),{recursive:true});
+ const BUCKET={
+   async put(key,bytes,{httpMetadata}){
+     await writeFile(new URL(key,bucketDirectory),bytes);
+diff --git a/scripts/game.test.mjs b/scripts/game.test.mjs
+index 827aedb..0097266 100644
+--- a/scripts/game.test.mjs
++++ b/scripts/game.test.mjs
+@@ -9640,3 +9640,56 @@ test('the erased stop restores the combat round without restoring its own use',a
+   assert.equal(duplicate.status,400);
+   assert.match(duplicate.body.error,/되감을 수 있는 라운드/);
+ });
++
++test('VFX uploads and settings are persisted and attached to movement, card activation and individual hits',async()=>{
++  const files=new Map();
++  const bucket={
++    async put(key,body,options){files.set(key,{body,size:body.length,...options});},
++    async head(key){return files.get(key);},
++    async get(key){return files.get(key);}
++  };
++  const f=await fixture(bucket);
++  const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=','base64');
++  const fileRequest=bytes=>worker.fetch(new Request('https://game.test'+f.endpoint+'?battleVfx=1&size='+bytes.length,
++    {method:'POST',headers:{Cookie:f.host.cookie},body:bytes}),{DB:f.DB,BUCKET:bucket});
++  const tooWide=Buffer.from(png);
++  tooWide.writeUInt32BE(4096,16);
++  assert.equal((await fileRequest(tooWide)).status,400);
++  const denied=await worker.fetch(new Request('https://game.test'+f.endpoint+'?battleVfx=1&size='+png.length,
++    {method:'POST',body:png}),{DB:f.DB,BUCKET:bucket});
++  assert.notEqual(denied.status,200);
++  const upload=await fileRequest(png);
++  assert.equal(upload.status,200,await upload.clone().text());
++  const {image}=await upload.json();
++  assert.match(image,/^\/battle-vfx\/[a-f0-9]{32}$/);
++  const media=await worker.fetch(new Request('https://game.test'+image),{DB:f.DB,BUCKET:bucket});
++  assert.equal(media.headers.get('Content-Type'),'image/png');
++  assert.deepEqual(Buffer.from(await media.arrayBuffer()),png);
++  const base={image,columns:1,rows:1,frames:1,fps:12,scale:150};
++  const hit={...base,scale:210};
++  const bad=await f.send(f.endpoint,{action:'card',revision:f.state.revision,collectionRevision:f.state.collectionRevision,
++    card:{name:'Invalid VFX',role:'normal',target:1,range:'1~4',power:'1',vfx:{use:{...base,frames:2}},effects:[]}},f.host.cookie);
++  assert.equal(bad.status,400);
++  await f.act('profile',{name:'VFX',country:'제4국',status:'하위층 시민',stats:[50,50,50,50,50,50],
++    vfx:{moveStart:base,moveEnd:hit,hit:base}});
++  const effect={kind:'playVfx',when:'use',to:'self',visual:base};
++  await f.act('card',{card:{name:'VFX',role:'normal',target:1,range:'1~4',hitPowers:['1','2'],
++    vfx:{use:base,clash:base},hitVfx:[null,hit],effects:[effect,{...effect,when:'hit',hitIndex:2,to:'target',visual:hit}]}});
++  const card=f.state.profile.cards.find(c=>c.name==='VFX');
++  assert.deepEqual(card.hitVfx,[null,hit]);
++  assert.deepEqual(card.effects[0].visual,base);
++  await f.act('start',{mode:'custom',solo:true,bots:0,encounter:'wingedCatDummy'});
++  configureBattle(f,(b,self)=>{
++    Object.assign(self,{pos:16,hand:[card.id]});
++    Object.assign(b.units.enemy,{pos:19,hp:500,maxHp:500,blockedRounds:2});
++    b.walls=[];
++  });
++  await f.act('plan',{pos:17,card:card.id,targets:['enemy']});
++  await f.act('round');
++  const entry=f.state.battle.judgments.find(item=>item.card==='VFX');
++  assert.deepEqual(entry.action.vfx,{use:base,clash:base,hit:base});
++  assert.deepEqual(entry.action.hitVfx,[null,hit]);
++  assert.ok(entry.beforeVfx.some(event=>event.pos===16&&event.visual.scale===150));
++  assert.ok(entry.beforeVfx.some(event=>event.pos===17&&event.visual.scale===210));
++  assert.ok(entry.leftSteps[1].vfx?.some(event=>event.pos===19&&event.visual.scale===210));
++});
+diff --git a/worker/game.js b/worker/game.js
+index c13dbc3..544922f 100644
+--- a/worker/game.js
++++ b/worker/game.js
+@@ -30,6 +30,45 @@ class GameTimingError extends GameInputError {}
+ const gameTimingFail=message=>{throw new GameTimingError(message);};
+ const bounded = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
+ const gameInt = (x, lo, hi) => Number.isInteger(x) && x >= lo && x <= hi;
++const gameCardVfxSlots=['use','clash','hit'];
++function gameVfx(value){
++  if(!value?.image)return;
++  const {image,columns=1,rows=1,frames=1,fps=12,scale=140}=value;
++  const limits=combatVfxLimits;
++  if(!combatVfxPath(image)||!gameInt(columns,1,limits.columns)||!gameInt(rows,1,limits.rows)||
++    !gameInt(frames,1,Math.min(columns*rows,limits.frames))||!gameInt(fps,limits.fpsMin,limits.fpsMax)||
++    !gameInt(scale,limits.scaleMin,limits.scaleMax)||frames*1000/fps>limits.duration)
++    gameFail('VFX 파일, 격자, 프레임 수, 초당 프레임과 크기를 확인하세요. 재생은 최대 3초예요.');
++  return {image,columns,rows,frames,fps,scale};
++}
++function gameVfxSlots(input,slots){
++  const result={};
++  for(const slot of slots){
++    const effect=gameVfx(input?.[slot]);
++    if(effect)result[slot]=effect;
++  }
++  return Object.keys(result).length?result:undefined;
++}
++const pendingVfx=new WeakMap();
++function gameVisualEffect(b,visual,pos){
++  if(!visual||!gridValid(pos))return;
++  const effect={visual,pos};
++  if(b.resolving){
++    const pending=pendingVfx.get(b)||[];
++    if(pending.length<32)pending.push(effect);
++    pendingVfx.set(b,pending);
++  }else{
++    b.vfxSequence=(b.vfxSequence||0)+1;
++    b.vfxEvents=[...(b.vfxEvents||[]).slice(-31),{...effect,id:b.vfxSequence}];
++  }
++}
++function gameFlushVfx(b,entry,field='beforeVfx'){
++  const effects=pendingVfx.get(b);
++  if(!effects?.length)return;
++  pendingVfx.delete(b);
++  if(entry)entry[field]=effects;
++  else for(const {visual,pos} of effects)gameVisualEffect(b,visual,pos);
++}
+ function gameMotions(source,perHit=false){
+   const result={};
+   for(const pose of perHit?['ready','attack']:['ready','attack','clash','guard']){
+@@ -962,7 +1001,7 @@ function gameCard(input,id=gameId(),owned=[],passive=false,stack=false) {
+     };
+     const axisPower=axisValue('axisPower',maxStackPotency),axisCount=axisValue('axisCount',maxStatusStacks);
+     const discardAll=row.kind==='discard'&&row.discardCountMode==='all';
+-    const amount=variableSourceName||typedVariable||variableFloat||consumeAll||independent||discardAll||row.kind==='vanishCards'&&row.vanishAll===true||['killUnit','forceKillUnit'].includes(row.kind)||['battleCollection','adjustStackGrant','autoPlayCard','changeCardTags','modifyCardProperties','playSound','battleMusicCue','emitEvent','battleSay','forceClashWin','forceBreakAction','forceBreakUnstoppable','imitateEffects'].includes(row.kind)?1:row.amount;
++    const amount=variableSourceName||typedVariable||variableFloat||consumeAll||independent||discardAll||row.kind==='vanishCards'&&row.vanishAll===true||['killUnit','forceKillUnit'].includes(row.kind)||['battleCollection','adjustStackGrant','autoPlayCard','changeCardTags','modifyCardProperties','playSound','playVfx','battleMusicCue','emitEvent','battleSay','forceClashWin','forceBreakAction','forceBreakUnstoppable','imitateEffects'].includes(row.kind)?1:row.amount;
+     const damageAmount=scalableDamageEffects.includes(row.kind);
+     const maxAmount=damageAmount?maxBattleNumber:consuming?(consumeScope==='total'?maxCollectiveStackConsume:maxStatusStacks):
+       ['awakenBody','inscribeMeaning'].includes(row.kind)?10000:row.kind==='blockAction'?maxStatusRounds:row.kind==='reduceActions'?maxActions:row.kind==='damageFloor'?999:row.kind==='triggerKeyword'?maxKeywordTriggers:amplify&&ratio?300:100;
+@@ -1042,6 +1081,11 @@ function gameCard(input,id=gameId(),owned=[],passive=false,stack=false) {
+       Object.assign(settings,{delayWhen:row.delayWhen,delayRounds:row.delayRounds??0,
+         ...(row.delayWhen==='actionTurn'?{delayAnchor:row.delayAnchor||'actor'}:{})});
+     }
++    if(row.kind==='playVfx'){
++      const visual=gameVfx(row.visual);
++      if(!visual)gameFail('재생할 VFX 파일을 등록해 주세요.');
++      settings.visual=visual;
++    }
+     if(row.kind==='playSound'){
+       const sound=gameClip(row.sound);
+       if(!sound)gameFail('재생할 효과음을 선택해 주세요.');
+@@ -1232,6 +1276,8 @@ function gameCard(input,id=gameId(),owned=[],passive=false,stack=false) {
+     }
+   });
+   gameValidateFlow(entries,passive||stack);
++  const vfx=gameVfxSlots(input.vfx,gameCardVfxSlots);
++  const hitVfx=Array.isArray(input.hitVfx)?hitPowers.map((_,index)=>gameVfx(input.hitVfx[index])):[];
+   const motions=gameMotions(input.motions);
+   const hitMotions=Array.isArray(input.hitMotions)?hitPowers.map((_,index)=>gameMotions(input.hitMotions[index],true)):[];
+   const sfx=gameSfx(input.sfx,['use','clash','swing','hit','finisher']);
+@@ -1248,6 +1294,7 @@ function gameCard(input,id=gameId(),owned=[],passive=false,stack=false) {
+     ...(baseDamageType==='both'?{hpDamagePercent,mindDamagePercent}:{}),...(cardTags.length?{cardTags}:{}),...(stackCost?{stackCost}:{}),...(stackRequirement?{stackRequirement}:{}),
+     ...(cooldown?{cooldown,...(cooldownGroup?{cooldownGroup}:{})}:{}),...(input.autoNearest===true&&target==='area'?{autoNearest:true}:{}),...gameVisibility(input,true),unredirectable:input.unredirectable===true,
+     ...(targetFaction&&faction?{targetFaction}:{}),...(allyAttack?{allyAttack,targetSide:allyAttack}:{}),...(attackOptions.attackDefense?{suppressDefense:true}:{}),
++    ...(vfx?{vfx}:{}),...(hitVfx.some(Boolean)?{hitVfx}:{}),
+     ...(motions?{motions}:{}),...(hitMotions.some(Boolean)?{hitMotions}:{}),
+     ...(sfx?{sfx}:{}),...(hitSfx.some(Boolean)?{hitSfx}:{}),
+     ...(attackOptions.attackDamage?{noAttackDamage:attackOptions.attackDamage}:{}),power:hitPowers[0],...(hitPowerExpressions?.some(Boolean)?{hitPowerExpressions}:{}),...(flavor?{flavor}:{}),...(hitFlavors.some(Boolean)?{hitFlavors}:{}),...(hitPowers.length>1?{hitPowers}:{}),...(hitTargets?{hitTargets}:{}),range,...(rangeShape?{rangeShape}:{}),target,...(randomTarget?{randomTarget:true}:{}),...(splash?{splash}:{}),requiredState,clash:!randomTarget&&!counter&&!evade&&input.role!=='defense'&&target!=='tile'&&input.clash===true,unstoppable:!counter&&!evade&&target!=='tile'&&input.unstoppable===true&&!['guard','assist','defense'].includes(input.role)&&target!=='self',role:input.role,cost,notes:gameText(input.notes,300),effects:entries,image};
+@@ -1267,6 +1314,7 @@ function gameConceptTool(input,id,owned){
+   return {...gamePassive(input,id,owned),usable:input.usable===true,conceptTool:true};
+ }
+ function gameUseConceptTool(b,unit,tool,target,when){
++  if(when==='use')gameVisualEffect(b,unit.vfx?.use,unit.pos);
+   const card=gamePassiveSource(tool);
+   const ctx=gameContext(unit,{...card,effects:tool.effects.filter(effect=>effect.when===when)},[target]);
+   ctx.usedConceptTool=tool.id;
+@@ -5354,6 +5402,8 @@ function gameJudgmentCard(b,card,actor,target){
+     ...(actor.sfx||card.sfx?{sfx:{...actor.sfx,...card.sfx,
+       ...(card.sfx?.hit&&!card.sfx.finisher?{finisher:card.sfx.hit}:{})}}:{}),
+     ...(card.sfx?.clash?{clashCue:card.sfx.clash}:{}),
++    ...(actor.vfx||card.vfx?{vfx:gameVfxSlots({...actor.vfx,...card.vfx},gameCardVfxSlots)}:{}),
++    ...(card.hitVfx?{hitVfx:card.hitVfx}:{}),
+     ...(card.motions?{motions:card.motions}:{}),...(card.hitMotions?{hitMotions:card.hitMotions}:{}),
+     ...(card.hitSfx?{hitSfx:card.hitSfx}:{}),
+     ...(cardGifPath(visible.image)?{image:visible.image}:{}),
+@@ -5377,6 +5427,7 @@ function gameJudgment(b,kind,left,right,attempts,result,scripted=false,resolutio
+     ...(opposing?{opposingCard:opposing.name,opposing}:{}),
+     changes:gameJudgmentChanges(b),attempts,result,resolution,selfTarget:card.target==='self',leftSteps:left.judgmentSteps,rightSteps:right?.judgmentSteps});
+   gameFlushClips(b,b.judgments.at(-1));
++  gameFlushVfx(b,b.judgments.at(-1));
+ }
+ function gameJudgmentActivation(b,actor,card,targets=[],scripted=false){
+   if(!gameActionAlive(b,actor))return;
+@@ -5636,6 +5687,8 @@ function gameFollowPath(b,u,path) {
+     b.moved?.add(u.id);
+   }
+   if(path.length){
++    gameVisualEffect(b,u.vfx?.moveStart,origin);
++    gameVisualEffect(b,u.vfx?.moveEnd,u.pos);
+     b.fieldPaths?.set(u.id,[origin,...path]);
+     const penalty=path.filter(pos=>b.tiles?.[pos]&&!b.tiles[pos].kind&&b.tiles[pos].through>=b.round&&b.tiles[pos].source!==u.id).length;
+     if(penalty)u.nextMove=Math.max(-7,u.nextMove-penalty);
+@@ -6779,17 +6832,37 @@ function gameProfileFields(input,mind){
+   const stats=input.stats;
+   if(!Array.isArray(stats)||stats.length!==6||!stats.every(n=>gameInt(n,0,100))||stats.reduce((a,n)=>a+n,0)!==300)gameFail('능력치는 각 0~100, 합계 300이어야 해요.');
+   if(!gameInt(mind,0,100))gameFail('정신력은 0~100으로 설정하세요.');
+-  return {sfx:gameSfx(input.sfx,['use','clash','swing','hit','finisher','hurt']),name,country,status,activityLocations:gameActivityLocations(input.activityLocations),wall:status==='월정커'?input.wall:'',job:gameText(input.job,36),
++  return {vfx:gameVfxSlots(input.vfx,Object.keys(combatVfxSlots)),sfx:gameSfx(input.sfx,['use','clash','swing','hit','finisher','hurt']),name,country,status,activityLocations:gameActivityLocations(input.activityLocations),wall:status==='월정커'?input.wall:'',job:gameText(input.job,36),
+     goal:gameText(input.goal,180),concept:gameText(input.concept,180),stats,mind};
+ }
+ const gameStandingKey=image=>typeof image==='string'&&/^standing\/[a-f0-9]{32}$/.test(image);
++function gameVfxImageSize(bytes,contentType){
++  const view=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);
++  const tag=start=>String.fromCharCode(...bytes.subarray(start,start+4));
++  if(contentType==='image/png'&&bytes.length>=33&&tag(12)==='IHDR')
++    return [view.getUint32(16),view.getUint32(20)];
++  if(contentType!=='image/webp'||bytes.length<30)return [];
++  const kind=tag(12);
++  if(kind==='VP8X'&&!(bytes[20]&2)){
++    const read=start=>1+(bytes[start]|bytes[start+1]<<8|bytes[start+2]<<16);
++    return [read(24),read(27)];
++  }
++  if(kind==='VP8L'&&bytes[20]===0x2f){
++    const bits=view.getUint32(21,true);
++    return [1+(bits&0x3fff),1+(bits>>>14&0x3fff)];
++  }
++  if(kind==='VP8 '&&bytes[23]===0x9d&&bytes[24]===1&&bytes[25]===0x2a)
++    return [view.getUint16(26,true)&0x3fff,view.getUint16(28,true)&0x3fff];
++  return [];
++}
+ async function gameStoreStanding(bucket,request,declaredSize,folder='standing/'){
+   if(!bucket)gameFail('스탠딩 저장소에 연결할 수 없어요.');
+   const length=request.headers.get('Content-Length');
+   const size=length===null?declaredSize:Number(length);
+   if(declaredSize!=null&&size!==declaredSize)gameFail('스탠딩 파일 크기가 올바르지 않아요.');
+-  if(!request.body||!Number.isInteger(size)||size<12||size>maxStandingImageBytes)
+-    gameFail('스탠딩 이미지는 파일당 50MB까지 올릴 수 있어요.');
++  const visual=folder==='battle-vfx/';
++  if(!request.body||!Number.isInteger(size)||size<12||size>(visual?combatVfxLimits.bytes:maxStandingImageBytes))
++    gameFail(visual?'VFX 이미지는 파일당 8MB까지 올릴 수 있어요.':'스탠딩 이미지는 파일당 50MB까지 올릴 수 있어요.');
+   const bytes=new Uint8Array(size);
+   let offset=0;
+   const reader=request.body.getReader();
+@@ -6809,9 +6882,14 @@ async function gameStoreStanding(bucket,request,declaredSize,folder='standing/')
+   const signature=(start,...values)=>values.every((value,index)=>bytes[start+index]===value);
+   let contentType;
+   if(signature(0,137,80,78,71,13,10,26,10))contentType='image/png';
+-  else if(signature(0,255,216,255))contentType='image/jpeg';
++  else if(!visual&&signature(0,255,216,255))contentType='image/jpeg';
+   else if(signature(0,82,73,70,70)&&signature(8,87,69,66,80))contentType='image/webp';
+-  else gameFail('PNG, JPEG, WebP 스탠딩을 올려 주세요.');
++  else gameFail(visual?'PNG 또는 WebP VFX 이미지를 등록해 주세요.':'PNG, JPEG, WebP 스탠딩을 올려 주세요.');
++  if(visual){
++    const [width,height]=gameVfxImageSize(bytes,contentType);
++    if(!gameInt(width,1,combatVfxLimits.side)||!gameInt(height,1,combatVfxLimits.side))
++      gameFail('VFX는 가로·세로 각각 2048px 이내의 PNG 또는 정적 WebP 스프라이트 시트를 등록해 주세요.');
++  }
+   return gameSaveStanding(bucket,bytes,contentType,folder);
+ }
+ async function gameSaveStanding(bucket,bytes,contentType,folder='standing/'){
+@@ -7158,6 +7236,7 @@ function gameBegin(state,members,settings,actor,collections,registry) {
+     units[m.id]=gameUnit(m.id,p?.name||m.name,gameSpawn(m.seat-1,units,walls),cards,false,false,[...owned,...(p?.passiveCards||[])],p?.stats);
+     units[m.id].activityLocations=gameStoredActivityLocations(p?.activityLocations);
+     units[m.id].sfx=p?.sfx;
++    units[m.id].vfx=p?.vfx;
+     units[m.id].passives=gameEquippedEffects(p);
+     units[m.id].conceptTools=[...(p?.conceptTools||[])];
+     units[m.id].stackDefinitions=Object.fromEntries(collection.stackTraits.map(trait=>[trait.name,trait]));
+@@ -7173,6 +7252,7 @@ function gameBegin(state,members,settings,actor,collections,registry) {
+     units[actor.id]=gameUnit(actor.id,p?.name||actor.name,gameSpawn(0,units,walls),cards,false,false,[...owned,...(p?.passiveCards||[])],p?.stats);
+     units[actor.id].activityLocations=gameStoredActivityLocations(p?.activityLocations);
+     units[actor.id].sfx=p?.sfx;
++    units[actor.id].vfx=p?.vfx;
+     units[actor.id].passives=gameEquippedEffects(p);
+     units[actor.id].conceptTools=[...(p?.conceptTools||[])];
+     units[actor.id].stackDefinitions=Object.fromEntries(collection.stackTraits.map(trait=>[trait.name,trait]));
+@@ -9068,6 +9148,14 @@ function gameApplyVisibleEffect(b,ctx,when,target,depth,effect,u,applied,consume
+         start:b.round+1,through:effect.repeatRounds?b.round+effect.repeatRounds:null,uses:effect.repeatUses||null});
+     }
+     switch(effect.kind) {
++      case 'playVfx': {
++        const step=ctx.judgmentSteps?.at(-1);
++        if(b.resolving&&step&&step.hit===ctx.hitIndex&&gridValid(u.pos)){
++          const events=step.vfx??=[];
++          if(events.length<16)events.push({visual:effect.visual,pos:u.pos});
++        }else gameVisualEffect(b,effect.visual,u.pos);
++        break;
++      }
+       case 'playSound':
+         gamePlaySound(b,ctx,when,effect.sound);
+         break;
+@@ -11709,6 +11797,7 @@ function gameResolve(b,members) {
+   if(b.judgments.length)b.judgments[0].opening=opening;
+   gameFlushClips(b,b.judgments.at(-1));
+   delete b.resolving;
++  gameFlushVfx(b,b.judgments.at(-1),'afterVfx');
+   delete b.startedEnemyIntents;
+   delete b.proofs;
+   delete b.moved;
+@@ -12004,6 +12093,7 @@ function gameView(state,revision,actor,manager,members) {
+         recorded:b.encounter.names?.length,censusBan:b.encounter.censusBan,monuments:b.encounter.monuments,coreHits:b.encounter.coreHits,coreExposed:b.encounter.coreRound===b.round,
+         warm:b.encounter.warmRound===b.round,aura:b.encounter.aura}}:{}),subdueOrder:b.encounter.subdueOrder,rank:Array.isArray(b.encounter.rank)?b.encounter.rank:undefined,difficulty:b.encounter.difficulty??(typeof b.encounter.rank==='string'?b.encounter.rank:undefined),negotiating:b.encounter.breakRound===b.round,...(gameIsBright(b)&&(manager||b.encounter.stage>1)?{stage:b.encounter.stage}:{})},zones:b.zones,outcome:b.outcome}:{}),log:gameVisibleLog(b.log,manager),walls:b.walls,extraWalls:b.extraWalls,tiles:b.tiles,poses:b.poses||[],
+     roundWait:gameRoundWait(b,members),
++    ...(b.vfxEvents?.length?{vfxEvents:b.vfxEvents}:{}),
+     readyToAdvance:gameRoundReady(b,members)&&(manager||!!b.units[actor]&&!b.units[actor].bot&&!b.units[actor].enemy),
+     awaiting:gameActive(b)?gameAwaiting(b,members).map(u=>u.name):[],clashActor:Object.keys(b.plans||{}).find(id=>gameHasClash(b.plans[id])),
+     units:Object.values(b.units).filter(unit=>!unit.excluded||unit.id===actor).map(({library,hand,deck,grave,exile,auxHand,cardMoves,cover,effectUsage,passives,cardMarks,configuredDeck,lifeSteal,poisonSources,shieldSlots,queuedShields,activityLocations,locationTags,stackTraits,stackDefinitions,sealedHighest,stackRuns,damageDebt,damageOverTime,delayedStrike,battleRecovery,controlledIndex,controlledPower,cardUseCounts,rewardCardNames,rewardSeals,lastRewardCardName,rewardDebtSource,rewardDebtInterest,rewardCensusCost,rewardCensusGenerated,keywordUses,mindCostDiscounts,conceptTools,consumedConceptTools,forceToolStacks,...unit})=>({
+@@ -13121,6 +13211,7 @@ async function gameApi(db,room,actor,input,artQuery,account=null,collectionId=nu
+       }
+       case 'profile': {
+         const fields=gameProfileFields(input,profile.mind??50);
++        if(!Object.hasOwn(input,'vfx'))delete fields.vfx;
+         if(input.mindRules!==undefined){
+           fields.mindRules=gameCharacterMindRules(input.mindRules,[...gameCatalogue,...gameUnlockedCards(profile),
+             ...ownCollection.cards,...(profile.passiveCards||[])]);
+@@ -13759,6 +13850,7 @@ async function gameApi(db,room,actor,input,artQuery,account=null,collectionId=nu
+           unit.configuredDeck=configured;
+           unit.name=edit.name;
+           unit.sfx=state.profiles[unit.id]?.sfx;
++          unit.vfx=state.profiles[unit.id]?.vfx;
+           unit.passives=edit.passives.filter(item=>!unit.consumedConceptTools?.includes(item.id));
+           unit.conceptTools=(edit.tools||state.profiles[unit.id]?.conceptTools||[]).filter(item=>!unit.consumedConceptTools?.includes(item.id));
+           unit.stackDefinitions=edit.stackDefinitions;
+diff --git a/worker/index.js b/worker/index.js
+index f4f1a1d..05d18bd 100644
+--- a/worker/index.js
++++ b/worker/index.js
+@@ -201,6 +201,16 @@ async function uploadCardGif(request,bucket,url){
+   return json({image:'/'+key});
+ }
+ 
++async function uploadBattleVfx(request,bucket,url){
++  if(!bucket)return error('VFX 저장소에 연결할 수 없어요.',503);
++  try{
++    const key=await gameStoreStanding(bucket,request,Number(url.searchParams.get('size')),'battle-vfx/');
++    return json({image:'/'+key});
++  }catch(e){
++    if(e instanceof GameInputError)return error(e.message);
++    throw e;
++  }
++}
+ async function uploadBattleMotion(request,bucket,url){
+   if(!bucket)return error('이미지 저장소에 연결할 수 없어요.',503);
+   try{
+@@ -265,7 +275,7 @@ async function api(request, env, url) {
+   }
+   const catalogueKey=url.searchParams.get('catalogue');
+   let input = {};
+-  const mediaUpload=request.method==='POST'&&(url.searchParams.get('cardGif')==='1'||url.searchParams.get('combatClip')==='1'||url.searchParams.get('battleMotion')==='1')&&
++  const mediaUpload=request.method==='POST'&&(url.searchParams.get('cardGif')==='1'||url.searchParams.get('combatClip')==='1'||url.searchParams.get('battleMotion')==='1'||url.searchParams.get('battleVfx')==='1')&&
+     (url.pathname==='/api/studio'||/^\/api\/rooms\/[a-f0-9]{16}\/game$/.test(url.pathname));
+   const portraitUpload=request.method==='POST'&&url.searchParams.get('portrait')==='1'&&
+     (url.pathname==='/api/studio'||/^\/api\/rooms\/[a-f0-9]{16}\/game$/.test(url.pathname));
+@@ -290,6 +300,7 @@ async function api(request, env, url) {
+   if(url.pathname==='/api/studio'&&['GET','POST'].includes(request.method)){
+     const account=await signedAccount(request,db,true);
+     if(!account)return error('제작실을 열려면 로그인하세요.',401);
++    if(mediaUpload&&url.searchParams.get('battleVfx')==='1')return uploadBattleVfx(request,env.BUCKET,url);
+     if(mediaUpload&&url.searchParams.get('battleMotion')==='1')return uploadBattleMotion(request,env.BUCKET,url);
+     if(mediaUpload&&url.searchParams.get('combatClip')==='1')return uploadCombatClip(request,env.BUCKET,url);
+     if(mediaUpload)return uploadCardGif(request,env.BUCKET,url);
+@@ -329,6 +340,7 @@ async function api(request, env, url) {
+   }
+   if (action === 'game' && ['GET','POST'].includes(request.method)) {
+     if (!member) return error('먼저 방에 참가해 주세요.', 401);
++    if(mediaUpload&&url.searchParams.get('battleVfx')==='1')return uploadBattleVfx(request,env.BUCKET,url);
+     if(mediaUpload&&url.searchParams.get('battleMotion')==='1')return uploadBattleMotion(request,env.BUCKET,url);
+     if(mediaUpload&&url.searchParams.get('combatClip')==='1')return uploadCombatClip(request,env.BUCKET,url);
+     if(mediaUpload)return uploadCardGif(request,env.BUCKET,url);
+@@ -412,7 +424,7 @@ export default {
+   async fetch(request, env) {
+     const url = new URL(request.url);
+     const isApi = url.pathname.startsWith('/api/');
+-    const isMedia = cardGifPath(url.pathname)||customClipPath(url.pathname)||combatMotionPath(url.pathname);
++    const isMedia = cardGifPath(url.pathname)||customClipPath(url.pathname)||combatMotionPath(url.pathname)||combatVfxPath(url.pathname);
+     const pages = (isApi || isMedia) && fromPages(request, url);
+     if (request.method === 'OPTIONS' && (isApi || isMedia)) {
+       const method = request.headers.get('Access-Control-Request-Method');
+@@ -430,7 +442,7 @@ export default {
+     try {
+       if (isApi || (isMedia && ['GET','HEAD'].includes(request.method))) {
+         const response = isApi ? await api(request, env, url)
+-          : (customClipPath(url.pathname)||combatMotionPath(url.pathname))?await combatMediaResponse(request,env.BUCKET,url.pathname)
++          : (customClipPath(url.pathname)||combatMotionPath(url.pathname)||combatVfxPath(url.pathname))?await combatMediaResponse(request,env.BUCKET,url.pathname)
+           : await cardGifResponse(request,env.BUCKET,url.pathname);
+         if (isApi && url.searchParams.has('art')) response.headers.append('Vary', 'Origin, Referer, Sec-Fetch-Dest');
+         return pages ? pagesResponse(response) : response;
